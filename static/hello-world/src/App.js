@@ -49,7 +49,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.0.1'}`;
+const APP_VERSION = `v${packageJson.version || '5.1.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -66,6 +66,7 @@ const LifecycleView = React.lazy(() => import('./views/LifecycleView'));
 const HomeView = React.lazy(() => import('./views/HomeView'));
 import CaseHistory5 from './components/CaseHistory5';
 import EvidenceViewer5 from './components/EvidenceViewer5';
+import BugReport5 from './components/BugReport5';
 // v4.23.0: form to create and edit Test Cases inside Design (replaces Jira's own screens).
 const TestCaseEditor = React.lazy(() => import('./components/TestCaseEditor'));
 const ReportAutomationModal = React.lazy(() => import('./components/ReportAutomationModal'));
@@ -7673,7 +7674,19 @@ Then el sistema valida la identidad.
   }, [testCases]);
 
 
+  // v5.1.0: run whose bug is being reported in Test Pulse's own panel (BugReport5), or null.
+  const [bugReportTest, setBugReportTest] = useState(null);
+
+  /**
+   * "Reportar bug". 5.0 opens Test Pulse's own panel (the tester never leaves the app); the
+   * classic view, and the panel's fallback for fields Test Pulse cannot fill, use Jira's dialog.
+   */
   const handleCreateBug = (test) => {
+    if (newDesign) { setBugReportTest(test); return; }
+    openJiraBugModal(test);
+  };
+
+  const openJiraBugModal = (test) => {
     const projectId = selectedProjectId || context?.extension?.project?.id;
     const configuredBugTypes = (projectConfig?.bugIssueTypes || []).map(t => String(t || '').toLowerCase().trim()).filter(Boolean);
     const defaultBugKw = ['bug', 'error', 'defecto', 'defect', 'falla', 'incidente', 'incident'];
@@ -9135,6 +9148,21 @@ Then el sistema valida la identidad.
       {renderModal()}
       {renderSlidePanel()}
       {renderTestCaseEditor()}
+      {bugReportTest && newDesign && (
+        <BugReport5
+          test={bugReportTest}
+          details={executionTestDetails[bugReportTest.id]}
+          cycle={selectedCycle}
+          projectId={selectedProjectId}
+          projectConfig={projectConfig}
+          findTc={findTc}
+          invoke={invoke}
+          addNotification={addNotification}
+          onClose={() => setBugReportTest(null)}
+          onCreated={async (key) => { await doLinkBug(bugReportTest, key); }}
+          onOpenJiraForm={() => { const t = bugReportTest; setBugReportTest(null); openJiraBugModal(t); }}
+        />
+      )}
       {previewModalData && newDesign && (
         <EvidenceViewer5
           data={previewModalData}

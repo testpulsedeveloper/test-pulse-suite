@@ -1,0 +1,135 @@
+/**
+ * bugCreateResolvers.js — "Reportar bug" inside Test Pulse (v5.1.0).
+ *
+ * Replaces Jira's own create dialog so the tester never leaves Test Pulse:
+ *   - getBugCreateMeta: the bug issue type of the project and the fields the form must show
+ *     (required fields without a default + severity, priority, affected version, components),
+ *     from Jira's create metadata read AS THE USER (Jira only answers what they may create);
+ *   - createBugFromTestPulse: creates the bug as the user with the template description (ADF);
+ *   - copyAttachmentToIssue: copies ONE evidence file of the run to the new bug (one call per
+ *     file keeps every call far from Forge's 25-second limit).
+ * Linking the bug to the run is done afterwards by the existing `linkBugToTest`, exactly as
+ * when an existing bug is linked by key.
+ *
+ * Authorization: every Jira call is `.asUser()`, so Jira checks "Create issues", "Browse" and
+ * "Create attachments" for that person. Logs carry ids and counts only.
+ */
+import api, { route } from '@forge/api';
+import { resolveCustomFields, DEFAULT_CUSTOM_FIELDS } from '../utils/customFieldConfig.js';
+import { normalizeProjectRef } from '../utils/authz.js';
+import { formFieldsOf, jiraValueFor, bugDescriptionAdf } from '../utils/bugForm.js';
+
+const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' };
+const BUG_RX = /(bug|defect|defecto|falla|error|incident|incidente)/i;
+const MAX_COPY_BYTES = 10 * 1024 * 1024; // evidence files over 10 MB stay only in the run
+
+/** Short, safe text of a Jira error response. */
+const jiraError = async (res) => {
+  try {
+    const data = await res.json();
+    const parts = [...(data.errorMessages || []), ...Object.entries(data.errors || {}).map(([k, v]) => `${k}: ${v}`)];
+    return parts.join(' · ').slice(0, 400) || `HTTP ${res.status}`;
+  } catch (_) { return `HTTP ${res.status}`; }
+};
+
+/** Bug issue types the user can create in the project, best match first. */
+async function bugTypesOf(projectRef, config) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/createmeta/${projectRef}/issuetypes?maxResults=200`, { headers: { Accept: 'application/json' } });
+  if (!res.ok) return { error: await jiraError(res) };
+  const data = await res.json();
+  const all = data.issueTypes || data.values || [];
+  const configured = (Array.isArray(config?.bugIssueTypes) ? config.bugIssueTypes : []).map(t => String(t).toLowerCase());
+  const types = all.filter(t => configured.includes(String(t.name).toLowerCase()))
+    .concat(all.filter(t => !configured.includes(String(t.name).toLowerCase()) && BUG_RX.test(String(t.name)) && !/test/i.test(String(t.name))));
+  return { types };
+}
+
+/**
+ * Registers the resolvers.
+ * @param {import('@forge/resolver').default} resolver
+ */
+export function registerBugCreateResolvers(resolver) {
+  resolver.define('getBugCreateMeta', async ({ payload }) => {
+    const projectRef = normalizeProjectRef(payload?.projectId);
+    if (!projectRef) return { error: 'Proyecto inválido.' };
+    const config = payload?.config && typeof payload.config === 'object' ? payload.config : {};
+    const { types, error } = await bugTypesOf(projectRef, config);
+    if (error) return { error };
+    if (!types.length) return { error: 'No puedes crear bugs en este proyecto (no hay un tipo de incidencia de defecto disponible para ti).' };
+    const wanted = String(payload?.issueTypeId || '');
+    const type = types.find(t => String(t.id) === wanted) || types[0];
+
+    // Fields of the type; Jira pages them, so every page is read (custom fields are often later).
+    const meta = {};
+    for (let startAt = 0, page = 0; page < 10; page++) {
+      const res = await api.asUser().requestJira(route`/rest/api/3/issue/createmeta/${projectRef}/issuetypes/${String(type.id)}?startAt=${String(startAt)}&maxResults=200`, { headers: { Accept: 'application/json' } });
+      if (!res.ok) return { error: await jiraError(res) };
+      const data = await res.json();
+      const list = data.fields || data.values || [];
+      list.forEach(f => { if (f?.fieldId) meta[f.fieldId] = f; });
+      startAt += list.length;
+      if (list.length === 0 || startAt >= Number(data.total ?? startAt)) break;
+    }
+    const cf = resolveCustomFields(config);
+    const fields = formFieldsOf(meta, [cf.bugSeverity, DEFAULT_CUSTOM_FIELDS.bugSeverity].filter(Boolean));
+    return {
+      issueType: { id: String(type.id), name: String(type.name) },
+      issueTypes: types.map(t => ({ id: String(t.id), name: String(t.name) })),
+      fields,
+      // Required fields Test Pulse cannot fill: the form offers Jira's own dialog for these.
+      unsupportedRequired: fields.filter(f => f.required && !f.supported).map(f => f.name)
+    };
+  });
+
+  resolver.define('createBugFromTestPulse', async ({ payload, context }) => {
+    const projectRef = normalizeProjectRef(payload?.projectId);
+    if (!projectRef) return { error: 'Proyecto inválido.' };
+    const summary = String(payload?.summary || '').trim().slice(0, 255);
+    if (!summary) return { error: 'El resumen es obligatorio.' };
+    const issueTypeId = String(payload?.issueTypeId || '');
+    if (!/^\d+$/.test(issueTypeId)) return { error: 'Tipo de incidencia inválido.' };
+
+    // Field values: only fields the form showed (sent back with their shape) are accepted.
+    const extra = {};
+    for (const f of Array.isArray(payload?.fields) ? payload.fields.slice(0, 40) : []) {
+      if (!f || !/^[a-zA-Z0-9_]+$/.test(String(f.fieldId || ''))) continue;
+      const v = jiraValueFor({ shape: String(f.shape || 'string'), rich: Boolean(f.rich) }, f.value);
+      if (v !== undefined) extra[f.fieldId] = v;
+    }
+    const body = {
+      fields: {
+        ...extra,
+        project: /^\d+$/.test(String(projectRef)) ? { id: String(projectRef) } : { key: String(projectRef) },
+        issuetype: { id: issueTypeId },
+        summary,
+        description: bugDescriptionAdf(payload?.template || {})
+      }
+    };
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+    if (!res.ok) return { error: `Jira no creó el bug: ${await jiraError(res)}` };
+    const created = await res.json();
+    console.log(`[bugCreate] created ${created.key} project=${projectRef} fields=${Object.keys(extra).length} by=${context?.accountId || 'unknown'}`);
+    return { success: true, id: String(created.id), key: String(created.key) };
+  });
+
+  resolver.define('copyAttachmentToIssue', async ({ payload }) => {
+    const attachmentId = String(payload?.attachmentId || '');
+    const issueKey = String(payload?.issueKey || '');
+    if (!/^\d+$/.test(attachmentId) || !/^[A-Z][A-Z0-9_]*-\d+$/.test(issueKey)) return { error: 'Datos inválidos.' };
+    // Size first: big videos stay only in the run (the description says where they are).
+    const metaRes = await api.asUser().requestJira(route`/rest/api/3/attachment/${attachmentId}`, { headers: { Accept: 'application/json' } });
+    if (!metaRes.ok) return { error: `No se pudo leer la evidencia (HTTP ${metaRes.status}).` };
+    const meta = await metaRes.json();
+    if (Number(meta.size) > MAX_COPY_BYTES) return { skipped: true, reason: 'too-big', filename: meta.filename };
+    const content = await api.asUser().requestJira(route`/rest/api/3/attachment/content/${attachmentId}`);
+    if (content.status !== 200) return { error: `No se pudo descargar la evidencia (HTTP ${content.status}).` };
+    const buffer = Buffer.from(await content.arrayBuffer());
+    const form = new FormData();
+    form.append('file', new Blob([buffer], { type: meta.mimeType || 'application/octet-stream' }), String(meta.filename || `evidencia_${attachmentId}`));
+    const up = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/attachments`, {
+      method: 'POST', headers: { Accept: 'application/json', 'X-Atlassian-Token': 'no-check' }, body: form
+    });
+    if (!up.ok) return { error: `No se pudo adjuntar al bug (HTTP ${up.status}).` };
+    return { success: true, filename: meta.filename };
+  });
+}

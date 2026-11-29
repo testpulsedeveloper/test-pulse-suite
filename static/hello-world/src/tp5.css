@@ -937,3 +937,13 @@ button.tp5-gantt__chev:hover { background: rgba(9, 30, 66, .08); }
 .tp5 .tp5-slatable .tp5-unitinput { display: inline-flex; align-items: center; gap: 6px; }
 .tp5 .tp5-slatable .tp5-unitinput input { width: 70px; }
 .tp5 .tp5-slatable .tp5-unitinput .tp5-select { height: 30px; }
+
+/* Reportar bug in Test Pulse (v5.1.0) */
+.tp5 .tp5-bugdrawer { width: min(720px, 100%); }
+.tp5 .tp5-bugfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 16px; }
+.tp5 .tp5-bugfields .tp5-field > span, .tp5 .tp5-bugtpl .tp5-field > span { font-size: 13px; }
+.tp5 .tp5-bugtpl { display: flex; flex-direction: column; gap: 12px; }
+.tp5 .tp5-bugtpl .tp5-field textarea, .tp5 .tp5-bugtpl .tp5-field select, .tp5 .tp5-field input[type="text"] { width: 100%; box-sizing: border-box; }
+.tp5 .tp5-field small { font-weight: 400; font-size: 12px; color: var(--tp5-text-subtlest); }
+.tp5 .tp5-bugctx { margin: 0; padding-left: 18px; font-size: 13px; font-weight: 400; color: var(--tp5-text-subtle); }
+.tp5 .tp5-drawer-backdrop--top { z-index: 1300; }

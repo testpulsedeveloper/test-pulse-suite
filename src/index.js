@@ -58,6 +58,7 @@ import { registerConfigResolvers } from './resolvers/configResolvers.js';
 import { registerEnvDowntimeResolvers } from './resolvers/envDowntimeResolvers.js';
 import { registerCycleClosureResolvers } from './resolvers/cycleClosureResolvers.js';
 import { registerBugSeverityResolvers } from './resolvers/bugSeverityResolvers.js';
+import { registerBugCreateResolvers } from './resolvers/bugCreateResolvers.js';
 import { mergeClosure } from './utils/cycleClosure.js';
 import { keepLinkedBug } from './utils/bugLinks.js';
 import { registerBugResolvers } from './resolvers/bugResolvers.js';
@@ -490,6 +491,7 @@ registerConfigResolvers(resolver);
 registerEnvDowntimeResolvers(resolver);
 registerCycleClosureResolvers(resolver);
 registerBugSeverityResolvers(resolver);
+registerBugCreateResolvers(resolver);
 
 // v5.0.0 — who goes back to the classic view (or returns to 5.0) and from which screen, to know
 // what to polish before the classic view is retired on 14 Dec 2026. Writes only to the logs and
