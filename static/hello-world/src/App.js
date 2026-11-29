@@ -49,7 +49,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.1.0'}`;
+const APP_VERSION = `v${packageJson.version || '5.2.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -7674,15 +7674,16 @@ Then el sistema valida la identidad.
   }, [testCases]);
 
 
-  // v5.1.0: run whose bug is being reported in Test Pulse's own panel (BugReport5), or null.
-  const [bugReportTest, setBugReportTest] = useState(null);
+  // v5.1.0: Test Pulse's own "Reportar bug" panel (BugReport5). null = closed; { test } = open,
+  // where `test` is the run it comes from, or null when opened from Ejecución's header (v5.1.1).
+  const [bugReport, setBugReport] = useState(null);
 
   /**
    * "Reportar bug". 5.0 opens Test Pulse's own panel (the tester never leaves the app); the
    * classic view, and the panel's fallback for fields Test Pulse cannot fill, use Jira's dialog.
    */
   const handleCreateBug = (test) => {
-    if (newDesign) { setBugReportTest(test); return; }
+    if (newDesign) { setBugReport({ test: test || null }); return; }
     openJiraBugModal(test);
   };
 
@@ -7708,7 +7709,9 @@ Then el sistema valida la identidad.
           : (Array.isArray(payload?.issues) ? payload.issues[0] : (payload?.issue || payload));
         const createdKey = created?.key || created?.issueKey || created?.issueId || created?.id;
         if (createdKey) {
-          await doLinkBug(test, String(createdKey));
+          // v5.1.1: from the cycle header there is no run: link the new bug to the cycle instead.
+          if (test?.id) await doLinkBug(test, String(createdKey));
+          else if (selectedCycle?.id) await invoke('linkBugToTest', { testCaseId: selectedCycle.id, bugKey: String(createdKey), config: projectConfig }).catch(() => {});
           setLinkingBugTestId(null);
           setBugKeyInput('');
         }
@@ -9148,19 +9151,25 @@ Then el sistema valida la identidad.
       {renderModal()}
       {renderSlidePanel()}
       {renderTestCaseEditor()}
-      {bugReportTest && newDesign && (
+      {bugReport && newDesign && (
         <BugReport5
-          test={bugReportTest}
-          details={executionTestDetails[bugReportTest.id]}
+          test={bugReport.test}
+          details={bugReport.test ? executionTestDetails[bugReport.test.id] : null}
           cycle={selectedCycle}
+          cycleTests={cycleTests}
+          environments={availableEnvironments}
           projectId={selectedProjectId}
           projectConfig={projectConfig}
           findTc={findTc}
           invoke={invoke}
           addNotification={addNotification}
-          onClose={() => setBugReportTest(null)}
-          onCreated={async (key) => { await doLinkBug(bugReportTest, key); }}
-          onOpenJiraForm={() => { const t = bugReportTest; setBugReportTest(null); openJiraBugModal(t); }}
+          onClose={() => setBugReport(null)}
+          onCreated={async (key, run) => {
+            if (run) { await doLinkBug(run, key); return; }
+            // No run chosen: link the bug to the cycle itself (an environment incident, for example).
+            if (selectedCycle?.id) await invoke('linkBugToTest', { testCaseId: selectedCycle.id, bugKey: key, config: projectConfig }).catch(() => {});
+          }}
+          onOpenJiraForm={() => { const t = bugReport.test; setBugReport(null); openJiraBugModal(t || {}); }}
         />
       )}
       {previewModalData && newDesign && (

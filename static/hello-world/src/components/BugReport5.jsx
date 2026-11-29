@@ -11,8 +11,16 @@
  *      it one by one (copyAttachmentToIssue) and links it to the run with the existing flow.
  * When the project requires a field Test Pulse cannot fill, it offers Jira's own dialog instead.
  *
- * Props: test (the run row), details (case steps), cycle, projectId, projectConfig, findTc,
- *        invoke, addNotification, onClose, onCreated(key) → links the bug, onOpenJiraForm().
+ * Props: test (the run row, or null when reported from the cycle header), details (case steps),
+ *        cycle, cycleTests (runs of the cycle, to link one optionally), environments (catalog,
+ *        for environment incidents), projectId, projectConfig, findTc, invoke, addNotification,
+ *        onClose, onCreated(key, run|null) → links the bug, onOpenJiraForm().
+ *
+ * v5.1.1: it also opens from Ejecución's header WITHOUT a run (e.g. an environment incident):
+ * the person chooses "Falla del sistema" or "Incidente de ambiente" (environment + component
+ * from the catalog) and, optionally, the run of the cycle to link; with no run the bug is
+ * linked to the cycle itself. Extra evidence can be added from the computer or pasted (⌘V),
+ * besides the run's files.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import Tp5ChipSelect from './Tp5ChipSelect';
@@ -53,7 +61,29 @@ function UserField({ value, onChange, invoke, projectId, label }) {
   );
 }
 
-export default function BugReport5({ test, details, cycle, projectId, projectConfig, findTc, invoke, addNotification, onClose, onCreated, onOpenJiraForm }) {
+const MAX_EXTRA = 8; // extra files per bug (each ≤ 10 MB)
+const readAsDataUrl = (file) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); });
+
+export default function BugReport5({ test: runArg, details, cycle, cycleTests = [], environments = [], projectId, projectConfig, findTc, invoke, addNotification, onClose, onCreated, onOpenJiraForm }) {
+  const fromRun = Boolean(runArg);
+  const test = runArg || {};
+  // Kind of problem and, for environment incidents, which environment / component failed.
+  const [kind, setKind] = useState(fromRun ? 'system' : 'env');
+  const cycleEnv = cycle?.schedule?.environment || cycle?.environment || '';
+  const [envName, setEnvName] = useState(cycleEnv);
+  const [component, setComponent] = useState('');
+  const envItem = environments.find(e => e.name === envName);
+  // Run to link when reporting from the header (optional).
+  const [linkRunId, setLinkRunId] = useState(fromRun ? String(test.id) : '');
+  // Extra evidence chosen from the computer or pasted.
+  const [extra, setExtra] = useState([]); // File[]
+  const fileRef = React.useRef(null);
+  const addFiles = (files) => {
+    const ok = [...files].filter(f => f && f.size <= 10 * 1024 * 1024);
+    const big = [...files].length - ok.length;
+    setExtra(prev => [...prev, ...ok].slice(0, MAX_EXTRA));
+    if (big) addNotification({ type: 'warning', title: 'Archivo muy grande', description: 'Cada evidencia puede pesar hasta 10 MB.' });
+  };
   const key = test.testCaseKey || test.key;
   const tc = (findTc && (findTc(key) || findTc(test.id))) || {};
   const caseSummary = String(test.summary || tc.summary || '').replace(/^\[Test Run\]\s*/i, '');
@@ -67,7 +97,7 @@ export default function BugReport5({ test, details, cycle, projectId, projectCon
     const failStep = Number.isInteger(failIdx) ? steps[failIdx] : null;
     const failResult = Number.isInteger(failIdx) ? results.find(r => r.i === failIdx + 1) : null;
     return {
-      summary: failStep ? `${caseSummary} — falla en el paso ${failIdx + 1}` : caseSummary,
+      summary: !fromRun ? '' : (failStep ? `${caseSummary} — falla en el paso ${failIdx + 1}` : caseSummary),
       actual: (failResult?.actual || test.comment || '').trim(),
       expected: plain(failStep?.expectedResult),
       precondition: plain(tc.precondition || tc.rawFields?.precondition || ''),
@@ -104,12 +134,16 @@ export default function BugReport5({ test, details, cycle, projectId, projectCon
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
+  const linkRun = linkRunId ? (fromRun && String(test.id) === linkRunId ? test : cycleTests.find(r => String(r.id) === linkRunId)) : null;
+  const linkKey = linkRun ? (linkRun.testCaseKey || linkRun.key) : '';
   const context = [
-    ['Caso de prueba', `${key} — ${caseSummary}`],
+    ['Tipo de problema', kind === 'env' ? 'Incidente de ambiente' : 'Falla del sistema'],
+    ['Ambiente', kind === 'env' ? envName : cycleEnv],
+    ['Componente', kind === 'env' ? component : ''],
+    ['Caso de prueba', linkRun ? `${linkKey} — ${String(linkRun.summary || '').replace(/^\[Test Run\]\s*/i, '')}` : ''],
     ['Ciclo', cycle?.summary || cycle?.key || ''],
-    ['Ambiente', cycle?.schedule?.environment || cycle?.environment || ''],
-    ['Ejecución (Test Run)', test.testRunKey || ''],
-    ['Tester', nameOf(test.executedBy) || nameOf(test.assignee)]
+    ['Ejecución (Test Run)', linkRun?.testRunKey || ''],
+    ['Tester', fromRun ? (nameOf(test.executedBy) || nameOf(test.assignee)) : '']
   ];
 
   const submit = async () => {
@@ -122,7 +156,7 @@ export default function BugReport5({ test, details, cycle, projectId, projectCon
       const res = await invoke('createBugFromTestPulse', {
         projectId, issueTypeId: typeId, summary: summary.trim(),
         fields: fields.filter(f => f.supported).map(f => ({ fieldId: f.fieldId, shape: f.shape, rich: f.rich, value: values[f.fieldId] })),
-        template: { ...tpl, evidence: chosen.map(e => e.filename || e.name || `evidencia ${e.id}`), context }
+        template: { ...tpl, evidence: [...chosen.map(e => e.filename || e.name || `evidencia ${e.id}`), ...extra.map(f => f.name)], context }
       });
       if (!res?.success) { setError(res?.error || 'Jira no creó el bug.'); setBusy(''); return; }
       // Evidence: one call per file (far from Forge's time limit); a failure does not undo the bug.
@@ -132,12 +166,20 @@ export default function BugReport5({ test, details, cycle, projectId, projectCon
         const c = await invoke('copyAttachmentToIssue', { attachmentId: String(chosen[i].id), issueKey: res.key }).catch(() => ({ error: true }));
         if (!c?.success) notCopied.push(chosen[i].filename || chosen[i].id);
       }
-      setBusy('Ligando el bug a la ejecución…');
-      await onCreated(res.key);
+      // Extra files from the computer / pasted: uploaded straight to the new bug.
+      for (let i = 0; i < extra.length; i++) {
+        setBusy(`Subiendo evidencia adicional ${i + 1} de ${extra.length}…`);
+        try {
+          const base64Data = await readAsDataUrl(extra[i]);
+          await invoke('uploadAttachment', { issueId: res.key, filename: extra[i].name, base64Data, mimeType: extra[i].type });
+        } catch (_) { notCopied.push(extra[i].name); }
+      }
+      setBusy(linkRun ? 'Ligando el bug a la ejecución…' : 'Ligando el bug al ciclo…');
+      await onCreated(res.key, linkRun);
       addNotification({
         type: notCopied.length ? 'warning' : 'success',
         title: `Bug ${res.key} creado y ligado`,
-        description: notCopied.length ? `No se copiaron a Jira: ${notCopied.join(', ')} (siguen en la ejecución).` : `Con ${chosen.length} evidencia${chosen.length === 1 ? '' : 's'}.`
+        description: notCopied.length ? `No se adjuntaron: ${notCopied.join(', ')}.` : `Con ${chosen.length + extra.length} evidencia${chosen.length + extra.length === 1 ? '' : 's'}${linkRun ? '' : ' · ligado al ciclo'}.`
       });
       onClose();
     } catch (e) {
@@ -176,11 +218,18 @@ export default function BugReport5({ test, details, cycle, projectId, projectCon
 
   return (
     <div className="tp5-drawer-backdrop tp5-drawer-backdrop--top" role="presentation" onClick={() => !busy && onClose()}>
-      <aside className="tp5-drawer tp5-bugdrawer" role="dialog" aria-modal="true" aria-labelledby="tp5-bug-title" onClick={e => e.stopPropagation()}>
+      <aside className="tp5-drawer tp5-bugdrawer" role="dialog" aria-modal="true" aria-labelledby="tp5-bug-title" onClick={e => e.stopPropagation()}
+        onPaste={e => {
+          // A pasted screenshot becomes an extra evidence file (text pastes are left alone).
+          const imgs = [...(e.clipboardData?.items || [])].filter(it => it.kind === 'file').map(it => it.getAsFile()).filter(Boolean);
+          if (!imgs.length) return;
+          e.preventDefault();
+          addFiles(imgs.map((b, i) => new File([b], b.name && b.name !== 'image.png' ? b.name : `captura_${new Date().toISOString().replace(/[:.]/g, '-')}${i ? `_${i}` : ''}.png`, { type: b.type || 'image/png' })));
+        }}>
         <header className="tp5-drawer__head">
           <div>
-            <span className="tp5-eyebrow">Reportar bug · {key}</span>
-            <h2 id="tp5-bug-title" className="tp5-drawer__title">Nuevo bug ligado a esta ejecución</h2>
+            <span className="tp5-eyebrow">Reportar bug · {fromRun ? key : (cycle?.summary || 'ciclo')}</span>
+            <h2 id="tp5-bug-title" className="tp5-drawer__title">{fromRun ? 'Nuevo bug ligado a esta ejecución' : 'Nuevo bug del ciclo'}</h2>
           </div>
           <button type="button" className="tp5-iconbtn" aria-label="Cerrar" disabled={!!busy} onClick={onClose}>✕</button>
         </header>
@@ -189,6 +238,43 @@ export default function BugReport5({ test, details, cycle, projectId, projectCon
           {meta?.error && <div className="tp5-warnbar" role="alert">{meta.error} <button type="button" className="tp5-link" onClick={onOpenJiraForm}>Usar el formulario de Jira</button></div>}
           {meta?.unsupportedRequired?.length > 0 && (
             <div className="tp5-warnbar" role="status">El proyecto exige {meta.unsupportedRequired.join(', ')}, que solo se llena en Jira. <button type="button" className="tp5-link" onClick={onOpenJiraForm}>Abrir el formulario de Jira</button></div>
+          )}
+
+          <div className="tp5-bugkind" role="radiogroup" aria-label="Tipo de problema">
+            {[['system', 'Falla del sistema', 'El software no hace lo esperado.'], ['env', 'Incidente de ambiente', 'Un ambiente o componente no está disponible o falla.']].map(([id, t, h]) => (
+              <label key={id} className={`tp5-optcard${kind === id ? ' is-on' : ''}`}>
+                <input type="radio" name="tp5-bug-kind" checked={kind === id} onChange={() => {
+                  setKind(id);
+                  if (id === 'env' && !summary.trim()) setSummary(`[Ambiente ${envName || cycleEnv || ''}] ${component || 'componente'} no disponible`.replace(/\s+/g, ' '));
+                }} />
+                <span><strong>{t}</strong><small>{h}</small></span>
+              </label>
+            ))}
+          </div>
+          {kind === 'env' && (
+            <div className="tp5-grid2">
+              <label className="tp5-field"><span>Ambiente</span>
+                <select value={envName} onChange={e => { setEnvName(e.target.value); setComponent(''); }}>
+                  <option value="">Selecciona…</option>
+                  {environments.map(e => <option key={e.id || e.name} value={e.name}>{e.name}</option>)}
+                </select>
+              </label>
+              <label className="tp5-field"><span>Componente</span>
+                <select value={component} onChange={e => { setComponent(e.target.value); }}>
+                  <option value="">Todo el ambiente</option>
+                  {(envItem?.components || []).map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </label>
+            </div>
+          )}
+          {!fromRun && (
+            <label className="tp5-field"><span>Ligar a una ejecución del ciclo <em>(opcional)</em></span>
+              <select value={linkRunId} onChange={e => setLinkRunId(e.target.value)}>
+                <option value="">Ninguna: ligar al ciclo</option>
+                {cycleTests.map(r => <option key={r.id} value={String(r.id)}>{(r.testCaseKey || r.key)} · {String(r.summary || '').replace(/^\[Test Run\]\s*/i, '').slice(0, 70)}</option>)}
+              </select>
+              <small>Si el problema bloquea casos, ligarlo a uno ayuda a explicar su estado.</small>
+            </label>
           )}
 
           <label className="tp5-field"><span>Resumen <em className="tp5-tone-danger">*</em></span>
@@ -209,8 +295,8 @@ export default function BugReport5({ test, details, cycle, projectId, projectCon
           </section>
 
           <section className="tp5-bugtpl" aria-label="Descripción">
-            <h3 className="tp5-sec-title">Descripción <span className="tp5-subtle tp5-small">· prellenada desde la ejecución; revísala</span></h3>
-            {area('actual', 'Resultado actual', 2, 'Lo que pasó. Mensaje de error exacto si lo hubo.')}
+            <h3 className="tp5-sec-title">Descripción <span className="tp5-subtle tp5-small">{fromRun ? '· prellenada desde la ejecución; revísala' : '· con la plantilla del proyecto'}</span></h3>
+            {area('actual', 'Resultado actual', 2, kind === 'env' ? 'Qué falla en el ambiente: mensaje, código de error, desde cuándo.' : 'Lo que pasó. Mensaje de error exacto si lo hubo.')}
             {area('expected', 'Resultado esperado', 2)}
             {area('precondition', 'Precondición', 2)}
             {area('steps', 'Pasos para reproducir el error', 5, 'Uno por línea; se numeran solos.')}
@@ -219,14 +305,24 @@ export default function BugReport5({ test, details, cycle, projectId, projectCon
               <select value={tpl.frequency} onChange={e => setTpl(t => ({ ...t, frequency: e.target.value }))}>{FREQUENCIES.map(f => <option key={f}>{f}</option>)}</select>
             </label>
             <div className="tp5-field"><span>Evidencia</span>
-              {evidences.length === 0 ? <small>La ejecución no tiene evidencias. Puedes adjuntarlas después en Jira o en la ejecución.</small> : (
+              {evidences.length === 0 ? (fromRun ? <small>La ejecución no tiene evidencias.</small> : null) : (
                 <span className="tp5-cfgchecks">
                   {evidences.map(e => (
                     <label key={e.id} className="tp5-cfgcheck"><input type="checkbox" checked={evSel.has(String(e.id))} onChange={() => setEvSel(s => { const n = new Set(s); if (n.has(String(e.id))) n.delete(String(e.id)); else n.add(String(e.id)); return n; })} /> {e.filename || e.name || `Evidencia ${e.id}`}</label>
                   ))}
                 </span>
               )}
-              {evidences.length > 0 && <small>Se copian al bug (hasta 10 MB cada una) y quedan listadas en la descripción.</small>}
+              {evidences.length > 0 && <small>Las marcadas se copian al bug (hasta 10 MB cada una) y quedan listadas en la descripción.</small>}
+              {/* v5.1.1: extra evidence from the computer or pasted (⌘V anywhere in the panel). */}
+              <input ref={fileRef} type="file" hidden multiple onChange={e => { addFiles(e.target.files || []); e.target.value = ''; }} />
+              <span className="tp5-evlist" style={{ marginTop: 6 }}>
+                {extra.map((f, i) => (
+                  <span key={`${f.name}-${i}`} className="tp5-evchip"><span className="tp5-evchip__open" style={{ cursor: 'default' }}>📎 <span className="tp5-ellipsis">{f.name}</span></span>
+                    <button type="button" className="tp5-evchip__del" aria-label={`Quitar ${f.name}`} onClick={() => setExtra(prev => prev.filter((_, j) => j !== i))}>✕</button></span>
+                ))}
+                {extra.length < MAX_EXTRA && <button type="button" className="tp5-chipsel__add" onClick={() => fileRef.current?.click()}>+ Agregar archivo</button>}
+              </span>
+              <small>También puedes pegar una captura (⌘V / Ctrl+V) aquí. Hasta {MAX_EXTRA} archivos de 10 MB.</small>
             </div>
             <div className="tp5-field"><span>Contexto de la prueba <em className="tp5-subtle">(se agrega solo)</em></span>
               <ul className="tp5-bugctx">{context.filter(([, v]) => v).map(([k, v]) => <li key={k}><strong>{k}:</strong> {v}</li>)}</ul>
@@ -236,7 +332,7 @@ export default function BugReport5({ test, details, cycle, projectId, projectCon
         </div>
 
         <footer className="tp5-drawer__foot">
-          <span className="tp5-subtle tp5-small">{busy || 'Se crea en Jira con tus permisos y se liga a esta ejecución.'}</span>
+          <span className="tp5-subtle tp5-small">{busy || `Se crea en Jira con tus permisos y se liga ${linkRun ? 'a la ejecución' : 'al ciclo'}.`}</span>
           <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={onClose}>Cancelar</button>
           <button type="button" className="tp5-btn tp5-btn--primary" disabled={!!busy || !meta || !!meta.error || !typeId} onClick={submit}>{busy ? 'Creando…' : 'Crear bug y ligar'}</button>
         </footer>

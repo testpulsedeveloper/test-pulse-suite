@@ -536,6 +536,8 @@ export default function ExecutionView5({ ctx, d }) {
                   )}
                 </span>
                 <button type="button" className="tp5-btn tp5-btn--warn" onClick={() => setDowntimeFormOpen(true)}>⚠ Ambiente no disponible</button>
+                {/* v5.1.1: report a bug without opening a case (an environment incident, for example). */}
+                <button type="button" className="tp5-btn tp5-btn--danger-subtle" onClick={() => ctx.handleCreateBug && ctx.handleCreateBug(null)}>🐞 Reportar bug</button>
                 <button type="button" className="tp5-btn tp5-btn--secondary" onClick={() => openAssignModal(filteredTests.map(t => ({ testRunId: t.testRunId || t.testRunKey, id: t.id })))}>Asignar tester</button>
                 <button type="button" className="tp5-btn tp5-btn--primary" disabled={!navList.length} onClick={() => navList[0] && handleToggleExecutionTest(navList[0].id, true)}>Ejecutar todo</button>
               </div>
