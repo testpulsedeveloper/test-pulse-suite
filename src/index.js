@@ -59,6 +59,7 @@ import { registerEnvDowntimeResolvers } from './resolvers/envDowntimeResolvers.j
 import { registerCycleClosureResolvers } from './resolvers/cycleClosureResolvers.js';
 import { registerBugSeverityResolvers } from './resolvers/bugSeverityResolvers.js';
 import { mergeClosure } from './utils/cycleClosure.js';
+import { keepLinkedBug } from './utils/bugLinks.js';
 import { registerBugResolvers } from './resolvers/bugResolvers.js';
 import { registerLifecycleResolvers } from './resolvers/lifecycleResolvers.js';
 import { registerTestCaseResolvers } from './resolvers/testCaseResolvers.js';
@@ -2391,12 +2392,15 @@ const getCycleExecutionSummary = async (cycleId) => {
                     key: linked?.key,
                     summary: linked?.fields?.summary,
                     status: linked?.fields?.status?.name,
-                    priority: linked?.fields?.priority?.name
+                    priority: linked?.fields?.priority?.name,
+                    typeName: linked?.fields?.issuetype?.name
                   };
                 })
-                .filter(b => !!b.key && (!runProjPrefix || String(b.key).toUpperCase().startsWith(runProjPrefix + '-')));
+                // v5.0.1: bugs of OTHER projects are kept when they are defects (see utils/bugLinks.js).
+                .filter(b => keepLinkedBug(b, runProjPrefix))
+                .map(({ typeName, ...b }) => b);
               const sourceBugs = (runData.linkedBugs && runData.linkedBugs.length > 0) ? runData.linkedBugs : rawLinks;
-              return sourceBugs.filter(b => b && b.key && (!runProjPrefix || String(b.key).toUpperCase().startsWith(runProjPrefix + '-')));
+              return sourceBugs.filter(b => b && b.key);
             })(),
             lockedAt: runData.lockedAt || null,
             _detailLoaded: false
@@ -2657,16 +2661,12 @@ const fetchBugsBatch = async (keys = [], config = null, projectId = null, projec
           if (!requestedSet.has(upperKey)) {
             continue;
           }
-          // 2. Verify the issue still belongs to the current project (if projectId / projectKey provided)
-          const issueProjId = issue.fields?.project?.id ? String(issue.fields.project.id).trim() : '';
+          // 2. v5.0.1: an issue of the current project is kept as before; one of ANOTHER project is
+          //    kept when it is a defect (bugs are often reported in a dev / support project).
+          //    Before, every other-project bug was dropped, so linked bugs vanished on reload.
           const issueProjKey = issue.fields?.project?.key ? String(issue.fields.project.key).trim().toUpperCase() : '';
-          if (targetProjKey && issueProjKey && issueProjKey !== targetProjKey) {
-            continue;
-          }
-          if (targetProjKey && !upperKey.startsWith(targetProjKey + '-')) {
-            continue;
-          }
-          if (targetProjId && issueProjId && issueProjKey && issueProjId !== targetProjId && issueProjKey !== targetProjId.toUpperCase()) {
+          const ownKey = targetProjKey || '';
+          if (!keepLinkedBug({ key: upperKey, projectKey: issueProjKey, typeName: issue.fields?.issuetype?.name || '' }, ownKey, config)) {
             continue;
           }
 

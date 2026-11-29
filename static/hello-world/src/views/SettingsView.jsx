@@ -1,4 +1,5 @@
 import React from 'react';
+import { isDefectType, projectOfKey } from '../utils/bugLinks';
 import { view, router, requestJira } from '@forge/bridge';
 import { CreateIssueModal } from '@forge/jira-bridge';
 import Lozenge from '@atlaskit/lozenge';
@@ -785,7 +786,9 @@ export default function SettingsView({ ctx }) {
       // Validación estricta para asegurar que sólo se contabilicen Bugs reales del proyecto
       const isActualBugItem = (bug) => {
         if (!bug || !bug.key) return false;
-        if (upperProjKey && !String(bug.key).trim().toUpperCase().startsWith(upperProjKey + '-')) {
+        // v5.0.1: linked bugs of other projects count when they are defects (see utils/bugLinks.js).
+        if (upperProjKey && projectOfKey(bug.key) && projectOfKey(bug.key) !== upperProjKey
+          && !isDefectType((typeof bug.issuetype === 'object' ? bug.issuetype?.name : bug.issuetype) || 'Bug', projectConfig)) {
           return false;
         }
         if ((testCases || []).some(t => String(t.id) === String(bug.id) || String(t.key) === String(bug.key))) return false;

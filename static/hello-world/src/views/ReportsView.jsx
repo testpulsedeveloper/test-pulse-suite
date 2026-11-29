@@ -1,4 +1,5 @@
 import React from 'react';
+import { isDefectType, projectOfKey } from '../utils/bugLinks';
 import { view, router, requestJira } from '@forge/bridge';
 import { CreateIssueModal } from '@forge/jira-bridge';
 import Lozenge from '@atlaskit/lozenge';
@@ -457,11 +458,14 @@ export default function ReportsView({ ctx }) {
     // ── Bug & Field Extraction Helpers ──
     const isActualBug = (bug) => {
       if (!bug || !bug.key) return false;
-      // 0. Strictly verify bug belongs to current project (excludes bugs moved to another project)
+      // 0. v5.0.1: a bug of ANOTHER project counts when it is a defect (bugs are often reported in
+      //    a dev / support project); before, it was dropped and linked bugs vanished from Calidad.
       if (currentProjKey) {
         const upperProjKey = String(currentProjKey).trim().toUpperCase();
-        if (upperProjKey && !String(bug.key).trim().toUpperCase().startsWith(upperProjKey + '-')) {
-          return false;
+        const bugProj = projectOfKey(bug.key);
+        if (upperProjKey && bugProj && bugProj !== upperProjKey) {
+          const typeName = typeof bug.issuetype === 'object' ? bug.issuetype?.name : bug.issuetype;
+          return isDefectType(typeName || 'Bug', projectConfig);
         }
         if (bug.project) {
           const pKey = typeof bug.project === 'object' ? (bug.project.key || bug.project.id) : String(bug.project);
