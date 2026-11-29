@@ -1110,9 +1110,10 @@ export const registerLifecycleResolvers = (resolver) => {
         name: initiative.name,
         plans: (initiative.planKeys || []).map(key => {
           const detail = byKey.get(key) || { key, error: 'No se pudo leer el plan.' };
-          // The general view needs the plan bar only, not every cycle row.
-          const { cycles, ...plan } = detail;
-          return { ...plan, cycleCount: Array.isArray(cycles) ? cycles.length : 0 };
+          // v4.51.1: the cycles are returned too (already lean: key, name, dates and counters),
+          // so a plan of the general timeline can be expanded into its cycles.
+          const cycles = Array.isArray(detail.cycles) ? detail.cycles : [];
+          return { ...detail, cycles, cycleCount: cycles.length };
         }),
         milestones: LIFECYCLE_PHASES.flatMap(phase => (initiative.phases?.[phase]?.deliverables || [])
           .filter(deliverable => deliverable.date)

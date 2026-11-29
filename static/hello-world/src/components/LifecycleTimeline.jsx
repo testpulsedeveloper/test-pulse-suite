@@ -22,7 +22,8 @@
  * Props:
  *   rows: Array<{ id, label, sublabel?, start: 'YYYY-MM-DD', end: 'YYYY-MM-DD', runs?, level?, href?,
  *                 onToggle?, open?, color? }>  (`color`: '#RRGGBB' of the plan the row belongs to)
- *         `level` 1 indents the row (a cycle under its plan). `runs` = { total, passed, failed,
+ *         `level` 1 indents the row (a cycle under its plan); v4.51.1: `level` 2 indents twice
+ *         (a cycle under a plan under an initiative in the general timeline). `toggleTitle` names the children. `runs` = { total, passed, failed,
  *         blocked, notRun, other }. `onToggle`/`open` show an arrow that opens/closes child rows.
  *   milestones: Array<{ date, label }>
  *   onOpen: (href) => void - Opens a Jira issue (rows with `href`).
@@ -186,9 +187,9 @@ export default function LifecycleTimeline({ rows = [], milestones = [], onOpen, 
           <div key={row.id} style={{ display: 'flex', alignItems: 'center', borderTop: '1px solid var(--jira-border, #DCDFE4)' }}>
             {/* border-box: the indent of a cycle row stays INSIDE the label column, so every row's
                 chart starts at the same x and the month / "Hoy" lines line up (v4.28.0 fix). */}
-            <div style={{ flex: `0 0 ${LABEL_WIDTH}px`, width: `${LABEL_WIDTH}px`, boxSizing: 'border-box', padding: `5px 8px 5px ${row.level ? 18 : 0}px`, minWidth: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ flex: `0 0 ${LABEL_WIDTH}px`, width: `${LABEL_WIDTH}px`, boxSizing: 'border-box', padding: `5px 8px 5px ${(Number(row.level) || 0) * 18}px`, minWidth: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
               {row.onToggle && (
-                <button type="button" onClick={row.onToggle} aria-expanded={Boolean(row.open)} title={row.open ? 'Ocultar ciclos' : 'Ver ciclos'}
+                <button type="button" onClick={row.onToggle} aria-expanded={Boolean(row.open)} title={row.open ? `Ocultar ${row.toggleTitle || 'ciclos'}` : `Ver ${row.toggleTitle || 'ciclos'}`}
                   style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', color: 'var(--jira-subtle, #626F86)', width: '12px' }}>
                   {row.open ? '▾' : '▸'}
                 </button>

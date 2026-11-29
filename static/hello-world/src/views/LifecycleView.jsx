@@ -1655,11 +1655,27 @@ const LifecycleView = ({ ctx }) => {
         rows.push({
           id: `init:${item.id}`, label: item.name, sublabel: `${plans.length} ${plans.length === 1 ? 'plan' : 'planes'}`,
           start: starts[0], end: ends[ends.length - 1], runs,
-          ...(plans.length > 0 ? { open, onToggle: () => toggleRow('general', key) } : {})
+          ...(plans.length > 0 ? { open, onToggle: () => toggleRow('general', key), toggleTitle: 'planes' } : {})
         });
         if (open) {
           plans.forEach((plan, index) => {
-            rows.push({ id: `init:${item.id}:${plan.key}`, label: plan.summary || plan.key, start: plan.startDate, end: plan.endDate, runs: plan.totals, href: `/browse/${plan.key}`, level: 1, color: planColor(index) });
+            // v4.51.1: each plan opens into the cycles it is made of (level 2, same colour).
+            const cycles = Array.isArray(plan.cycles) ? plan.cycles : [];
+            const planKey = `general:tl:${item.id}:${plan.key}`;
+            const planOpen = Boolean(openRows[`general:${planKey}`]);
+            const color = planColor(index);
+            rows.push({
+              id: `init:${item.id}:${plan.key}`, label: plan.summary || plan.key,
+              sublabel: cycles.length ? `${cycles.length} ${cycles.length === 1 ? 'ciclo' : 'ciclos'}` : undefined,
+              start: plan.startDate, end: plan.endDate, runs: plan.totals, href: `/browse/${plan.key}`, level: 1, color,
+              ...(cycles.length > 0 ? { open: planOpen, onToggle: () => toggleRow('general', planKey), toggleTitle: 'ciclos' } : {})
+            });
+            if (planOpen) {
+              cycles.forEach(cycle => rows.push({
+                id: `init:${item.id}:${plan.key}:${cycle.key}`, label: cycle.summary || cycle.key,
+                start: cycle.startDate, end: cycle.endDate, runs: cycle, href: `/browse/${cycle.key}`, level: 2, color
+              }));
+            }
           });
         }
         for (const m of item.milestones || []) milestones.push({ date: m.date, label: `${item.name} · ${m.name}` });

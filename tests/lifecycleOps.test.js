@@ -234,7 +234,8 @@ test('the Traceability sub-view and its project-wide load are gone', () => {
 test('the timeline shows names, one colour per plan, and aligned rows', () => {
   const timeline = read('static/hello-world/src/components/LifecycleTimeline.jsx');
   assert.match(timeline, /export const planColor/);
-  assert.match(timeline, /boxSizing: 'border-box', padding: `5px 8px 5px \$\{row\.level \? 18 : 0\}px`/);
+  // v4.51.1: indentation grows with the level (cycle under plan under initiative).
+  assert.match(timeline, /boxSizing: 'border-box', padding: `5px 8px 5px \$\{\(Number\(row\.level\) \|\| 0\) \* 18\}px`/);
   const view = read('static/hello-world/src/views/LifecycleView.jsx');
   assert.match(view, /label: plan\.summary \|\| key/);
   assert.match(view, /label: cycle\.summary \|\| cycle\.key/);
