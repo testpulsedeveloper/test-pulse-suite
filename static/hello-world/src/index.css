@@ -4305,3 +4305,96 @@ body.tp-print-iframe-body {
   z-index: 1000;
 }
 
+
+/* ==========================================================================
+   v5.5.0 — Test Pulse logo mark (TestPulseMark) and loading screens (TestPulseLoader)
+   The mark: a pulse line that ends in a check, on the brand squircle.
+   No inline <style> anywhere (Forge's CSP blocks it): every animation lives here.
+   ========================================================================== */
+.tpm { display: block; flex-shrink: 0; overflow: visible; }
+.tpm .tpm-dot { transform-box: fill-box; transform-origin: center; }
+
+/* Draw → hold → erase forward, then again (2.6 s loop) */
+.tpm--animated .tpm-line { stroke-dasharray: 100; animation: tpmDraw 2.6s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+.tpm--animated .tpm-dot { animation: tpmDot 2.6s ease-out infinite; }
+@keyframes tpmDraw {
+  0%   { stroke-dashoffset: 100; }
+  45%  { stroke-dashoffset: 0; }
+  78%  { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -100; }
+}
+@keyframes tpmDot {
+  0%, 40% { transform: scale(0); opacity: 0; }
+  50%     { transform: scale(1.35); opacity: 1; }
+  58%     { transform: scale(1); opacity: 1; }
+  82%     { transform: scale(1); opacity: 1; }
+  100%    { transform: scale(0); opacity: 0; }
+}
+
+/* Loader shell */
+.tpl {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; width: 100%; font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+.tpl--inline { min-height: 320px; padding: 48px 24px; }
+.tpl--inline .tpm { filter: drop-shadow(0 6px 16px rgba(94, 77, 178, 0.22)); }
+.tpl__text { font-size: 13px; font-weight: 500; color: #626F86; letter-spacing: -0.005em; text-align: center; }
+
+/* Start screen */
+.tpl-boot {
+  display: flex; align-items: center; justify-content: center; height: 100vh;
+  background:
+    radial-gradient(60% 45% at 50% 38%, rgba(94, 77, 178, 0.10), transparent 70%),
+    radial-gradient(40% 35% at 30% 70%, rgba(12, 102, 228, 0.07), transparent 70%),
+    #F7F8F9;
+}
+.tpl--splash { gap: 18px; padding: 24px 16px; }
+.tpl__stage { position: relative; display: flex; align-items: center; justify-content: center; }
+.tpl__stage .tpm { position: relative; z-index: 1; filter: drop-shadow(0 12px 28px rgba(94, 77, 178, 0.32)); }
+.tpl__ring {
+  position: absolute; left: 50%; top: 50%; border-radius: 30%;
+  border: 2px solid rgba(94, 77, 178, 0.45);
+  transform: translate(-50%, -50%) scale(1); opacity: 0;
+  animation: tplRing 2.6s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+.tpl__ring--late { animation-delay: 1.3s; border-color: rgba(12, 102, 228, 0.4); }
+@keyframes tplRing {
+  0%   { transform: translate(-50%, -50%) scale(1); opacity: 0.9; }
+  100% { transform: translate(-50%, -50%) scale(1.9); opacity: 0; border-radius: 50%; }
+}
+.tpl__brand { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: -10px; }
+.tpl__word { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; color: #172B4D; line-height: 1.15; }
+.tpl__word-accent {
+  background: linear-gradient(90deg, #0C66E4, #5E4DB2 55%, #8247E5);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.tpl__tag { font-size: 12px; font-weight: 500; color: #626F86; letter-spacing: 0.02em; }
+.tpl__bar { position: relative; width: 168px; height: 4px; border-radius: 999px; background: rgba(9, 30, 66, 0.08); overflow: hidden; margin-top: 6px; }
+.tpl__bar span {
+  position: absolute; top: 0; left: 0; height: 100%; width: 40%; border-radius: 999px;
+  background: linear-gradient(90deg, #0C66E4, #8247E5);
+  animation: tplBar 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@keyframes tplBar { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+
+/* Jira dark theme */
+html[data-color-mode='dark'] .tpl-boot {
+  background:
+    radial-gradient(60% 45% at 50% 38%, rgba(130, 71, 229, 0.18), transparent 70%),
+    radial-gradient(40% 35% at 30% 70%, rgba(87, 157, 255, 0.10), transparent 70%),
+    #1D2125;
+}
+html[data-color-mode='dark'] .tpl__word { color: #DEE4EA; }
+html[data-color-mode='dark'] .tpl__word-accent { background: linear-gradient(90deg, #579DFF, #9F8FEF 55%, #B8ACF6); -webkit-background-clip: text; background-clip: text; }
+html[data-color-mode='dark'] .tpl__tag,
+html[data-color-mode='dark'] .tpl__text { color: #8C9BAB; }
+html[data-color-mode='dark'] .tpl__bar { background: rgba(255, 255, 255, 0.10); }
+html[data-color-mode='dark'] .tpl__ring { border-color: rgba(159, 143, 239, 0.5); }
+html[data-color-mode='dark'] .tpl__ring--late { border-color: rgba(87, 157, 255, 0.45); }
+
+/* Reduced motion: still logo fully drawn, no rings, slow bar */
+@media (prefers-reduced-motion: reduce) {
+  .tpm--animated .tpm-line, .tpm--animated .tpm-dot { animation: none; }
+  .tpl__ring { display: none; }
+  .tpl__bar span { animation-duration: 3s; }
+}

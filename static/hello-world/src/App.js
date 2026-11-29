@@ -10,6 +10,7 @@ import './index.css';
 import './tp5.css';
 import { readDesignPref, writeDesignPref, resolveNewDesign, isRollbackWindowOpen, isProjectDesignOn, TAB_LABELS, ROLLBACK_UNTIL } from './utils/designFlag';
 import TestPulseLoader from './components/TestPulseLoader';
+import TestPulseMark from './components/TestPulseMark';
 import { LIVERPOOL_LOGO_WHITE_ANIMATED_B64, LIVERPOOL_LOGO_WHITE_B64, LIVERPOOL_LOGO_PINK_B64 } from './assets/liverpool-logo-b64';
 import packageJson from '../package.json';
 import { generateQrSvg, generateQrDataUrl } from './utils/qrCodeGenerator';
@@ -49,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.4.3'}`;
+const APP_VERSION = `v${packageJson.version || '5.5.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -2207,57 +2208,8 @@ Then el sistema valida la identidad.
       {/* Brand & Project Selector */}
       <div className="nav-brand" style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', marginRight: '1rem', flexShrink: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          {/* Animated Squircle App Icon */}
-          <div style={{
-            width: '36px',
-            height: '36px',
-            borderRadius: '9px',
-            background: 'linear-gradient(135deg, #0C66E4 0%, #5E4DB2 50%, #8247E5 100%)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: '0 2px 8px rgba(12, 102, 228, 0.28)',
-            flexShrink: 0,
-            overflow: 'hidden',
-            position: 'relative'
-          }}>
-            <svg width="28" height="28" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <style>{`
-                @keyframes navPulseDash {
-                  0% { stroke-dashoffset: 400; opacity: 0.3; }
-                  40% { opacity: 1; }
-                  80% { opacity: 1; }
-                  100% { stroke-dashoffset: -400; opacity: 0.3; }
-                }
-                @keyframes navBeaconGlow {
-                  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 4px #FFFFFF); }
-                  50% { transform: scale(1.2); filter: drop-shadow(0 0 8px #FFFFFF); }
-                }
-                .nav-pulse-line {
-                  stroke-dasharray: 200;
-                  animation: navPulseDash 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-                }
-                .nav-beacon {
-                  transform-origin: 135px 78px;
-                  animation: navBeaconGlow 1.8s ease-in-out infinite;
-                }
-              `}</style>
-              <defs>
-                <linearGradient id="navPulseGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.85"/>
-                  <stop offset="50%" stopColor="#FFFFFF"/>
-                  <stop offset="100%" stopColor="#E9F2FF"/>
-                </linearGradient>
-              </defs>
-              <circle cx="120" cy="120" r="70" stroke="white" strokeWidth="2" strokeOpacity="0.2" fill="none" strokeDasharray="6 6"/>
-              <path d="M48 120 H74 L94 100 L114 150 L135 78 L155 130 L170 120 H192" stroke="rgba(255,255,255,0.3)" strokeWidth="14" strokeLinecap="round" strokeLinejoin="round"/>
-              <path className="nav-pulse-line" d="M48 120 H74 L94 100 L114 150 L135 78 L155 130 L170 120 H192" stroke="url(#navPulseGrad)" strokeWidth="14" strokeLinecap="round" strokeLinejoin="round"/>
-              <g className="nav-beacon">
-                <circle cx="135" cy="78" fill="#FFFFFF" r="12"/>
-                <circle cx="135" cy="78" fill="none" stroke="#FFFFFF" strokeWidth="3" strokeOpacity="0.6" r="22"/>
-              </g>
-            </svg>
-          </div>
+          {/* v5.5.0: Test Pulse logo mark (pulse that ends in a check), same as the start screen. */}
+          <TestPulseMark size={36} title="" />
 
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', lineHeight: '1.2' }}>
@@ -8870,19 +8822,19 @@ Then el sistema valida la identidad.
   };
 
   const renderPlanningTab = () => (
-    <Suspense fallback={<TestPulseLoader size={110} text="Cargando módulo de Planning..." />}>
+    <Suspense fallback={<TestPulseLoader size={64} text="Cargando módulo de Planning..." />}>
       <PlanningView ctx={{ newDesign, setProjectConfig, handleResyncCycle, resyncRunning, resyncProgress, resyncResult, resyncCycleId, snapshotFieldMap, activeCycleIdRef, addNotification, addingProgress, availableEnvironments, calcScheduleDays, cycleScheduleForm, cycleTests, deferredSearchQuery, deletedIdsRef, filteredTestCycles, findTc, folderPaths, formatShortDateEs, getExecVal, groupByFolder, handleAddTestToCycle, handleCreateIssue, openRenameDialog, handleCycleSelect, handleLinkCycleToPlan, handleRemoveManyFromCycle, handleRemoveTestFromCycle, handleSaveCycleSchedule, handleSavePlanSchedule, handleUnlinkCycleFromPlan, handleDeleteCycle, canDeleteIssues, isAddingAll, isAdmin, isCycleInPlan, isCycleScheduleOpen, isFolderSidebarVisible, isLoadingCycleTests, isPlanCalendarOpen, isResizing, isSavingCycleSchedule, isSavingPlanSchedule, isSectionCollapsed, loading, newHolidayDate, newHolidayDesc, perCycleCacheRef, perCycleDeletedRef, planScheduleForm, planningAvailVisible, planningChecked, planningCycleSearch, planningCycleVisible, planningExecutionType, planningFolder, planningPlanSearch, planningPriority, planningShowAllCycles, projectConfig, renderGroupToolbar, renderGroupedList, renderSectionChevron, safeSetCycleTests, selectedCycle, selectedPlanId, selectedProjectId, selectedTestsForCycle, setActiveTab, setAddingProgress, setCycleScheduleForm, setCycleTests, setIsAddingAll, setIsCycleScheduleOpen, setIsPlanCalendarOpen, setIsResizing, setNewHolidayDate, setNewHolidayDesc, setPlanScheduleForm, setPlanningAvailVisible, setPlanningChecked, setPlanningCycleVisible, setPlanningExecutionType, setPlanningFolder, setPlanningPlanSearch, setPlanningPriority, setPlanningShowAllCycles, setSelectedCycle, setSelectedPlanId, setSelectedTestsForCycle, setTestCycles, setTestPlans, showConfirm, sidebarWidth, testCases, testCycles, testPlans, toggleFolderSidebar }} />
     </Suspense>
   );
 
   const renderExecutionTab = () => (
-    <Suspense fallback={<TestPulseLoader size={110} text="Cargando módulo de Execution..." />}>
+    <Suspense fallback={<TestPulseLoader size={64} text="Cargando módulo de Execution..." />}>
       <ExecutionView ctx={{ newDesign, selectedProjectId, handleSaveRunFields, handleCreateIssue, folders, testCases, _uid, _uname, addNotification, availableEnvironments, bugKeyInput, calcScheduleDays, cycleScheduleForm, cycleTests, deferredExecutionSearch, doLinkBug, execFolderFilter, execTesterFilter, execTesterFilterSource, executionChecked, executionCurrentPage, executionPageSize, executionSearchQuery, executionSortBy, executionStatusFilter, executionTestDetails, expandedExecutionTest, filteredTestCycles, findTc, folderPaths, formatScenarioHtml, formatShortDateEs, getExecVal, getStatusColor, getStatusTextColor, groupByFolder, groupToolBtnStyle, handleAddIteration, handleCaptureScreen, handleCreateBug, handleCreateIssue, handleCycleSelect, handleDeleteEvidence, handleDeleteIteration, handleIterationChange, handleOpenQrCapture, handlePreviewEvidence, handleRenameEvidence, handleRunTest, handleStopExecution, handleToggleExecutionTest, handleUpdateTestStatus, handleUploadEvidence, isAdmin, isCycleInPlan, isFolderSidebarVisible, isLoadingCycleTests, isResizing, isTestMine, isTestUnassigned, linkingBugTestId, matchesFolder, matchesTester, mergeIterationsPreservingLocal, myAccountId, openAssignModal, perCycleCacheRef, planCyclesSummary, planScheduleForm, renderGroupToolbar, renderGroupedList, runningTests, selectedCycle, selectedPlanId, setActiveTab, setBugKeyInput, setCycleTests, setExecFolderFilter, setExecTesterFilter, setExecTesterFilterSource, setExecutionChecked, setExecutionCurrentPage, setExecutionPageSize, setExecutionSearchQuery, setExecutionSortBy, setExecutionStatusFilter, setExpandedExecutionTest, setIsResizing, setLinkingBugTestId, setRefreshTrigger, setSelectedBug, setSelectedCycle, setSelectedPlanId, sidebarWidth, testCycles, testPlans, toggleFolderSidebar }} />
     </Suspense>
   );
 
   const renderReportsTab = () => (
-    <Suspense fallback={<TestPulseLoader size={110} text="Cargando métricas y tableros de Reports..." />}>
+    <Suspense fallback={<TestPulseLoader size={64} text="Cargando métricas y tableros de Reports..." />}>
       <ReportsView ctx={{ newDesign, isAdmin, setProjectConfig, addNotification, availableEnvironments, calcScheduleDays, circuitBreakerActive, context, dashboardBugSearch, dashboardCycleBugFilter, dashboardGeneralBugSearch, dashboardGeneralBugStatusTab, dashboardSubView, dashboardWidgets, draggedWidgetIndex, executiveReportBuild, executiveReportContainerRef, executiveReportModalOpen, executiveReportNotes, executiveReportSubject, findTc, folderPaths, folders, formatShortDateEs, getExecVal, handleAddWidget, handleConfirmLinkUnlinkedBug, handleDragOver, handleDragStart, handleDrop, handleMoveWidget, handleRemoveWidget, handleRemoveWidgetByType, handleResetDashboardLayout, handleSaveDashboardLayout, handleToggleWidgetWidth, isCustomizingDashboard, isCycleInPlan, isFolderSidebarVisible, isHydratingReport, isLinkingUnlinkedBugLoading, isRefreshingReport, isResizing, linkingUnlinkedBug, loadReportData, perCycleCacheRef, planScheduleForm, projectConfig, projects, reportAutomationConfig, reportData, reportLoading, reportSelectedCycles, reportSelectedPlans, reportSelectedVersions, requirementsMap, runsCycleCarouselRef, runsPlanDropdownOpen, selectedDashboardSeverityFilter, selectedPlanId, selectedProjectId, setDashboardBugSearch, setDashboardCycleBugFilter, setDashboardGeneralBugSearch, setDashboardGeneralBugStatusTab, setDashboardSubView, setExecutiveReportBuild, setExecutiveReportModalOpen, setExecutiveReportNotes, setExecutiveReportSubject, setIsCustomizingDashboard, setIsResizing, setLinkingUnlinkedBug, setReportAutomationLastDispatch, setReportAutomationTesting, setReportSelectedCycles, setReportSelectedPlans, setRunsPlanDropdownOpen, setSelectedBug, setSelectedDashboardSeverityFilter, setShowAddWidgetModal, setShowUnlinkedBugsModal, setTargetCycleForBug, setTargetTestForBug, showAddWidgetModal, showUnlinkedBugsModal, sidebarWidth, targetCycleForBug, targetTestForBug, testCases, testCycles, testPlans, toggleFolderSidebar, unlinkedBugs }} />
     </Suspense>
   );
@@ -8916,20 +8868,20 @@ Then el sistema valida la identidad.
   };
 
   const renderHomeTab = () => (
-    <Suspense fallback={<TestPulseLoader size={110} text="Cargando Inicio..." />}>
+    <Suspense fallback={<TestPulseLoader size={64} text="Cargando Inicio..." />}>
       <HomeView ctx={{ testCycles, testPlans, projects, selectedProjectId, projectConfig, isActive: activeTab === 'home', onNavigate: setActiveTab, onOpenCycle: openCycleFromHome }} />
     </Suspense>
   );
 
   const renderLifecycleTab = () => (
-    <Suspense fallback={<TestPulseLoader size={110} text="Cargando ciclo de vida..." />}>
+    <Suspense fallback={<TestPulseLoader size={64} text="Cargando ciclo de vida..." />}>
       {/* isActive (v4.30.2): the view is kept mounted, so it needs to know when it is shown again. */}
       <LifecycleView ctx={{ newDesign, addNotification, isAdmin, selectedProjectId, isActive: activeTab === 'lifecycle', refreshSignal: lifecycleRefreshSignal }} />
     </Suspense>
   );
 
   const renderConfigTab = () => (
-    <Suspense fallback={<TestPulseLoader size={110} text="Cargando Configuración..." />}>
+    <Suspense fallback={<TestPulseLoader size={64} text="Cargando Configuración..." />}>
       <SettingsView ctx={{ newDesign, DEFAULT_EXECUTION_ENVIRONMENTS, addNotification, availableEnvironments, context, editingEnvDesc, editingEnvId, editingEnvName, findTc, handleResyncCycleRuns, handleSaveConfig, handleUpdateEnvironmentsCatalog, isAdmin, isCycleInPlan, isHydratingReport, isProjectAllowed, isRefreshingReport, isSavingConfig, isSavingEnvCatalog, linkTypes, loadReportAutomationConfig, loadReportData, newEnvDesc, newEnvName, projectConfig, projectIssueTypes, projects, reportAutomationConfig, reportData, reportLoading, resyncCycleId, resyncProgress, resyncResult, resyncRunning, selectedProjectId, setActiveTab, setAllowedProjects, setEditingEnvDesc, setFolders, setEditingEnvId, setEditingEnvName, setIsProjectAllowed, setNewEnvDesc, setNewEnvName, setProjectConfig, setResyncCycleId, setResyncResult, setSelectedCycle, setSelectedPlanId, setShowReportAutomationModal, snapshotFieldMap, testCases, testCycles, testPlans, unlinkedBugs }} />
     </Suspense>
   );
@@ -8984,8 +8936,9 @@ Then el sistema valida la identidad.
 
   if (loading) {
     return (
-      <div className="app-container" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', height: '100vh', backgroundColor: 'var(--jira-bg-app, #F7F8F9)' }}>
-        <TestPulseLoader size={120} text="Cargando Test Pulse Enterprise Suite..." />
+      // v5.5.0: start screen with the new logo (pulse → check), wordmark and progress bar.
+      <div className="app-container tpl-boot">
+        <TestPulseLoader variant="splash" size={84} text="Preparando tu espacio de pruebas…" />
       </div>
     );
   }

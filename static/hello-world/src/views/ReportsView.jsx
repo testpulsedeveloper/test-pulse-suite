@@ -184,7 +184,7 @@ export default function ReportsView({ ctx }) {
     if (reportLoading && (!reportData.cycles || reportData.cycles.length === 0)) {
       return (
         <TestPulseLoader
-          size={110}
+          size={64}
           text="Cargando métricas y tableros de Reports..."
         />
       );

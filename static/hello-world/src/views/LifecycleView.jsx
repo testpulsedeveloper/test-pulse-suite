@@ -1966,7 +1966,7 @@ const LifecycleView = ({ ctx }) => {
     );
   };
 
-  if (loading) return <TestPulseLoader size={110} text="Cargando ciclo de vida..." />;
+  if (loading) return <TestPulseLoader size={64} text="Cargando ciclo de vida..." />;
 
   if (ctx.newDesign) return renderV5();
 
