@@ -1557,9 +1557,10 @@ export default function SettingsView({ ctx }) {
                 })}
               </nav>
             )}
-            <form onSubmit={handleSaveConfig} className={ctx.newDesign ? 'tp5-settings__body' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
+            <form onSubmit={handleSaveConfig} className={ctx.newDesign ? 'tp5-settings__body' : undefined} data-active={ctx.newDesign ? tp5Sec : undefined} style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
               {/* 5.0: hide the cards of the other sections (they stay mounted). */}
-              {ctx.newDesign && <style>{`.tp5-settings__body [data-tp5-sec]:not([data-tp5-sec="${tp5Sec}"]) { display: none !important; }`}</style>}
+              {/* 5.0: the cards of the other sections are hidden by tp5.css using data-active below.
+                  (An inline <style> tag is blocked by the Forge Content Security Policy in Jira.) */}
               {ctx.newDesign && (() => {
                 const g = TP5_SETTINGS_GROUPS.find(gr => gr.items.some(it => it.id === tp5Sec));
                 const it = g?.items.find(x => x.id === tp5Sec);

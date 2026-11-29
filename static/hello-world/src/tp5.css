@@ -755,3 +755,18 @@ button.tp5-folder__chev:hover { background: rgba(9, 30, 66, .08); }
 .tp5 .tp5-evview__strip { display: flex; gap: 6px; padding: 10px 16px; border-top: 1px solid var(--tp5-border); overflow-x: auto; }
 .tp5 .tp5-evview__pill { flex: 0 0 auto; max-width: 220px; border: 1px solid var(--tp5-border); background: #FFFFFF; border-radius: 999px; padding: 4px 12px; font: 12px var(--tp5-font); color: var(--tp5-text-subtle); cursor: pointer; }
 .tp5 .tp5-evview__pill.is-on { background: var(--tp5-primary); border-color: var(--tp5-primary); color: #FFFFFF; font-weight: 600; }
+
+/* Configuración 5.0: show only the active section (v4.48.2). Static rules because Forge's CSP
+   blocks inline <style> tags; the form carries data-active="<section id>". */
+.tp5 .tp5-settings__body:not([data-active="acceso"]) [data-tp5-sec="acceso"],
+.tp5 .tp5-settings__body:not([data-active="tipos"]) [data-tp5-sec="tipos"],
+.tp5 .tp5-settings__body:not([data-active="ambientes"]) [data-tp5-sec="ambientes"],
+.tp5 .tp5-settings__body:not([data-active="vista"]) [data-tp5-sec="vista"],
+.tp5 .tp5-settings__body:not([data-active="mantenimiento"]) [data-tp5-sec="mantenimiento"],
+.tp5 .tp5-settings__body:not([data-active="trazabilidad"]) [data-tp5-sec="trazabilidad"],
+.tp5 .tp5-settings__body:not([data-active="defectos"]) [data-tp5-sec="defectos"],
+.tp5 .tp5-settings__body:not([data-active="tableros"]) [data-tp5-sec="tableros"],
+.tp5 .tp5-settings__body:not([data-active="reportes"]) [data-tp5-sec="reportes"],
+.tp5 .tp5-settings__body:not([data-active="editores"]) [data-tp5-sec="editores"],
+.tp5 .tp5-settings__body:not([data-active="equipos"]) [data-tp5-sec="equipos"],
+.tp5 .tp5-settings__body:not([data-active="historial"]) [data-tp5-sec="historial"] { display: none !important; }
