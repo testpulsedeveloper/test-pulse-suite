@@ -947,3 +947,4 @@ button.tp5-gantt__chev:hover { background: rgba(9, 30, 66, .08); }
 .tp5 .tp5-field small { font-weight: 400; font-size: 12px; color: var(--tp5-text-subtlest); }
 .tp5 .tp5-bugctx { margin: 0; padding-left: 18px; font-size: 13px; font-weight: 400; color: var(--tp5-text-subtle); }
 .tp5 .tp5-drawer-backdrop--top { z-index: 1300; }
+.tp5 .tp5-incidents { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--tp5-divider); }

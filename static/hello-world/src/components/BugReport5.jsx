@@ -156,7 +156,9 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
       const res = await invoke('createBugFromTestPulse', {
         projectId, issueTypeId: typeId, summary: summary.trim(),
         fields: fields.filter(f => f.supported).map(f => ({ fieldId: f.fieldId, shape: f.shape, rich: f.rich, value: values[f.fieldId] })),
-        template: { ...tpl, evidence: [...chosen.map(e => e.filename || e.name || `evidencia ${e.id}`), ...extra.map(f => f.name)], context }
+        template: { ...tpl, evidence: [...chosen.map(e => e.filename || e.name || `evidencia ${e.id}`), ...extra.map(f => f.name)], context },
+        // v5.3.0: environment incidents are recorded apart (Calidad › Impedimentos, not defects).
+        ...(kind === 'env' ? { incident: { kind: 'env', cycleId: cycle?.id ? String(cycle.id) : '', env: envName, component } } : {})
       });
       if (!res?.success) { setError(res?.error || 'Jira no creó el bug.'); setBusy(''); return; }
       // Evidence: one call per file (far from Forge's time limit); a failure does not undo the bug.

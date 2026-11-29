@@ -85,8 +85,25 @@ export default function QualityView5({ ctx, d }) {
   const { testPlans, reportSelectedPlans, setReportSelectedPlans, reportSelectedCycles, setReportSelectedCycles, reportSelectedVersions,
     setReportSelectedVersions, dashboardSubView, setDashboardSubView, selectedProjectId, projectConfig, setProjectConfig, isAdmin,
     findTc, folderPaths, setSelectedBug, addNotification, testCycles } = ctx;
-  const { scopeCycles, allPlanCycles, cycleBugs, planBugs, firstPassRuns, availableVersions, cachedBugBusinessHours,
+  const { scopeCycles, allPlanCycles, cycleBugs: cycleBugsAll, planBugs: planBugsAll, firstPassRuns, availableVersions, cachedBugBusinessHours,
     handleOpenExecutiveReportModal, handleSaveSnapshot, handlePrintPdf, modals } = d;
+
+  // v5.3.0 — environment incidents (Reportar bug › "Incidente de ambiente") of the cycles in scope.
+  // They are NOT product defects: they are listed apart under "Impedimentos" and removed from
+  // every defect metric (count, MTTR, SLA, Go/No-Go), even when linked to a run.
+  const [envIncidents, setEnvIncidents] = useState([]);
+  const scopeCycleIds = (scopeCycles || []).map(c => String(c.id)).join(',');
+  useEffect(() => {
+    if (!selectedProjectId || !scopeCycleIds) { setEnvIncidents([]); return undefined; }
+    let alive = true;
+    invoke('getEnvIncidents', { projectId: selectedProjectId, cycleIds: scopeCycleIds.split(',') })
+      .then(r => { if (alive) setEnvIncidents(Array.isArray(r?.incidents) ? r.incidents : []); })
+      .catch(() => { if (alive) setEnvIncidents([]); });
+    return () => { alive = false; };
+  }, [selectedProjectId, scopeCycleIds]);
+  const incidentKeys = useMemo(() => new Set(envIncidents.map(i => i.key)), [envIncidents]);
+  const cycleBugs = useMemo(() => (cycleBugsAll || []).filter(b => !incidentKeys.has(b.key)), [cycleBugsAll, incidentKeys]);
+  const planBugs = useMemo(() => (planBugsAll || []).filter(b => !incidentKeys.has(b.key)), [planBugsAll, incidentKeys]);
 
   const tab = dashboardSubView === 'bugs' ? 'bugs' : (dashboardSubView === 'kpis' ? 'kpis' : 'runs');
   const [customOpen, setCustomOpen] = useState(false);
@@ -354,9 +371,23 @@ export default function QualityView5({ ctx, d }) {
               <div className="tp5-implist">
                 <div><span>Casos bloqueados<small>{imp.blockedPct} % del alcance · límite 10 %</small></span><strong className={imp.blockedPct >= 10 ? 'tp5-tone-danger' : undefined}>{imp.blocked}</strong></div>
                 <div><span>Horas perdidas por ambiente<small>{envHours.top ? `${envHours.top.component || envHours.top.envName} en ${envHours.top.envName}${envHours.top.ticket ? ` · ${envHours.top.ticket}` : ''}` : 'Sin caídas reportadas'}</small></span><strong className={envHours.mins ? 'tp5-tone-warning' : undefined}>{envHours.mins ? envHours.label : '0'}</strong></div>
+                <div><span>Incidentes de ambiente<small>{envIncidents.length ? `${envIncidents.filter(i => !i.done).length} abiertos · no cuentan como defectos` : 'Ninguno reportado en estos ciclos'}</small></span><strong className={envIncidents.some(i => !i.done) ? 'tp5-tone-warning' : undefined}>{envIncidents.length}</strong></div>
                 <div><span>Retests pendientes<small>Bugs corregidos que esperan nueva prueba</small></span><strong className="tp5-tone-warning">{defectMetrics({ bugs: cycleBugs || [] }).retests}</strong></div>
                 <div><span>Tasa de re-ejecución<small>Casos ejecutados más de una vez</small></span><strong>{imp.rerunPct == null ? '—' : `${imp.rerunPct}%`}</strong></div>
               </div>
+              {envIncidents.length > 0 && (
+                <div className="tp5-incidents">
+                  <span className="tp5-eyebrow">Incidentes de ambiente</span>
+                  {envIncidents.slice(0, 6).map(i => (
+                    <button key={i.key} type="button" className="tp5-bugrow" onClick={() => setSelectedBug && setSelectedBug({ key: i.key })}>
+                      <span className="tp5-mono tp5-nowrap">{i.key}</span>
+                      <span className="tp5-ellipsis">{i.summary}{(i.env || i.component) ? ` · ${[i.env, i.component].filter(Boolean).join(' › ')}` : ''}</span>
+                      <span className={`tp5-loz tp5-loz--${i.done ? 'success' : 'warning'}`}>{(i.status || (i.done ? 'Cerrado' : 'Abierto')).toUpperCase()}</span>
+                    </button>
+                  ))}
+                  {envIncidents.length > 6 && <span className="tp5-subtle tp5-small">y {envIncidents.length - 6} más</span>}
+                </div>
+              )}
             </section>
           )}
           {show('automation') && (

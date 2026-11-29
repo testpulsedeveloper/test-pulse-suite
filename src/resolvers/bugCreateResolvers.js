@@ -18,6 +18,9 @@ import api, { route } from '@forge/api';
 import { resolveCustomFields, DEFAULT_CUSTOM_FIELDS } from '../utils/customFieldConfig.js';
 import { normalizeProjectRef } from '../utils/authz.js';
 import { formFieldsOf, jiraValueFor, bugDescriptionAdf } from '../utils/bugForm.js';
+import { kvs as storage } from '@forge/kvs';
+import { canAccessProject, AuthorizationError } from '../utils/authz.js';
+import { incidentsKey, buildIncident, addIncident, incidentsOfCycles } from '../utils/envIncidents.js';
 
 const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' };
 const BUG_RX = /(bug|defect|defecto|falla|error|incident|incidente)/i;
@@ -109,7 +112,37 @@ export function registerBugCreateResolvers(resolver) {
     if (!res.ok) return { error: `Jira no creó el bug: ${await jiraError(res)}` };
     const created = await res.json();
     console.log(`[bugCreate] created ${created.key} project=${projectRef} fields=${Object.keys(extra).length} by=${context?.accountId || 'unknown'}`);
+    // v5.3.0: environment incidents are recorded apart, so Calidad shows them under
+    // "Impedimentos" and keeps them out of the defect metrics. The bug was just created as
+    // this user in this project, which is the authorization for writing the record.
+    if (payload?.incident?.kind === 'env') {
+      try {
+        const k = incidentsKey(projectRef);
+        await storage.set(k, addIncident(await storage.get(k), buildIncident({ key: created.key, cycleId: payload.incident.cycleId, env: payload.incident.env, component: payload.incident.component }, context?.accountId)));
+      } catch (e) { console.warn(`[bugCreate] incident record failed for ${created.key}: ${e?.message}`); }
+    }
     return { success: true, id: String(created.id), key: String(created.key) };
+  });
+
+  // v5.3.0 — environment incidents of the given cycles, with title and status read from Jira AS
+  // THE VIEWER (an issue they cannot see is simply left out). Needs access to the project.
+  resolver.define('getEnvIncidents', async ({ payload, context }) => {
+    const projectRef = normalizeProjectRef(payload?.projectId);
+    if (!projectRef || !(await canAccessProject(projectRef, context))) throw new AuthorizationError('FORBIDDEN', 'No tienes acceso a este proyecto.');
+    const list = incidentsOfCycles(await storage.get(incidentsKey(projectRef)), payload?.cycleIds).slice(0, 100);
+    if (!list.length) return { incidents: [] };
+    const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST', headers: JSON_HEADERS,
+      body: JSON.stringify({ jql: `key in (${list.map(i => i.key).join(',')})`, fields: ['summary', 'status', 'resolutiondate', 'created'], maxResults: 100 })
+    });
+    if (!res.ok) return { incidents: [], error: await jiraError(res) };
+    const byKey = new Map(((await res.json()).issues || []).map(i => [i.key, i]));
+    return {
+      incidents: list.filter(i => byKey.has(i.key)).map(i => {
+        const issue = byKey.get(i.key);
+        return { ...i, summary: String(issue.fields?.summary || ''), status: String(issue.fields?.status?.name || ''), done: issue.fields?.status?.statusCategory?.key === 'done', resolvedAt: issue.fields?.resolutiondate || null };
+      })
+    };
   });
 
   resolver.define('copyAttachmentToIssue', async ({ payload }) => {
