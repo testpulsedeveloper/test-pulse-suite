@@ -552,8 +552,10 @@ export default function ExecutionView5({ ctx, d }) {
 
             <div className="tp5-pills" role="group" aria-label="Filtrar por estado">
               {pills.map(p => (
-                <button key={p.id} type="button" className={executionStatusFilter === p.id ? 'is-on' : undefined} aria-pressed={executionStatusFilter === p.id}
-                  onClick={() => { setExecutionStatusFilter(p.id); setExecutionCurrentPage(1); }}>{p.label} · {p.n}</button>
+                <button key={p.id} type="button" className={`tp5-pill--${p.id === 'ALL' ? 'all' : TONE[p.id]}${executionStatusFilter === p.id ? ' is-on' : ''}`} aria-pressed={executionStatusFilter === p.id}
+                  onClick={() => { setExecutionStatusFilter(p.id); setExecutionCurrentPage(1); }}>
+                  {p.id !== 'ALL' && <span className="tp5-pill__dot" aria-hidden="true" />}{p.label}<span className="tp5-pill__n">{p.n}</span>
+                </button>
               ))}
             </div>
             <div className="tp5-toolbar" style={{ justifyContent: 'flex-end' }}>

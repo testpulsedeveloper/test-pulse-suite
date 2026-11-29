@@ -9,6 +9,9 @@ import TestPulseLoader from '../components/TestPulseLoader';
 import LifecycleEditorsCard from '../components/LifecycleEditorsCard';
 import LifecycleTeamsCard from '../components/LifecycleTeamsCard';
 import FolderHistoryCard from '../components/FolderHistoryCard';
+import Tp5ChipSelect from '../components/Tp5ChipSelect';
+import { QUALITY_WIDGETS, QUALITY_PREF_KEYS } from './QualityView5';
+import { KPI_DEFAULTS, KPI_CATALOG } from '../utils/qualityData';
 import { LIVERPOOL_LOGO_WHITE_ANIMATED_B64, LIVERPOOL_LOGO_WHITE_B64, LIVERPOOL_LOGO_PINK_B64 } from '../assets/liverpool-logo-b64';
 import packageJson from '../../package.json';
 import { generateQrSvg, generateQrDataUrl } from '../utils/qrCodeGenerator';
@@ -50,30 +53,47 @@ const APP_VERSION = `v${packageJson.version || '4.10.0'}`;
  */
 const TP5_SETTINGS_GROUPS = [
   { name: 'General', items: [
-    { id: 'acceso', label: 'Acceso y estado', hint: 'Habilitar la suite e interruptor del diseño 5.0' },
-    { id: 'tipos', label: 'Tipos de incidencia', hint: 'Casos, ciclos, planes, ejecuciones y defectos' }
+    { id: 'acceso', label: 'Acceso y estado', hint: 'Habilita Test Pulse para los usuarios del proyecto, el diseño 5.0 y quién administra' },
+    { id: 'tipos', label: 'Tipos de incidencia', hint: 'Qué tipos de incidencia de Jira representan casos, ciclos, planes y ejecuciones' }
   ] },
   { name: 'Ejecución', items: [
-    { id: 'ambientes', label: 'Ambientes y componentes', hint: 'Ambientes, sus componentes y su disponibilidad', isNew: true },
-    { id: 'vista', label: 'Vista por defecto', hint: 'Todos los casos o mis asignaciones' },
-    { id: 'mantenimiento', label: 'Mantenimiento de Test Runs', hint: 'Copiar cambios de los casos a sus ejecuciones' }
+    { id: 'ambientes', label: 'Ambientes y componentes', hint: 'Catálogo de ambientes de prueba y los componentes que pueden fallar en cada uno', isNew: true },
+    { id: 'vista', label: 'Vista por defecto', hint: 'Qué casos ve cada usuario al abrir un ciclo en Ejecución' },
+    { id: 'mantenimiento', label: 'Mantenimiento de Test Runs', hint: 'Copia a las ejecuciones de un ciclo los cambios hechos en sus casos, sin tocar resultados' }
   ] },
   { name: 'Trazabilidad y defectos', items: [
-    { id: 'trazabilidad', label: 'Requerimientos y enlaces', hint: 'Tipos de requerimiento y enlace con los casos' },
+    { id: 'trazabilidad', label: 'Requerimientos y enlaces', hint: 'Qué incidencias son requerimientos y cómo se enlazan con los casos para la matriz de trazabilidad' },
     { id: 'defectos', label: 'Defectos y SLA', hint: 'Qué cuenta como defecto, el SLA de corrección por severidad y los campos para métricas avanzadas' }
   ] },
   { name: 'Calidad y reportes', items: [
-    { id: 'tableros', label: 'Tableros predeterminados', hint: 'Widgets del tablero del proyecto', isNew: true },
-    { id: 'reportes', label: 'Reportes automáticos', hint: 'Envío programado del reporte ejecutivo y Testing Exit Report' }
+    { id: 'tableros', label: 'Tableros predeterminados', hint: 'Widgets y KPIs que ve todo el proyecto por defecto en Calidad. Cada usuario puede ajustar su propia vista', isNew: true },
+    { id: 'reportes', label: 'Reportes automáticos', hint: 'Programación del envío del reporte ejecutivo por correo y el Testing Exit Report' }
   ] },
   { name: 'Ciclo de vida', items: [
-    { id: 'editores', label: 'Editores', hint: 'Quién edita iniciativas y entregables' },
-    { id: 'equipos', label: 'Equipos', hint: 'Equipos Dev, QA y UAT' }
+    { id: 'editores', label: 'Editores', hint: 'Quién puede editar iniciativas y entregables, además de los administradores' },
+    { id: 'equipos', label: 'Equipos', hint: 'Equipos Dev, QA y UAT para agrupar reportes de hallazgos y filtrar por informador' }
   ] },
   { name: 'Respaldo', items: [
-    { id: 'historial', label: 'Historial de carpetas', hint: 'Restaurar versiones del árbol de carpetas' }
+    { id: 'historial', label: 'Historial de carpetas', hint: 'Versiones del árbol de carpetas del Repositorio para restaurar una anterior' }
   ] }
 ];
+// Sections whose fields are saved with the "Guardar cambios" bar; the others save at once.
+const TP5_FORM_SECTIONS = ['tipos', 'vista', 'trazabilidad', 'defectos', 'tableros'];
+
+// 5.0 settings building blocks (module level so React keeps their children mounted).
+const Row = ({ title, help, children, tag }) => (
+  <div className="tp5-cfgrow">
+    <div className="tp5-cfgrow__label"><strong>{title}</strong>{tag}{help && <span className="tp5-cfgrow__help">{help}</span>}</div>
+    <div className="tp5-cfgrow__control">{children}</div>
+  </div>
+);
+const Switch = ({ on, onToggle, disabled, label, onText = 'Activo', offText = 'Inactivo' }) => (
+  <span className="tp5-switchwrap">
+    <button type="button" role="switch" aria-checked={!!on} aria-label={label} disabled={disabled}
+      className={`tp5-switch${on ? ' is-on' : ''}`} onClick={onToggle} />
+    <strong className={on ? 'tp5-tone-success' : 'tp5-subtle'}>{on ? onText : offText}</strong>
+  </span>
+);
 
 export default function SettingsView({ ctx }) {
   const {
@@ -151,6 +171,11 @@ export default function SettingsView({ ctx }) {
     const [tp5Sec, setTp5Sec] = React.useState('acceso');
     // v4.42.0: comma-separated components while an environment row is being edited.
     const [editingEnvComponents, setEditingEnvComponents] = React.useState('');
+    // v4.49.0 (5.0) Ambientes: add form, row being edited, inline "+ Componente" and delete confirm.
+    const [tp5EnvAdding, setTp5EnvAdding] = React.useState(false);
+    const [tp5EnvDraft, setTp5EnvDraft] = React.useState({ name: '', description: '', components: '' });
+    const [tp5CompAdd, setTp5CompAdd] = React.useState({ envId: null, text: '' });
+    const [tp5EnvDelId, setTp5EnvDelId] = React.useState(null);
     // v4.46.0 (5.0): values to restore with "Descartar", taken when the page opens and after each save.
     const [tp5ConfigSnapshot, setTp5ConfigSnapshot] = React.useState(null);
     React.useEffect(() => {
@@ -244,6 +269,340 @@ export default function SettingsView({ ctx }) {
         </>
       );
     };
+
+    // =========================================================================================
+    // v4.49.0 — Configuración 5.0 rebuilt from the approved board. Each section reads and writes
+    // the SAME projectConfig fields and calls the SAME handlers as the classic cards; only the
+    // layout changes. Rows follow the board: title + help on the left, control on the right.
+    // =========================================================================================
+    const issueTypeOptions = (projectIssueTypes || []).map(it => ({ value: it.name, label: it.name }));
+
+    // Adds an environment to the catalog (same rules as the classic form: no duplicates).
+    const tp5AddEnv = () => {
+      const name = tp5EnvDraft.name.trim();
+      if (!name) return;
+      if (availableEnvironments.some(env => String(env.name).toLowerCase() === name.toLowerCase())) {
+        addNotification({ type: 'warning', title: 'Ambiente duplicado', description: `El ambiente "${name}" ya existe en el catálogo.` });
+        return;
+      }
+      const components = Array.from(new Set(tp5EnvDraft.components.split(',').map(c => c.trim()).filter(Boolean)));
+      handleUpdateEnvironmentsCatalog([...availableEnvironments, { id: `env-${Date.now()}`, name, description: tp5EnvDraft.description.trim(), active: true, components }],
+        `Ambiente "${name}" dado de alta en el catálogo.`);
+      setTp5EnvDraft({ name: '', description: '', components: '' });
+      setTp5EnvAdding(false);
+    };
+    // Adds one component to an environment straight from its row.
+    const tp5AddComponent = (envItem) => {
+      const c = tp5CompAdd.text.trim();
+      setTp5CompAdd({ envId: null, text: '' });
+      if (!c || (envItem.components || []).some(x => x.toLowerCase() === c.toLowerCase())) return;
+      handleUpdateEnvironmentsCatalog(availableEnvironments.map(it => it.id === envItem.id ? { ...it, components: [...(it.components || []), c] } : it),
+        `Componente "${c}" agregado a ${envItem.name}.`);
+    };
+    const tp5RemoveComponent = (envItem, c) => handleUpdateEnvironmentsCatalog(
+      availableEnvironments.map(it => it.id === envItem.id ? { ...it, components: (it.components || []).filter(x => x !== c) } : it),
+      `Componente "${c}" quitado de ${envItem.name}.`);
+
+    const renderTp5Section = () => {
+      switch (tp5Sec) {
+        case 'acceso': return (
+          <section className="tp5-card tp5-cfgcard tp5-cfgcard--rows">
+            <Row title="Habilitar Test Pulse para los usuarios de este proyecto" help="Si se apaga, los usuarios ven un aviso y solo los administradores entran.">
+              <Switch on={isProjectAllowed} disabled={!isAdmin} label="Habilitar Test Pulse en este proyecto"
+                onToggle={async () => {
+                  const enabled = !isProjectAllowed;
+                  setIsProjectAllowed(enabled);
+                  try {
+                    await invoke('setAllowedProjects', { projectId: selectedProjectId, enabled });
+                    addNotification({ type: enabled ? 'success' : 'info', title: enabled ? 'Proyecto habilitado' : 'Proyecto deshabilitado', description: `Test Pulse ha sido ${enabled ? 'habilitado' : 'deshabilitado'} para este proyecto.` });
+                  } catch (err) {
+                    setIsProjectAllowed(!enabled);
+                    addNotification({ type: 'error', title: 'Error de permisos', description: err.message || 'No se pudo actualizar el estado de acceso del proyecto.' });
+                  }
+                }} />
+            </Row>
+            <Row title="Diseño Test Pulse 5.0" help="Enciende el nuevo diseño para todo el proyecto. Si algo falla, apágalo aquí y todos regresan a la vista anterior al recargar. Cada persona puede volver a la vista anterior desde el menú «Diseño 5.0» hasta el 14 de diciembre de 2026.">
+              <Switch on={projectConfig?.newDesignEnabled === true} disabled={!isAdmin || savingDesignSwitch} label="Diseño 5.0 para todo el proyecto" onText="Encendido" offText="Apagado"
+                onToggle={async () => {
+                  const enabled = projectConfig?.newDesignEnabled !== true;
+                  setSavingDesignSwitch(true);
+                  try {
+                    await invoke('setNewDesignEnabled', { projectId: selectedProjectId, enabled });
+                    setProjectConfig(prev => ({ ...(prev || {}), newDesignEnabled: enabled }));
+                    addNotification({ type: enabled ? 'success' : 'info', title: enabled ? 'Diseño 5.0 encendido' : 'Diseño 5.0 apagado', description: enabled ? 'Todos los usuarios del proyecto verán el nuevo diseño al recargar Test Pulse.' : 'Todos los usuarios regresan a la vista anterior al recargar Test Pulse.' });
+                  } catch (err) {
+                    addNotification({ type: 'error', title: 'No se pudo cambiar el diseño', description: err.message || 'Intenta de nuevo.' });
+                  } finally { setSavingDesignSwitch(false); }
+                }} />
+            </Row>
+            <Row title="Modo de solo lectura de contingencia" help="Si Jira deja de aceptar las sesiones de los usuarios, Test Pulse sigue mostrando la información en solo lectura. Nadie puede guardar cambios mientras dura.">
+              <span className="tp5-loz tp5-loz--info">DISPONIBLE</span> <span className="tp5-subtle tp5-small">Lo activa el equipo de la app solo cuando Jira falla.</span>
+            </Row>
+            <Row title="Quién es administrador" help="Se toma de los permisos de administrar el proyecto en Jira.">
+              <button type="button" className="tp5-link" onClick={() => router.open(`/plugins/servlet/project-config/${projectKey}/permissions`).catch(() => {})}>Ver permisos de {projectKey} en Jira ↗</button>
+            </Row>
+          </section>
+        );
+        case 'tipos': {
+          const rows = [
+            { k: 'testCaseType', name: 'Casos de prueba', help: 'Lo que se diseña en Repositorio.', req: true },
+            { k: 'testCycleType', name: 'Ciclos de prueba', help: 'Agrupan ejecuciones dentro de un plan.', req: true },
+            { k: 'planIssueType', name: 'Planes de prueba', help: 'Periodo, metas y ciclos de una liberación.', req: true },
+            { k: 'testRunType', name: 'Ejecución (Test Run)', help: 'Cada ejecución de un caso dentro de un ciclo. Guarda pasos, evidencias y comentarios en Jira.', req: false }
+          ];
+          return (
+            <section className="tp5-card tp5-cfgcard tp5-cfgcard--rows">
+              {rows.map(r => (
+                <Row key={r.k} title={r.name} help={r.help}
+                  tag={r.req ? <span className="tp5-loz tp5-loz--danger" style={{ marginLeft: 8 }}>REQUERIDO</span> : <span className="tp5-loz tp5-loz--info" style={{ marginLeft: 8 }}>NATIVO V2</span>}>
+                  <select className="tp5-select tp5-select--full" aria-label={r.name} value={projectConfig[r.k] || (r.k === 'testRunType' ? 'Test Run' : '')}
+                    onChange={(e) => setProjectConfig({ ...projectConfig, [r.k]: e.target.value })}>
+                    {r.k === 'testRunType'
+                      ? <option value="Test Run">Test Run (recomendado)</option>
+                      : <option value="">Selecciona un tipo de incidencia…</option>}
+                    {projectIssueTypes.filter(it => !(r.k === 'testRunType' && it.name === 'Test Run')).map(it => <option key={it.id} value={it.name}>{it.name}</option>)}
+                  </select>
+                  {r.req && !projectConfig[r.k] && <span className="tp5-tone-danger tp5-small">Falta elegir este tipo.</span>}
+                </Row>
+              ))}
+            </section>
+          );
+        }
+        case 'ambientes': return (
+          <section className="tp5-card tp5-cfgcard">
+            <div className="tp5-section__head" style={{ marginBottom: 0 }}>
+              <h3 className="tp5-h2">Ambientes</h3>
+              <span className="tp5-subtle tp5-small">Se eligen al crear un ciclo y al reportar «Ambiente no disponible».</span>
+              <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 8 }}>
+                <button type="button" className="tp5-btn tp5-btn--ghost tp5-btn--sm" disabled={isSavingEnvCatalog}
+                  onClick={() => handleUpdateEnvironmentsCatalog(DEFAULT_EXECUTION_ENVIRONMENTS, 'Se restauraron los ambientes predeterminados (QA, UAT, Staging, SIT, Producción).')}>Restaurar predeterminados</button>
+                <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" disabled={isSavingEnvCatalog} onClick={() => setTp5EnvAdding(true)}>+ Ambiente</button>
+              </span>
+            </div>
+            {tp5EnvAdding && (
+              <div className="tp5-cfgadd">
+                <label className="tp5-field"><span>Nombre</span><input type="text" autoFocus value={tp5EnvDraft.name} placeholder="Ej. QA, UAT, Pre-Prod" onChange={e => setTp5EnvDraft(d => ({ ...d, name: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); tp5AddEnv(); } }} /></label>
+                <label className="tp5-field"><span>Descripción o URL</span><input type="text" value={tp5EnvDraft.description} placeholder="Opcional" onChange={e => setTp5EnvDraft(d => ({ ...d, description: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); tp5AddEnv(); } }} /></label>
+                <label className="tp5-field"><span>Componentes</span><input type="text" value={tp5EnvDraft.components} placeholder="Separados por coma: Autorizador, OMS" onChange={e => setTp5EnvDraft(d => ({ ...d, components: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); tp5AddEnv(); } }} /></label>
+                <span className="tp5-cfgadd__actions">
+                  <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => { setTp5EnvAdding(false); setTp5EnvDraft({ name: '', description: '', components: '' }); }}>Cancelar</button>
+                  <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" disabled={!tp5EnvDraft.name.trim() || isSavingEnvCatalog} onClick={tp5AddEnv}>Agregar</button>
+                </span>
+              </div>
+            )}
+            <div className="tp5-table-wrap">
+              <table className="tp5-table" style={{ minWidth: 0 }}>
+                <thead><tr><th>Ambiente</th><th>Descripción o URL</th><th>Componentes que pueden fallar</th><th>Disponibilidad (30 días)</th><th><span className="tp5-sr-only">Acciones</span></th></tr></thead>
+                <tbody>
+                  {availableEnvironments.map((envItem, idx) => {
+                    const editing = editingEnvId === envItem.id;
+                    const a = tp5Availability[envItem.id] || { pct: 100, count: 0 };
+                    return (
+                      <tr key={envItem.id || idx}>
+                        <td className="tp5-strong">{editing ? <input className="tp5-input" value={editingEnvName} aria-label="Nombre del ambiente" onChange={e => setEditingEnvName(e.target.value)} /> : envItem.name}</td>
+                        <td className="tp5-subtle-2">{editing ? <input className="tp5-input" value={editingEnvDesc} aria-label="Descripción del ambiente" onChange={e => setEditingEnvDesc(e.target.value)} /> : (envItem.description || '—')}</td>
+                        <td>
+                          {editing ? <input className="tp5-input" value={editingEnvComponents} aria-label="Componentes del ambiente" placeholder="Separados por coma" onChange={e => setEditingEnvComponents(e.target.value)} /> : (
+                            <span className="tp5-cfgchips">
+                              {(envItem.components || []).map(c => (
+                                <span key={c} className="tp5-chipsel__chip">{c}<button type="button" aria-label={`Quitar ${c} de ${envItem.name}`} disabled={isSavingEnvCatalog} onClick={() => tp5RemoveComponent(envItem, c)}>✕</button></span>
+                              ))}
+                              {tp5CompAdd.envId === envItem.id ? (
+                                <input className="tp5-input tp5-cfgchips__input" autoFocus value={tp5CompAdd.text} placeholder="Componente y Enter" aria-label={`Nuevo componente de ${envItem.name}`}
+                                  onChange={e => setTp5CompAdd({ envId: envItem.id, text: e.target.value })}
+                                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); tp5AddComponent(envItem); } if (e.key === 'Escape') setTp5CompAdd({ envId: null, text: '' }); }}
+                                  onBlur={() => tp5AddComponent(envItem)} />
+                              ) : <button type="button" className="tp5-chipsel__add" disabled={isSavingEnvCatalog} onClick={() => setTp5CompAdd({ envId: envItem.id, text: '' })}>+ Componente</button>}
+                            </span>
+                          )}
+                        </td>
+                        <td className="tp5-nowrap"><span className={`tp5-loz tp5-loz--${a.pct >= 99 ? 'success' : a.pct >= 95 ? 'warning' : 'danger'}`}>{a.pct} %</span> <span className="tp5-subtle tp5-small">{a.count ? `${a.count} caída${a.count === 1 ? '' : 's'}` : 'Sin caídas'}</span></td>
+                        <td className="tp5-nowrap" style={{ textAlign: 'right' }}>
+                          {editing ? (
+                            <>
+                              <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => setEditingEnvId(null)}>Cancelar</button>{' '}
+                              <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" disabled={!editingEnvName.trim()} onClick={() => {
+                                const cleanName = editingEnvName.trim();
+                                handleUpdateEnvironmentsCatalog(availableEnvironments.map(item => item.id === envItem.id
+                                  ? { ...item, name: cleanName, description: editingEnvDesc.trim(), components: Array.from(new Set(editingEnvComponents.split(',').map(c => c.trim()).filter(Boolean))) }
+                                  : item), `Ambiente "${cleanName}" actualizado.`);
+                                setEditingEnvId(null);
+                              }}>Guardar</button>
+                            </>
+                          ) : tp5EnvDelId === envItem.id ? (
+                            <>
+                              <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => setTp5EnvDelId(null)}>No</button>{' '}
+                              <button type="button" className="tp5-btn tp5-btn--danger-subtle tp5-btn--sm" onClick={() => { setTp5EnvDelId(null); handleUpdateEnvironmentsCatalog(availableEnvironments.filter(item => item.id !== envItem.id), `Ambiente "${envItem.name}" eliminado del catálogo.`); }}>¿Eliminar?</button>
+                            </>
+                          ) : (
+                            <>
+                              <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => { setEditingEnvId(envItem.id); setEditingEnvName(envItem.name); setEditingEnvDesc(envItem.description || ''); setEditingEnvComponents((envItem.components || []).join(', ')); }}>Editar</button>{' '}
+                              <button type="button" className="tp5-iconbtn" aria-label={`Eliminar ${envItem.name}`} title={availableEnvironments.length <= 1 ? 'Debe existir al menos un ambiente' : 'Eliminar ambiente'} disabled={availableEnvironments.length <= 1 || isSavingEnvCatalog} onClick={() => setTp5EnvDelId(envItem.id)}>🗑</button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <span className="tp5-subtle tp5-small">Los componentes alimentan la métrica «Disponibilidad del ambiente» de Planeación y Calidad. Al reportar una caída, el tester elige si falla todo el ambiente o solo un componente. Los cambios de esta sección se guardan al instante.</span>
+          </section>
+        );
+        case 'vista': {
+          const v = projectConfig?.executionDefaultView === 'MINE' ? 'MINE' : 'ALL';
+          const opt = (id, title, help) => (
+            <label className={`tp5-optcard${v === id ? ' is-on' : ''}`}>
+              <input type="radio" name="tp5-default-view" checked={v === id} onChange={() => setProjectConfig(prev => ({ ...(prev || {}), executionDefaultView: id }))} />
+              <span><strong>{title}</strong><br /><span className="tp5-subtle tp5-small">{help}</span></span>
+            </label>
+          );
+          return (
+            <section className="tp5-card tp5-cfgcard">
+              <h3 className="tp5-h2">¿Qué casos ve cada usuario al abrir un ciclo?</h3>
+              {opt('ALL', 'Todos los casos del ciclo', 'Recomendado para equipos pequeños o ciclos compartidos.')}
+              {opt('MINE', 'Mis asignaciones y ejecuciones', 'Cada tester ve primero lo suyo. Si no tiene casos en el ciclo, se muestran todos con un aviso.')}
+              <span className="tp5-subtle tp5-small">El usuario siempre puede cambiar el filtro desde Ejecución.</span>
+            </section>
+          );
+        }
+        case 'mantenimiento': {
+          const labels = { precondition: 'Precondiciones', steps: 'Pasos', expected: 'Resultado esperado' };
+          const cyc = testCycles.find(c => String(c.id) === String(resyncCycleId));
+          return (
+            <section className="tp5-card tp5-cfgcard">
+              <div className="tp5-section__head" style={{ marginBottom: 0 }}><h3 className="tp5-h2">Actualizar los Test Runs de un ciclo desde sus casos</h3><span className="tp5-loz tp5-loz--danger">SOLO ADMIN</span></div>
+              <div className="tp5-grid2">
+                <label className="tp5-field"><span>Ciclo</span>
+                  <select value={resyncCycleId} disabled={resyncRunning} onChange={(e) => { setResyncCycleId(e.target.value); setResyncResult(null); }}>
+                    <option value="">Selecciona un ciclo…</option>
+                    {testCycles.map(c => <option key={c.id} value={c.id}>{formatCleanName(c, 'Ciclo de Pruebas')}{c.testCount ? ` (${c.testCount} casos)` : ''}</option>)}
+                  </select>
+                </label>
+                <div className="tp5-field"><span>Campos que se copian del caso actual</span>
+                  <span className="tp5-cfgchips" style={{ minHeight: 36 }}>
+                    {!snapshotFieldMap ? <span className="tp5-subtle tp5-small">Detectando campos…</span> : Object.keys(labels).map(k => {
+                      const f = (snapshotFieldMap[k] || [])[0];
+                      return <span key={k} className={`tp5-loz ${f ? 'tp5-loz--success' : 'tp5-loz--neutral'}`} title={f ? `Campo de Jira: ${f.name}` : 'No se encontró este campo en Jira'}>{f ? '✓' : '—'} {labels[k]}</span>;
+                    })}
+                  </span>
+                </div>
+              </div>
+              <div className="tp5-infobox"><p style={{ margin: 0 }}>Los estados, evidencias e iteraciones <strong>no se modifican</strong>. La versión anterior de cada Test Run se guarda en el historial de auditoría y Jira conserva el cambio en su propio historial.</p></div>
+              <span className="tp5-btnrow">
+                <button type="button" className="tp5-btn tp5-btn--primary" disabled={!resyncCycleId || resyncRunning || !isAdmin} onClick={handleResyncCycleRuns}>
+                  {resyncRunning ? `Actualizando ${resyncProgress.done}/${resyncProgress.total}…` : `Actualizar Test Runs${cyc ? ` de ${formatCleanName(cyc, 'Ciclo')}` : ' del ciclo'}`}
+                </button>
+              </span>
+              {resyncRunning && resyncProgress.total > 0 && <div className="tp5-bar"><span style={{ width: `${Math.round((resyncProgress.done / resyncProgress.total) * 100)}%` }} /></div>}
+              {resyncResult && (
+                <div className={`tp5-infobox${resyncResult.failed.length ? ' tp5-infobox--warn' : ''}`}>
+                  <p style={{ margin: 0 }}><strong>{resyncResult.ok} actualizados</strong>{resyncResult.failed.length > 0 && ` · ${resyncResult.failed.length} con error`}{resyncResult.withoutRun > 0 && ` · ${resyncResult.withoutRun} casos sin Test Run (omitidos)`}</p>
+                  {resyncResult.failed.length > 0 && <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>{resyncResult.failed.slice(0, 10).map(f => <li key={f.testRunId}>{f.testRunKey || f.testRunId}: {f.reason}</li>)}</ul>}
+                </div>
+              )}
+            </section>
+          );
+        }
+        case 'trazabilidad': return (
+          <section className="tp5-card tp5-cfgcard tp5-cfgcard--rows">
+            <Row title="Incidencias que son requerimientos" help="Se usan en la matriz de trazabilidad, en la cobertura y en Ciclo de vida.">
+              <Tp5ChipSelect ariaLabel="Tipos de requerimiento" value={projectConfig.requirementIssueTypes || []} options={issueTypeOptions}
+                emptyText="Ninguno: se detectan historias y épicas automáticamente."
+                onChange={(next) => setProjectConfig(prev => ({ ...(prev || {}), requirementIssueTypes: next }))} />
+            </Row>
+            <Row title="Tipo de enlace caso ↔ requerimiento" help="Relación de Jira que une los casos con historias o épicas.">
+              <select className="tp5-select tp5-select--full" aria-label="Tipo de enlace" value={projectConfig.requirementLinkType || 'ANY'}
+                onChange={(e) => setProjectConfig(prev => ({ ...(prev || {}), requirementLinkType: e.target.value }))}>
+                <option value="ANY">Cualquier tipo de enlace (automático)</option>
+                {linkTypes.map(lt => <option key={lt.id} value={lt.name}>{lt.name} ({lt.outward} / {lt.inward})</option>)}
+              </select>
+            </Row>
+            <Row title="Ver la cobertura" help="Historias y épicas con casos, por iniciativa.">
+              <button type="button" className="tp5-link" onClick={() => setActiveTab && setActiveTab('lifecycle')}>Ir a Ciclo de vida →</button>
+            </Row>
+          </section>
+        );
+        case 'defectos': return (
+          <>
+            <section className="tp5-card tp5-cfgcard tp5-cfgcard--rows">
+              <Row title="Incidencias que cuentan como defecto" help="Filtran las métricas de fallas en Calidad.">
+                <Tp5ChipSelect ariaLabel="Tipos de defecto" value={projectConfig.bugIssueTypes || []} options={issueTypeOptions}
+                  emptyText="Detección automática activa (Bug, Defect, Defecto, Falla, Error, Incident, Incidente)."
+                  onChange={(next) => setProjectConfig(prev => ({ ...(prev || {}), bugIssueTypes: next }))} />
+              </Row>
+            </section>
+            {renderTp5DefectsSla()}
+          </>
+        );
+        case 'tableros': {
+          const boards = ['runs', 'bugs', 'kpis'].map(t => {
+            const all = QUALITY_WIDGETS[t];
+            const saved = projectConfig?.uiPrefs?.[QUALITY_PREF_KEYS[t]];
+            const hidden = Array.isArray(saved) ? saved : all.filter(w => !w.on).map(w => w.id);
+            const name = { runs: 'Calidad › Ejecuciones', bugs: 'Calidad › Defectos', kpis: 'Calidad › KPIs' }[t];
+            return { t, name, detail: all.filter(w => !hidden.includes(w.id)).map(w => w.name).join(', ') || 'Ningún widget visible', count: `${all.length - hidden.filter(h => all.some(w => w.id === h)).length} DE ${all.length} WIDGETS` };
+          });
+          const kpis = projectConfig?.uiPrefs?.qualityKpis || KPI_DEFAULTS;
+          return (
+            <>
+              <section className="tp5-card tp5-cfgcard tp5-cfgcard--rows">
+                {boards.map(b => (
+                  <Row key={b.t} title={b.name} help={b.detail}>
+                    <span className="tp5-loz tp5-loz--info">{b.count}</span>
+                    <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => setActiveTab && setActiveTab('reports')}>Editar predeterminados</button>
+                  </Row>
+                ))}
+                <Row title="KPIs visibles en la matriz" help={kpis.join(', ')}>
+                  <span className="tp5-loz tp5-loz--info">{kpis.length} DE {KPI_CATALOG.length} KPIS</span>
+                  <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => setActiveTab && setActiveTab('reports')}>Editar predeterminados</button>
+                </Row>
+              </section>
+              <p className="tp5-subtle tp5-small" style={{ margin: 0 }}>Los predeterminados se editan en Calidad › «Personalizar» eligiendo «Para todo el proyecto». Cada usuario puede ajustar su propia vista sin cambiar la del proyecto.</p>
+              <details className="tp5-card tp5-cfgcard tp5-cfgdetails">
+                <summary><strong>Tablero del diseño anterior</strong> <span className="tp5-subtle tp5-small">· solo para quien regrese a la vista anterior (hasta el 14 dic)</span></summary>
+                <div className="tp5-cfgchecks">
+                  {[['showProgreso', 'Progreso por ciclo'], ['showTesterStats', 'Distribución por tester'], ['showExecTypeStats', 'Manuales vs. automatizadas'], ['showBugTimes', 'Tiempo de resolución (MTTR)'], ['showFeatureStats', 'Estado por módulo']].map(([k, l]) => (
+                    <label key={k} className="tp5-cfgcheck"><input type="checkbox" checked={projectConfig[k] !== false} onChange={e => setProjectConfig(prev => ({ ...(prev || {}), [k]: e.target.checked }))} /> {l}</label>
+                  ))}
+                </div>
+                <span className="tp5-eyebrow">Severidades visibles</span>
+                <div className="tp5-cfgchecks">
+                  {[['showSevBloqueante', 'Bloqueante'], ['showSevCritico', 'Crítico'], ['showSevMayor', 'Mayor'], ['showSevMedio', 'Medio'], ['showSevMenor', 'Menor'], ['showSevSinDefinir', 'Sin definir']].map(([k, l]) => (
+                    <label key={k} className="tp5-cfgcheck"><input type="checkbox" checked={(projectConfig || {})[k] !== false} onChange={e => setProjectConfig(prev => ({ ...(prev || {}), [k]: e.target.checked }))} /> {l}</label>
+                  ))}
+                </div>
+              </details>
+            </>
+          );
+        }
+        case 'reportes': {
+          const rc = reportAutomationConfig || {};
+          const freq = rc.frequency === 'daily' ? 'Diario (lunes a domingo)' : rc.frequency === 'weekly' ? 'Semanal (viernes)' : 'Lunes a viernes';
+          const openModal = () => { loadReportAutomationConfig(); setShowReportAutomationModal(true); };
+          return (
+            <section className="tp5-card tp5-cfgcard tp5-cfgcard--rows">
+              <Row title="Envío recurrente del reporte ejecutivo" help="Por correo, con un disparador programado de Forge y una regla de Jira Automation.">
+                <span className="tp5-switchwrap"><span className={`tp5-loz ${rc.enabled ? 'tp5-loz--success' : 'tp5-loz--neutral'}`}>{rc.enabled ? 'ACTIVO' : 'EN PAUSA'}</span></span>
+                <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={openModal}>Configurar envío</button>
+              </Row>
+              <Row title="Frecuencia"><span>{freq} · <strong>{rc.hour || 18}:00</strong> CDMX</span></Row>
+              <Row title="Regla de Jira Automation" help="URL del webhook que envía el correo.">
+                <span className="tp5-mono tp5-cfgmono tp5-ellipsis">{rc.webhookUrl ? `${rc.webhookUrl.slice(0, 48)}…` : 'No configurado'}</span>
+                <span className={`tp5-loz ${rc.webhookUrl ? 'tp5-loz--success' : 'tp5-loz--warning'}`}>{rc.webhookUrl ? 'CONECTADO' : 'SIN CONECTAR'}</span>
+              </Row>
+              <Row title="Destinatarios"><span className="tp5-subtle-2">{Array.isArray(rc.recipients) && rc.recipients.length ? `${rc.recipients.length} destinatario${rc.recipients.length === 1 ? '' : 's'}` : (rc.recipients ? 'Configurados en la regla' : 'Los define la regla de Jira Automation')}</span></Row>
+            </section>
+          );
+        }
+        case 'editores': return <LifecycleEditorsCard v5 projectId={selectedProjectId} addNotification={addNotification} />;
+        case 'equipos': return <LifecycleTeamsCard v5 projectId={selectedProjectId} addNotification={addNotification} />;
+        case 'historial': return <FolderHistoryCard v5 projectKey={projectKey} projectId={selectedProjectId} addNotification={addNotification} onFoldersChanged={setFolders} />;
+        default: return null;
+      }
+    };
+
     const [tp5SecQuery, setTp5SecQuery] = React.useState('');
     const [exitReportPlanId, setExitReportPlanId] = React.useState('ALL');
     const [exitReportCycleIds, setExitReportCycleIds] = React.useState([]);
@@ -1572,7 +1931,9 @@ export default function SettingsView({ ctx }) {
                   </div>
                 ) : null;
               })()}
-              {ctx.newDesign && tp5Sec === 'defectos' && renderTp5DefectsSla()}
+              {ctx.newDesign && renderTp5Section()}
+              {/* Classic cards: only in the previous design. The Testing Exit Report (below) stays in both. */}
+              {!ctx.newDesign && (<>
               
               {/* Card 1: Mapeo de Tipos de Incidencia */}
               <div className="glass" data-tp5-sec="tipos" style={{
@@ -2697,6 +3058,8 @@ export default function SettingsView({ ctx }) {
                 </div>
               </div>
 
+              </>)}
+
               {/* Card 4.6: 🏁 Testing Exit Report */}
               <div data-tp5-sec="reportes"
                 id="tp-testing-exit-report-card"
@@ -3571,6 +3934,7 @@ export default function SettingsView({ ctx }) {
                 </div>
               </div>
 
+              {!ctx.newDesign && (<>
               {/* Card 5: Control de Acceso al Proyecto (Admin Only) */}
               {isAdmin && (
                 <div className="glass" data-tp5-sec="acceso" style={{
@@ -3800,14 +4164,16 @@ export default function SettingsView({ ctx }) {
                 </div>
               )}
 
-              {/* v4.46.0 (5.0): dark save bar of the design. */}
-              {ctx.newDesign ? (
+              </>)}
+
+              {/* v4.46.0 (5.0): dark save bar, only for sections saved with the form (v4.49.0). */}
+              {ctx.newDesign ? (TP5_FORM_SECTIONS.includes(tp5Sec) && (
                 <div className="tp5-savebar">
                   <span>Los cambios de esta sección se guardan al presionar Guardar.</span>
                   <button type="button" className="tp5-btn tp5-savebar__discard" disabled={isSavingConfig} onClick={() => { if (tp5ConfigSnapshot) setProjectConfig(tp5ConfigSnapshot); }}>Descartar</button>
                   <button type="submit" className="tp5-btn tp5-savebar__save" disabled={isSavingConfig}>{isSavingConfig ? 'Guardando…' : 'Guardar cambios'}</button>
                 </div>
-              ) : (<>
+              )) : (<>
               {/* Bottom Action Bar */}
               <div style={{
                 display: 'flex',

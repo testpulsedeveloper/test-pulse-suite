@@ -38,7 +38,7 @@ const Avatar = ({ user }) => (user.avatarUrl
     </span>
   ));
 
-export default function LifecycleEditorsCard({ projectId, addNotification }) {
+export default function LifecycleEditorsCard({ projectId, addNotification, v5 = false }) {
   const [editors, setEditors] = useState([]);
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -118,6 +118,46 @@ export default function LifecycleEditorsCard({ projectId, addNotification }) {
 
   // People found that are not editors yet.
   const candidates = results.filter(user => !editors.some(editor => editor.accountId === user.accountId));
+
+  // Test Pulse 5.0 (v4.49.0): same data and actions, laid out as in the approved board.
+  if (v5) {
+    return (
+      <section className="tp5-card tp5-cfgcard">
+        {canManage && (
+          <div className="tp5-cfgsearch">
+            <input type="search" className="tp5-input" value={query} disabled={saving} placeholder="Busca a una persona por nombre para agregarla"
+              aria-label="Buscar persona para agregar como editor" onChange={(event) => setQuery(event.target.value)} />
+            {query.trim().length >= 2 && (
+              <div className="tp5-cfgsearch__results">
+                {searching && <span className="tp5-subtle tp5-small">Buscando…</span>}
+                {!searching && candidates.length === 0 && <span className="tp5-subtle tp5-small">Sin resultados.</span>}
+                {!searching && candidates.map(user => (
+                  <button key={user.accountId} type="button" className="tp5-cfgperson tp5-cfgperson--pick" disabled={saving} onClick={() => addEditor(user)}>
+                    <span className="tp5-avatar" aria-hidden="true">{String(user.displayName || '?').charAt(0).toUpperCase()}</span>
+                    <span className="tp5-strong">{user.displayName}</span><span className="tp5-link" style={{ marginLeft: 'auto' }}>Agregar</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {loading ? <span className="tp5-subtle tp5-small">Cargando editores…</span> : (
+          <div className="tp5-cfglist">
+            {editors.length === 0 && <span className="tp5-subtle tp5-small">Aún no hay editores: por ahora solo los administradores pueden hacer cambios.</span>}
+            {editors.map(editor => (
+              <div key={editor.accountId} className="tp5-cfgperson">
+                <span className="tp5-avatar" aria-hidden="true">{String(editor.displayName || '?').charAt(0).toUpperCase()}</span>
+                <span className="tp5-strong">{editor.displayName}</span>
+                <span className="tp5-subtle tp5-small">Editor</span>
+                {canManage && <button type="button" className="tp5-link tp5-link--danger" style={{ marginLeft: 'auto' }} disabled={saving} onClick={() => removeEditor(editor)} aria-label={`Quitar a ${editor.displayName}`}>Quitar</button>}
+              </div>
+            ))}
+          </div>
+        )}
+        <span className="tp5-subtle tp5-small">Los administradores del proyecto siempre pueden editar. {canManage ? 'Solo un administrador cambia esta lista.' : 'Solo un administrador del proyecto puede cambiar esta lista.'}</span>
+      </section>
+    );
+  }
 
   return (
     <div className="glass" style={cardStyle}>

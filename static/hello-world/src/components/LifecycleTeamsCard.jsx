@@ -54,7 +54,7 @@ const Avatar = ({ user }) => (user.avatarUrl
  * Search box of one team: looks people up while typing and calls `onPick` with the chosen one.
  * Each team has its own box so the results always belong to the team being filled.
  */
-function MemberSearch({ projectId, disabled, onPick, excludeIds }) {
+function MemberSearch({ projectId, disabled, onPick, excludeIds, v5 = false }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -80,6 +80,27 @@ function MemberSearch({ projectId, disabled, onPick, excludeIds }) {
   }, [query, projectId]);
 
   const candidates = results.filter(user => !excludeIds.has(user.accountId));
+  if (v5) {
+    return (
+      <div className="tp5-cfgsearch">
+        <input type="search" className="tp5-input" value={query} disabled={disabled} placeholder="Agregar persona…" aria-label="Agregar persona al equipo"
+          onChange={(event) => setQuery(event.target.value)} />
+        {query.trim().length >= 2 && (
+          <div className="tp5-cfgsearch__results">
+            {searching && <span className="tp5-subtle tp5-small">Buscando…</span>}
+            {!searching && candidates.length === 0 && <span className="tp5-subtle tp5-small">Sin resultados.</span>}
+            {!searching && candidates.map(user => (
+              <button key={user.accountId} type="button" className="tp5-cfgperson tp5-cfgperson--pick" disabled={disabled}
+                onClick={() => { setQuery(''); setResults([]); onPick(user); }}>
+                <span className="tp5-avatar" aria-hidden="true">{String(user.displayName || '?').charAt(0).toUpperCase()}</span>
+                <span className="tp5-ellipsis">{user.displayName}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div>
       <input type="text" value={query} disabled={disabled} style={inputStyle}
@@ -102,7 +123,7 @@ function MemberSearch({ projectId, disabled, onPick, excludeIds }) {
   );
 }
 
-export default function LifecycleTeamsCard({ projectId, addNotification }) {
+export default function LifecycleTeamsCard({ projectId, addNotification, v5 = false }) {
   const [members, setMembers] = useState([]);
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -154,6 +175,38 @@ export default function LifecycleTeamsCard({ projectId, addNotification }) {
   );
 
   const inTeam = new Set(members.map(member => member.accountId));
+
+  // Test Pulse 5.0 (v4.49.0): one card per team, as in the approved board.
+  if (v5) {
+    return (
+      <>
+        {loading ? <span className="tp5-subtle tp5-small">Cargando equipos…</span> : (
+          <div className="tp5-cfgteams">
+            {LIFECYCLE_TEAM_OPTIONS.map(team => {
+              const teamMembers = members.filter(member => member.team === team.id)
+                .sort((a, b) => String(a.displayName).localeCompare(String(b.displayName)));
+              return (
+                <section key={team.id} className="tp5-card tp5-cfgcard">
+                  <div><strong style={{ fontSize: 15 }}>{team.label}</strong> <span className="tp5-subtle tp5-small">· {teamMembers.length} {teamMembers.length === 1 ? 'persona' : 'personas'}</span></div>
+                  <div className="tp5-cfgchips">
+                    {teamMembers.length === 0 && <span className="tp5-subtle tp5-small">Sin personas.</span>}
+                    {teamMembers.map(member => (
+                      <span key={member.accountId} className="tp5-chipsel__chip">
+                        {member.displayName}
+                        {canManage && <button type="button" disabled={saving} onClick={() => removeMember(member)} aria-label={`Quitar a ${member.displayName} de ${team.label}`}>✕</button>}
+                      </span>
+                    ))}
+                  </div>
+                  {canManage && <MemberSearch v5 projectId={projectId} disabled={saving} onPick={(user) => addMember(team, user)} excludeIds={new Set(teamMembers.map(member => member.accountId))} />}
+                </section>
+              );
+            })}
+          </div>
+        )}
+        <span className="tp5-subtle tp5-small">Los equipos agrupan los reportes de hallazgos en Ciclo de vida y se usan como filtro de «Informador» en Repositorio. {canManage ? 'Si agregas a una persona que ya está en otro equipo, se cambia de equipo.' : 'Solo un administrador del proyecto puede cambiar los equipos.'}</span>
+      </>
+    );
+  }
 
   return (
     <div className="glass" style={cardStyle}>

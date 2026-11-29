@@ -15,7 +15,7 @@ import { mttrGroupsWith, mttrBySeverity, slaCompliance, firstPassYield, severity
 import { flattenExecutions, progressSeries, riskCoverage, impediments, automation, perCycle, defectMetrics, KPI_CATALOG, KPI_DEFAULTS, kpiValues, planGoNoGo } from '../utils/qualityData';
 
 // ── Widget catalogues per tab (id, name, description, on by default) ──
-const WIDGETS = {
+export const QUALITY_WIDGETS = {
   runs: [
     { id: 'kpis', name: 'Indicadores clave', desc: 'Avance, bugs bloqueantes, tasa de éxito y efectividad a la primera.', on: true },
     { id: 'progress', name: 'Avance real vs. línea ideal', desc: 'Curva de avance contra la línea ideal y la proyección.', on: true },
@@ -43,7 +43,10 @@ const WIDGETS = {
     { id: 'comparativo', name: 'Comparativo entre liberaciones', desc: 'Indicadores clave de las últimas liberaciones.', on: false }
   ]
 };
-const PREF_KEYS = { runs: 'qualityRunsHidden', bugs: 'qualityBugsHidden', kpis: 'qualityKpiWidgetsHidden' };
+export const QUALITY_PREF_KEYS = { runs: 'qualityRunsHidden', bugs: 'qualityBugsHidden', kpis: 'qualityKpiWidgetsHidden' };
+// Short local names used throughout this view (the exports are read by Configuración).
+const WIDGETS = QUALITY_WIDGETS;
+const PREF_KEYS = QUALITY_PREF_KEYS;
 const LS = (k) => `tp_quality_${k}_v5`;
 const readLS = (k) => { try { const v = JSON.parse(window.localStorage.getItem(LS(k)) || 'null'); return Array.isArray(v) ? v : null; } catch (_) { return null; } };
 const writeLS = (k, v) => { try { if (v === null) window.localStorage.removeItem(LS(k)); else window.localStorage.setItem(LS(k), JSON.stringify(v)); } catch (_) { /* storage blocked */ } };
