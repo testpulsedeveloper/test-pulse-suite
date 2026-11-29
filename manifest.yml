@@ -5,6 +5,8 @@ modules:
       resolver:
         function: resolver
       title: Test Pulse
+      # v5.5.1: Test Pulse logo (pulse that ends in a check) next to the title in Jira menus.
+      icon: resource:main;testpulse-icon.svg
       layout: blank
   jira:globalPage:
     - key: test-management-global-page
@@ -12,6 +14,8 @@ modules:
       resolver:
         function: resolver
       title: Test Pulse (Global)
+      # v5.5.1: Test Pulse logo (pulse that ends in a check) next to the title in Jira menus.
+      icon: resource:main;testpulse-icon.svg
       layout: blank
   scheduledTrigger:
     - key: automated-report-trigger
