@@ -323,6 +323,71 @@ export default function PlanningView({ ctx }) {
                           setAddingProgress({ current: 0, total: 0 });
     };
 
+    /**
+     * v4.50.0 — closes a cycle with a reason and, optionally, carries its pending cases over to
+     * another cycle first (ISTQB test closure / "carry-over"). Order matters: the cases are
+     * added to the target BEFORE the closure is saved, so a failure never leaves a closed cycle
+     * whose pending work went nowhere. Results of the closed cycle are never touched.
+     * @param {Object} cycle   cycle being closed
+     * @param {Object} opts    { reason, comment, decidedBy, target (cycle|null), cases (array) }
+     * @returns {Promise<boolean>} true when the cycle was closed
+     */
+    const closeCycleWithCarryOver = async (cycle, { reason, comment, decidedBy, target, cases }) => {
+      let carried = 0;
+      try {
+        if (target && Array.isArray(cases) && cases.length > 0) {
+          const CHUNK_SIZE = 10; // same chunking as "Añadir" (keeps each call under Forge's 25 s)
+          const added = [];
+          for (let i = 0; i < cases.length; i += CHUNK_SIZE) {
+            const chunk = cases.slice(i, i + CHUNK_SIZE);
+            const res = await invoke('addBulkTestsToCycle', {
+              cycleId: target.id, cycleKey: target.key || target.id, projectId: selectedProjectId,
+              config: projectConfig, testCases: chunk, skipIndexWrite: true
+            });
+            if (res && Array.isArray(res.addedTests)) added.push(...res.addedTests);
+          }
+          if (added.length > 0) {
+            await invoke('syncCycleIndexWithRuns', { cycleId: target.id, addedRuns: added }).catch(() => {});
+          }
+          carried = cases.length;
+          // The target's cached list is stale now: drop it so it reloads when opened.
+          delete perCycleCacheRef.current[String(target.id)];
+        }
+        const res = await invoke('closeCycle', {
+          cycleId: cycle.id, reason, comment, decidedBy, carried,
+          continuedInId: target ? String(target.id) : '', continuedInKey: target ? target.key : ''
+        });
+        const closure = res?.closure || null;
+        setTestCycles(list => list.map(c => {
+          if (String(c.id) === String(cycle.id)) return { ...c, closure };
+          if (target && String(c.id) === String(target.id)) return { ...c, testCount: (Number(c.testCount) || 0) + carried };
+          return c;
+        }));
+        setSelectedCycle(c => (c && String(c.id) === String(cycle.id) ? { ...c, closure } : c));
+        addNotification({
+          type: 'success',
+          title: 'Ciclo cerrado',
+          description: carried ? `${carried} caso${carried === 1 ? '' : 's'} pendiente${carried === 1 ? '' : 's'} pasaron a "${target.summary || target.key}".` : 'Sus resultados quedan como evidencia.'
+        });
+        return true;
+      } catch (err) {
+        addNotification({ type: 'error', title: 'No se pudo cerrar el ciclo', description: err?.message || String(err) });
+        return false;
+      }
+    };
+
+    /** v4.50.0 — reopens a cycle closed by mistake (its results were never changed). */
+    const reopenCycle = async (cycle) => {
+      try {
+        await invoke('reopenCycle', { cycleId: cycle.id });
+        setTestCycles(list => list.map(c => (String(c.id) === String(cycle.id) ? { ...c, closure: null, schedule: c.schedule ? { ...c.schedule, closure: undefined } : c.schedule } : c)));
+        setSelectedCycle(c => (c && String(c.id) === String(cycle.id) ? { ...c, closure: null, schedule: c.schedule ? { ...c.schedule, closure: undefined } : c.schedule } : c));
+        addNotification({ type: 'success', title: 'Ciclo reabierto', description: 'Se puede volver a ejecutar.' });
+      } catch (err) {
+        addNotification({ type: 'error', title: 'No se pudo reabrir el ciclo', description: err?.message || String(err) });
+      }
+    };
+
     // Filtered plans for Plan Selector dropdown
     const visiblePlans = testPlans.filter(p => {
       if (!planningPlanSearch.trim()) return true;
@@ -475,7 +540,8 @@ export default function PlanningView({ ctx }) {
         <PlanningView5
           ctx={ctx}
           d={{ deduplicatedCycleTests, availableFilteredTestCases, validSelectedTests, addCasesToSelectedCycle, currentPlan,
-            cyclesInCurrentPlan, availableUnlinkedCycles, handleExportCyclePlanCsv, syncWithRelease }}
+            cyclesInCurrentPlan, availableUnlinkedCycles, handleExportCyclePlanCsv, syncWithRelease,
+            closeCycleWithCarryOver, reopenCycle }}
         />
       );
     }

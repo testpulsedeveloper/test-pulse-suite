@@ -38,8 +38,12 @@ export const cycleCounts = (cycle) => {
   return { total, passed, failed, blocked, executed };
 };
 
-/** True when the cycle's Jira status says it is finished. */
-export const isCycleDone = (cycle) => DONE_STATUSES.includes(String(cycle?.status || '').trim().toLowerCase());
+/**
+ * True when the cycle is finished: its Jira status says so, or (v4.50.0) it was closed in
+ * Test Pulse with a reason (Completado / Sin liberar / Por tiempo).
+ */
+export const isCycleDone = (cycle) => DONE_STATUSES.includes(String(cycle?.status || '').trim().toLowerCase())
+  || Boolean(cycle?.closure?.reason || cycle?.schedule?.closure?.reason);
 
 /**
  * Classifies a cycle for the "Ciclos activos" list.

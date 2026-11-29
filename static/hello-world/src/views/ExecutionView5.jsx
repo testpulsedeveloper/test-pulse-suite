@@ -15,6 +15,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { router } from '@forge/bridge';
 import { normalizeUiStatus } from '../utils/constants';
 import { adfToHtml, sanitizeHtml } from '../utils/adfUtils';
+import { CLOSURE_REASONS, closureOf } from '../utils/cycleClosure';
 import EnvDowntimeBar from '../components/EnvDowntimeBar';
 import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResizeHandle, getDockOverlayStyle, getDockContainerStyle, DOCK_SPLIT_WIDTH } from '../components/PanelDockSwitcher';
 
@@ -71,6 +72,9 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
 
   const st = normalizeUiStatus(test.status);
   const running = !!runningTests[test.id] || st === 'In Progress';
+  // v4.50.0: a closed cycle keeps its results frozen as evidence; no new runs start there.
+  const cycleClosure = closureOf(ctx.selectedCycle);
+  const closedTitle = cycleClosure ? `Ciclo ${CLOSURE_REASONS[cycleClosure.reason].label.toLowerCase()}: sus resultados quedan como evidencia. Reábrelo en Planeación para ejecutar.` : '';
   const isFloat = dockPosition === 'center';
   const wide = isFloat || dockWidth > 640;
   const key = test.testCaseKey || test.key;
@@ -359,7 +363,7 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
         </div>
         <div className="tp5-exec-headright">
           <span className={`tp5-loz tp5-loz--${TONE[st]}`}>{LABEL[st]}</span>
-          {running ? resultButtons : <button type="button" className="tp5-btn tp5-btn--primary" onClick={() => handleRunTest(test.id, test.key, test)}>Iniciar ejecución</button>}
+          {running ? resultButtons : <button type="button" className="tp5-btn tp5-btn--primary" disabled={!!cycleClosure} title={closedTitle} onClick={() => handleRunTest(test.id, test.key, test)}>Iniciar ejecución</button>}
         </div>
       </div>
       {downtimeWarning}
@@ -385,7 +389,8 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
       {!running ? (
         <div className="tp5-infobox">
           <p>Estás viendo el caso. Abrirlo no cambia su estado: cambia solo al presionar <strong>Iniciar ejecución</strong> y elegir un resultado.</p>
-          <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--block" onClick={() => handleRunTest(test.id, test.key, test)}>Iniciar ejecución</button>
+          <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--block" disabled={!!cycleClosure} title={closedTitle} onClick={() => handleRunTest(test.id, test.key, test)}>Iniciar ejecución</button>
+          {cycleClosure && <span className="tp5-subtle tp5-small">{closedTitle}</span>}
         </div>
       ) : (
         <div className="tp5-infobox"><p>Ejecución en curso. Marca los pasos y elige el resultado del caso.</p>
@@ -495,6 +500,7 @@ export default function ExecutionView5({ ctx, d }) {
               <button key={c.id} type="button" className={`tp5-cyclecard${on ? ' is-on' : ''}`} onClick={() => handleCycleSelect(c)}>
                 <span className="tp5-strong">{c.summary || c.key}</span>
                 <span className="tp5-cyclecard__meta"><span>Avance</span><span className="tp5-strong" style={{ color: 'var(--tp5-text)' }}>{p}%</span></span>
+                {closureOf(c) && <span className={`tp5-loz tp5-loz--${CLOSURE_REASONS[closureOf(c).reason].tone}`}>CERRADO · {CLOSURE_REASONS[closureOf(c).reason].short}</span>}
                 <span className="tp5-bar" style={{ height: 5 }}><span style={{ width: `${p}%`, background: 'var(--tp5-success)' }} /></span>
               </button>
             );
@@ -511,6 +517,10 @@ export default function ExecutionView5({ ctx, d }) {
               <div>
                 <span className="tp5-eyebrow">Ciclo</span>
                 <h1 className="tp5-pagehead__title">{selectedCycle.summary}</h1>
+                {closureOf(selectedCycle) && (() => {
+                  const cl = closureOf(selectedCycle); const r = CLOSURE_REASONS[cl.reason];
+                  return <span className="tp5-subtle tp5-small"><span className={`tp5-loz tp5-loz--${r.tone}`}>CERRADO · {r.short}</span> Sus resultados quedan como evidencia y no se pueden iniciar ejecuciones nuevas.{cl.continuedInKey ? ' Los pendientes continúan en otro ciclo.' : ''}</span>;
+                })()}
               </div>
               <div className="tp5-pagehead__actions">
                 <span className="tp5-menu">

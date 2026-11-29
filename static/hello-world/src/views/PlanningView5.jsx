@@ -18,6 +18,7 @@ import { router } from '@forge/bridge';
 import { invoke } from '../utils/queryClient';
 import { normalizeUiStatus } from '../utils/constants';
 import { computeCycleHealth, schedulePreview, parseDay, shortDay, DEFAULT_SEMAFORO } from '../utils/cycleHealthIndicators';
+import { CLOSURE_REASONS, closureOf, isCycleClosed, closureSuggestion, carryOverCases, pendingBreakdown, DEFAULT_CARRY } from '../utils/cycleClosure';
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const range = (a, b, withYear) => {
@@ -91,6 +92,83 @@ function Preview({ pv, scope }) {
   );
 }
 
+
+/**
+ * "Cerrar ciclo" dialog (v4.50.0). The reason is required; for "Cerrar sin liberar" the person
+ * who decided is asked too. Pending cases can be carried over to another open cycle; the
+ * results of the closed cycle stay frozen as evidence.
+ */
+function CloseCycleModal({ cycle, tests, cycles, preset, findTc, onCancel, onConfirm }) {
+  const [reason, setReason] = useState(preset?.reason || 'timeout');
+  const [comment, setComment] = useState('');
+  const [decidedBy, setDecidedBy] = useState('');
+  const [pick, setPick] = useState(DEFAULT_CARRY);
+  const targets = (cycles || []).filter(c => String(c.id) !== String(cycle.id) && !isCycleClosed(c))
+    .sort((a, b) => (String(a.planId) === String(cycle.planId) ? -1 : 0) - (String(b.planId) === String(cycle.planId) ? -1 : 0));
+  const [targetId, setTargetId] = useState(preset?.targetId ? String(preset.targetId) : '');
+  const [busy, setBusy] = useState(false);
+  const br = pendingBreakdown(tests);
+  const cases = targetId ? carryOverCases(tests, pick, findTc) : [];
+  const target = targets.find(c => String(c.id) === targetId) || null;
+  const needsWho = reason === 'not_released' && !decidedBy.trim();
+  const opt = (k, n, label) => (
+    <label className="tp5-cfgcheck"><input type="checkbox" checked={!!pick[k]} disabled={!targetId || n === 0} onChange={e => setPick(p => ({ ...p, [k]: e.target.checked }))} /> {label} · {n}</label>
+  );
+  return (
+    <div className="tp5-modal-backdrop" role="presentation" onClick={() => !busy && onCancel()}>
+      <div className="tp5-modal tp5-modal--wide" role="dialog" aria-modal="true" aria-labelledby="tp5-close-title" onClick={e => e.stopPropagation()}>
+        <h2 id="tp5-close-title" className="tp5-h2" style={{ margin: 0 }}>Cerrar «{cycle.summary || cycle.key}»</h2>
+        <p className="tp5-subtle tp5-small" style={{ margin: 0 }}>Los resultados del ciclo se conservan como evidencia y no se modifican. Puedes reabrirlo después si fue un error.</p>
+        <fieldset className="tp5-field"><legend>Motivo</legend>
+          {Object.entries(CLOSURE_REASONS).map(([id, r]) => (
+            <label key={id} className={`tp5-optcard${reason === id ? ' is-on' : ''}`}>
+              <input type="radio" name="tp5-close-reason" checked={reason === id} onChange={() => setReason(id)} />
+              <span><strong>{r.label}</strong><small>{r.help}</small></span>
+            </label>
+          ))}
+        </fieldset>
+        {reason === 'not_released' && (
+          <label className="tp5-field"><span>¿Quién lo decidió?</span>
+            <input type="text" value={decidedBy} maxLength={120} placeholder="Ej. Comité de cambios, Product Owner" onChange={e => setDecidedBy(e.target.value)} />
+          </label>
+        )}
+        <label className="tp5-field"><span>Comentario <em>(opcional)</em></span>
+          <textarea className="tp5-textarea" rows={2} maxLength={1000} value={comment} placeholder="Por qué se cierra, riesgos abiertos, acuerdos…" onChange={e => setComment(e.target.value)} />
+        </label>
+        <div className="tp5-field"><span>Pendientes · {br.notRun + br.failed + br.blocked} de {br.notRun + br.failed + br.blocked + br.passed}</span>
+          <select className="tp5-select" aria-label="Ciclo al que pasan los pendientes" value={targetId} onChange={e => setTargetId(e.target.value)}>
+            <option value="">No traspasar (quedan pendientes en este ciclo)</option>
+            {targets.map(c => <option key={c.id} value={c.id}>Pasar a «{c.summary || c.key}»{String(c.planId) === String(cycle.planId) ? ' · mismo plan' : ''}</option>)}
+          </select>
+          <span className="tp5-cfgchecks">
+            {opt('notRun', br.notRun, 'Sin ejecutar o en curso')}
+            {opt('failed', br.failed, 'Fallidos (re-probar)')}
+            {opt('blocked', br.blocked, 'Bloqueados')}
+          </span>
+          {!targets.length && <small>No hay otro ciclo abierto. Crea uno con «Nuevo ciclo» si quieres traspasar los pendientes.</small>}
+          {target && <small>Se agregarán {cases.length} caso{cases.length === 1 ? '' : 's'} a «{target.summary || target.key}» como «Sin ejecutar». Los que ya estén ahí no se duplican.</small>}
+        </div>
+        <div className="tp5-modal__actions">
+          <button type="button" className="tp5-btn tp5-btn--secondary" disabled={busy} onClick={onCancel}>Cancelar</button>
+          <button type="button" className="tp5-btn tp5-btn--primary" disabled={busy || needsWho}
+            title={needsWho ? 'Indica quién decidió no liberar' : ''}
+            onClick={async () => { setBusy(true); const ok = await onConfirm({ reason, comment, decidedBy, target, cases }); if (!ok) setBusy(false); }}>
+            {busy ? 'Cerrando…' : (target && cases.length ? `Cerrar y pasar ${cases.length} caso${cases.length === 1 ? '' : 's'}` : 'Cerrar ciclo')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Lozenge of a closed cycle ("CERRADO · POR TIEMPO"). */
+const ClosureLoz = ({ cycle }) => {
+  const c = closureOf(cycle);
+  if (!c) return null;
+  const r = CLOSURE_REASONS[c.reason];
+  return <span className={`tp5-loz tp5-loz--${r.tone}`} title={r.label}>CERRADO · {r.short}</span>;
+};
+
 export default function PlanningView5({ ctx, d }) {
   const {
     addNotification, availableEnvironments, calcScheduleDays, cycleScheduleForm, folderPaths, findTc,
@@ -102,7 +180,9 @@ export default function PlanningView5({ ctx, d }) {
     setSelectedPlanId, setSelectedTestsForCycle, setProjectConfig, showConfirm, testCycles, testPlans
   } = ctx;
   const { deduplicatedCycleTests, availableFilteredTestCases, validSelectedTests, addCasesToSelectedCycle, currentPlan,
-    cyclesInCurrentPlan, availableUnlinkedCycles, handleExportCyclePlanCsv, syncWithRelease } = d;
+    cyclesInCurrentPlan, availableUnlinkedCycles, handleExportCyclePlanCsv, syncWithRelease, closeCycleWithCarryOver, reopenCycle } = d;
+  // v4.50.0: "Cerrar ciclo" dialog; `closing` holds the preset ({ reason, targetId }) or null.
+  const [closing, setClosing] = useState(null);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -202,6 +282,7 @@ export default function PlanningView5({ ctx, d }) {
             <button key={c.id} type="button" className={`tp5-cyclecard${on ? ' is-on' : ''}`} onClick={() => handleCycleSelect(c)}>
               <span className="tp5-strong">{c.summary || c.key}</span>
               <span className="tp5-cyclecard__meta"><span>{c.testCount || 0} casos</span><span>{range(c.schedule?.startDate, c.schedule?.endDate)}</span></span>
+              {isCycleClosed(c) && <ClosureLoz cycle={c} />}
             </button>
           );
         })}
@@ -253,6 +334,9 @@ export default function PlanningView5({ ctx, d }) {
                 <div className="tp5-menu__panel" role="menu" onMouseLeave={() => setMenuOpen(false)}>
                   <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setMenuOpen(false); syncWithRelease(); }}>Sincronizar con release</button>
                   <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setMenuOpen(false); handleExportCyclePlanCsv(); }}>Exportar plan</button>
+                  {closeCycleWithCarryOver && (isCycleClosed(selectedCycle)
+                    ? <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setMenuOpen(false); reopenCycle(selectedCycle); }}>Reabrir ciclo</button>
+                    : <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setMenuOpen(false); setClosing({ reason: 'completed' }); }}>Cerrar ciclo…</button>)}
                   {selectedPlanId && <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setMenuOpen(false); handleUnlinkCycleFromPlan(selectedCycle.id); }}>Quitar ciclo del plan</button>}
                   <button type="button" role="menuitem" className="tp5-menu__item is-danger" onClick={() => { setMenuOpen(false); handleDeleteCycle(selectedCycle.id); }}>Eliminar ciclo</button>
                 </div>
@@ -261,6 +345,61 @@ export default function PlanningView5({ ctx, d }) {
             <button type="button" className="tp5-btn tp5-btn--primary" onClick={() => setActiveTab('execution')}>Ir a ejecutar</button>
           </div>
         </header>
+
+        {(() => {
+          // v4.50.0: closed banner, or the suggestions to close (overdue / newer cycle in the plan).
+          const cl = closureOf(selectedCycle);
+          if (cl) {
+            const r = CLOSURE_REASONS[cl.reason];
+            const cont = cl.continuedInId ? testCycles.find(c => String(c.id) === String(cl.continuedInId)) : null;
+            const when = cl.closedAt ? new Date(cl.closedAt).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+            return (
+              <div className={`tp5-closebar tp5-closebar--${r.tone}`} role="status">
+                <ClosureLoz cycle={selectedCycle} />
+                <span><strong>{r.label}</strong>{when ? ` el ${when}` : ''}{cl.decidedBy ? ` · decidió ${cl.decidedBy}` : ''}{cl.carried ? ` · ${cl.carried} pendiente${cl.carried === 1 ? '' : 's'} pasaron a ` : ''}{cl.carried && (cont ? <button type="button" className="tp5-link" onClick={() => handleCycleSelect(cont)}>{cont.summary || cont.key}</button> : (cl.continuedInKey || 'otro ciclo'))}{cl.comment ? <><br /><span className="tp5-subtle-2">{cl.comment}</span></> : null}</span>
+                <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ marginLeft: 'auto' }} onClick={() => reopenCycle(selectedCycle)}>Reabrir</button>
+              </div>
+            );
+          }
+          const sug = closureSuggestion(selectedCycle, testCycles);
+          // A newer cycle has an OLDER open one with pending work: point there.
+          const older = testCycles.find(c => String(c.id) !== String(selectedCycle.id) && closureSuggestion(c, testCycles).newer && String(closureSuggestion(c, testCycles).newer.id) === String(selectedCycle.id));
+          if (sug.newer) {
+            return (
+              <div className="tp5-closebar tp5-closebar--warning" role="status">
+                <span aria-hidden="true">⚠</span>
+                <span>Hay un ciclo más reciente en este plan: <strong>{sug.newer.summary || sug.newer.key}</strong>. Este aún tiene <strong>{sug.pending} pendiente{sug.pending === 1 ? '' : 's'}</strong>. ¿Lo cierras por tiempo y pasas sus pendientes al nuevo?</span>
+                <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" style={{ marginLeft: 'auto' }} onClick={() => setClosing({ reason: 'timeout', targetId: sug.newer.id })}>Cerrar y traspasar…</button>
+              </div>
+            );
+          }
+          if (sug.overdue) {
+            return (
+              <div className="tp5-closebar tp5-closebar--warning" role="status">
+                <span aria-hidden="true">⚠</span>
+                <span>Este ciclo <strong>venció</strong> con <strong>{sug.pending} pendiente{sug.pending === 1 ? '' : 's'}</strong>. Si ya no se va a ejecutar, ciérralo con su motivo; puedes pasar los pendientes a otro ciclo.</span>
+                <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ marginLeft: 'auto' }} onClick={() => setClosing({ reason: 'timeout' })}>Cerrar ciclo…</button>
+              </div>
+            );
+          }
+          if (older) {
+            const p = closureSuggestion(older, testCycles).pending;
+            return (
+              <div className="tp5-closebar tp5-closebar--info" role="status">
+                <span aria-hidden="true">ℹ</span>
+                <span>El ciclo anterior <strong>{older.summary || older.key}</strong> sigue abierto con <strong>{p} pendiente{p === 1 ? '' : 's'}</strong>. Puedes cerrarlo y pasar sus pendientes a este ciclo.</span>
+                <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ marginLeft: 'auto' }} onClick={() => handleCycleSelect(older)}>Ir al ciclo anterior</button>
+              </div>
+            );
+          }
+          return null;
+        })()}
+
+        {closing && (
+          <CloseCycleModal cycle={selectedCycle} tests={deduplicatedCycleTests} cycles={testCycles} preset={closing} findTc={findTc}
+            onCancel={() => setClosing(null)}
+            onConfirm={async (opts) => { const ok = await closeCycleWithCarryOver(selectedCycle, opts); if (ok) setClosing(null); return ok; }} />
+        )}
 
         <section className="tp5-card tp5-strip" aria-label="Calendario y ambiente">
           <div><span>Fechas</span><strong>{range(cycleScheduleForm.startDate, cycleScheduleForm.endDate, true)}</strong></div>

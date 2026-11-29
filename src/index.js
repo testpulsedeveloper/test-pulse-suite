@@ -56,6 +56,8 @@ import { registerFolderResolvers } from './resolvers/folderResolvers.js';
 import { registerConfigResolvers } from './resolvers/configResolvers.js';
 // Test Pulse 5.0 (v4.42.0): "Ambiente no disponible" reports.
 import { registerEnvDowntimeResolvers } from './resolvers/envDowntimeResolvers.js';
+import { registerCycleClosureResolvers } from './resolvers/cycleClosureResolvers.js';
+import { mergeClosure } from './utils/cycleClosure.js';
 import { registerBugResolvers } from './resolvers/bugResolvers.js';
 import { registerLifecycleResolvers } from './resolvers/lifecycleResolvers.js';
 import { registerTestCaseResolvers } from './resolvers/testCaseResolvers.js';
@@ -484,6 +486,7 @@ registerConfigResolvers(resolver);
 
 // === Test Pulse 5.0: environment downtime reports (v4.42.0) ===
 registerEnvDowntimeResolvers(resolver);
+registerCycleClosureResolvers(resolver);
 
 // === Ciclo de vida: initiatives, phases, deliverables and Confluence findings reports (v4.17.0) ===
 registerLifecycleResolvers(resolver);
@@ -705,6 +708,8 @@ resolver.define('getTestCycles', async ({ payload }) => {
         status: issue.fields?.status?.name || 'To Do',
         planId,
         schedule,
+        // v4.50.0: closure saved by closeCycle (always read from testpulse-schedule itself).
+        closure: (directSched && directSched.closure) || null,
         environment: schedule?.environment || '',
         version: versionDisplay,
         versions: affectsVersions,
@@ -875,6 +880,17 @@ resolver.define('saveCycleSchedule', async ({ payload }) => {
     ...(typeof schedule.usePlanHolidays === 'boolean' ? { usePlanHolidays: schedule.usePlanHolidays } : {}),
     updatedAt: new Date().toISOString()
   };
+  // v4.50.0: keep the cycle's closure (closeCycle) when the calendar form saves the schedule
+  // again; the form does not send it, and dropping it would silently reopen the cycle.
+  if (!Object.prototype.hasOwnProperty.call(schedule, 'closure')) {
+    try {
+      const cur = await api.asUser().requestJira(route`/rest/api/3/issue/${cycleId}/properties/testpulse-schedule`, { method: 'GET', headers: { 'Accept': 'application/json' } });
+      if (cur.ok) {
+        const kept = mergeClosure(schedule, (await cur.json())?.value);
+        if (kept) cleanSchedule.closure = kept;
+      }
+    } catch (e) { /* no closure to keep */ }
+  }
   await Promise.all([
     api.asUser().requestJira(route`/rest/api/3/issue/${cycleId}/properties/testops-plan-link`, {
       method: 'PUT',
@@ -2743,7 +2759,7 @@ resolver.define('getExecutionReport', async ({ payload }) => {
       : ((planLink && typeof planLink === 'object' && (planLink.schedule || planLink.value?.schedule))
         ? (planLink.schedule || planLink.value?.schedule)
         : (tpV2Val?.schedule || directSched || null));
-    return { planId: planId ? String(planId) : null, schedule };
+    return { planId: planId ? String(planId) : null, schedule, closure: (directSched && directSched.closure) || null };
   };
 
   const targetIssues = fetchAll ? allIssues : allIssues.slice(numOffset, numOffset + numLimit);
@@ -2751,7 +2767,7 @@ resolver.define('getExecutionReport', async ({ payload }) => {
   const nextOffset = numOffset + numLimit;
   
   const cycles = await mapWithConcurrency(targetIssues, 4, async (issue) => {
-    const { planId, schedule } = extractCyclePlanAndSchedule(issue);
+    const { planId, schedule, closure } = extractCyclePlanAndSchedule(issue);
     const preloadedShard0 = issue.properties ? (issue.properties['execution'] ?? null) : undefined;
     let rawExecution = (await readCycleIndex(issue.id, preloadedShard0)) ?? [];
     
@@ -2783,6 +2799,7 @@ resolver.define('getExecutionReport', async ({ payload }) => {
       summary: issue.fields?.summary || '',
       planId,
       schedule,
+      closure,
       environment: schedule?.environment || '',
       version: versionDisplay,
       versions: affectsVersions,

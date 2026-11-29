@@ -230,6 +230,61 @@ const FindingsSummary = ({ report }) => {
   );
 };
 
+
+// ── Findings detail of Test Pulse 5.0 (v4.50.0), as in the approved board "Ciclo de vida" ──
+const IMPACT_TONE = { 'Crítico': '#AE2E24', 'Alto': '#C9372C', 'Medio': '#A54800', 'Bajo': '#216E4E', 'N/A': '#626F86', 'Sin clasificar': '#626F86' };
+const IMPACT_BAR = { 'Crítico': '#AE2E24', 'Alto': '#C9372C', 'Medio': '#C25100', 'Bajo': '#1F845A', 'N/A': '#8590A2', 'Sin clasificar': '#8590A2' };
+
+/** "Hallazgos por impacto": one bar per impact level with its total and how many are open. */
+const FindingsByImpact5 = ({ report }) => {
+  if (!report) return <span className="tp5-subtle tp5-small">Aún no se ha leído el reporte de Confluence.</span>;
+  if (!report.totals) return <span className="tp5-tone-danger tp5-small">{report.error}</span>;
+  const { byImpact = {}, openByImpact = {} } = report.totals;
+  // Always show the four main levels (with 0), plus N/A or unclassified only when present.
+  const levels = IMPACT_ORDER.filter(l => ['Crítico', 'Alto', 'Medio', 'Bajo'].includes(l) || byImpact[l]);
+  const max = Math.max(1, ...levels.map(l => Number(byImpact[l]) || 0));
+  return (
+    <div className="tp5-impact">
+      <span className="tp5-eyebrow">Hallazgos por impacto</span>
+      {levels.map(l => {
+        const n = Number(byImpact[l]) || 0; const o = Number(openByImpact[l]) || 0;
+        return (
+          <div key={l} className="tp5-impact__row">
+            <span style={{ color: IMPACT_TONE[l], fontWeight: 600 }}>{l}</span>
+            <span className="tp5-bar" style={{ height: 8 }}><span style={{ width: `${(n / max) * 100}%`, background: IMPACT_BAR[l] }} /></span>
+            <span className="tp5-impact__n">{n}{o ? ` · ${o} ab.` : ''}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/** "Estado de atención": open findings in words, the statuses of section 9 and the report data. */
+const FindingsAttention5 = ({ report }) => {
+  const t = report?.totals;
+  if (!t) return null;
+  const general = report.general || {};
+  const openParts = IMPACT_ORDER.filter(l => t.openByImpact?.[l]).map(l => `${t.openByImpact[l]} ${l.toLowerCase()}`);
+  return (
+    <div className="tp5-attention">
+      <span className="tp5-eyebrow">Estado de atención</span>
+      <span>{t.open > 0
+        ? <>{t.open} hallazgo{t.open === 1 ? '' : 's'} abierto{t.open === 1 ? '' : 's'}{openParts.length ? ` (${openParts.join(', ')})` : ''} de {t.total}.</>
+        : <>{t.total ? `Los ${t.total} hallazgos están cerrados.` : 'El reporte no tiene hallazgos.'}</>}</span>
+      {t.byStatus && Object.keys(t.byStatus).length > 0 && (
+        <span className="tp5-cfgchips">{Object.entries(t.byStatus).map(([st, n]) => <span key={st} className="tp5-chipsel__chip" style={{ paddingRight: 10 }}>{st}: {n}</span>)}</span>
+      )}
+      {(general.overallResult || general.version || general.analyst || general.analysisDate) && (
+        <span className="tp5-subtle-2 tp5-small">{[general.overallResult && `Resultado: ${general.overallResult}`, general.version && `Versión: ${general.version}`, general.analyst && `Analista: ${general.analyst}`, general.analysisDate && `Análisis: ${general.analysisDate}`].filter(Boolean).join(' · ')}</span>
+      )}
+      {report.statusSource === 'attention-table' && <span className="tp5-subtle tp5-small">Estados tomados de la sección «Estado de atención de hallazgos»; un hallazgo sin estado ahí cuenta como abierto.</span>}
+      {!report.hasStatusColumn && t.total > 0 && <span className="tp5-subtle tp5-small">El reporte no tiene la tabla «Estado de atención de hallazgos»: los cerrados se toman de la columna «Tipo de hallazgo».</span>}
+      {report.error && <span className="tp5-tone-danger tp5-small">{report.error}</span>}
+    </div>
+  );
+};
+
 // ── Test Plan checklist (phase 01, v4.20.0) ─────────────────────────────────────────────────
 
 // How each result of the 17-element check is shown.
@@ -1704,9 +1759,10 @@ const LifecycleView = ({ ctx }) => {
           </button>
           {open && (
             <div className="tp5-docrow__detail">
-              <div><FindingsSummary report={d.report} /></div>
+              <div><FindingsByImpact5 report={d.report} /></div>
               <div className="tp5-docrow__info">
-                {d.report?.maturityPct != null && <span>Madurez del documento: <strong>{d.report.maturityPct} %</strong>{d.report?.fetchedAt ? ` · leído de Confluence ${formatDateTime(d.report.fetchedAt)}` : ''}</span>}
+                <FindingsAttention5 report={d.report} />
+                {d.report?.maturityPct != null && <span className="tp5-subtle-2">Madurez del documento{d.report.maturitySource === 'calculated' ? ' (calculada)' : ''}: <strong style={{ color: 'var(--tp5-text)' }}>{d.report.maturityPct} %</strong>{d.report?.fetchedAt ? ` · leído de Confluence ${formatDateTime(d.report.fetchedAt)}` : ''}</span>}
                 {d.createdBy && <span className="tp5-subtle">Agregado por {authorName(d.createdBy)}</span>}
                 {d.notes && <span className="tp5-subtle">{d.notes}</span>}
               </div>

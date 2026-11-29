@@ -114,7 +114,8 @@ export const perCycle = (cycles) => (Array.isArray(cycles) ? cycles : []).map(c 
   const ex = (Array.isArray(c?.execution) ? c.execution : []).map(e => normalizeUiStatus(e?.status));
   const t = ex.length || 1;
   const n = (s) => ex.filter(x => x === s).length;
-  return { id: c.id, name: c.summary || c.key, passed: (n('Passed') / t) * 100, failed: (n('Failed') / t) * 100, blocked: (n('Blocked') / t) * 100, pct: ex.length ? Math.round(((n('Passed') + n('Failed') + n('Blocked')) / ex.length) * 100) : 0 };
+  // v4.50.0: `closure` lets Calidad tag cycles closed with a reason (Completado / Sin liberar / Por tiempo).
+  return { id: c.id, name: c.summary || c.key, closure: c?.closure || c?.schedule?.closure || null, passed: (n('Passed') / t) * 100, failed: (n('Failed') / t) * 100, blocked: (n('Blocked') / t) * 100, pct: ex.length ? Math.round(((n('Passed') + n('Failed') + n('Blocked')) / ex.length) * 100) : 0 };
 });
 
 // ── Defects ─────────────────────────────────────────────────────────────────────────────

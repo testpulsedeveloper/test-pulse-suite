@@ -851,3 +851,20 @@ button.tp5-folder__chev:hover { background: rgba(9, 30, 66, .08); }
   .tp5 .tp5-cfgrow { grid-template-columns: 1fr; gap: 8px; }
   .tp5 .tp5-cfgteams, .tp5 .tp5-cfgadd { grid-template-columns: 1fr; }
 }
+
+/* ── Cycle closure (v4.50.0) ── */
+.tp5 .tp5-closebar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--tp5-border); background: #F7F8F9; font-size: 13.5px; line-height: 1.5; }
+.tp5 .tp5-closebar--warning { background: #FFF7D6; border-color: #F8E6A0; }
+.tp5 .tp5-closebar--danger { background: #FFECEB; border-color: #FFD5D2; }
+.tp5 .tp5-closebar--success { background: #DCFFF1; border-color: #BAF3DB; }
+.tp5 .tp5-closebar--info { background: #E9F2FF; border-color: #CCE0FF; }
+.tp5 .tp5-closebar > span:nth-child(2) { flex: 1 1 360px; }
+.tp5 .tp5-modal--wide { width: 560px; max-height: 90vh; overflow-y: auto; }
+.tp5 .tp5-field textarea { font: 14px var(--tp5-font); }
+.tp5 .tp5-cyclecard .tp5-loz { align-self: flex-start; margin-top: 4px; }
+
+/* Ciclo de vida › Diseñar: findings detail as in the board (v4.50.0) */
+.tp5 .tp5-impact { display: flex; flex-direction: column; gap: 6px; }
+.tp5 .tp5-impact__row { display: grid; grid-template-columns: 110px minmax(80px, 1fr) 80px; align-items: center; gap: 12px; font-size: 13.5px; }
+.tp5 .tp5-impact__n { text-align: right; font-variant-numeric: tabular-nums; color: var(--tp5-text); }
+.tp5 .tp5-attention { display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.45; }

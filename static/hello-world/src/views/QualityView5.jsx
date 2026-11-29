@@ -9,6 +9,7 @@
  * data Calidad already loads (see ReportsView.jsx), so this view adds only one small read (the
  * environment downtime reports).
  */
+import { CLOSURE_REASONS } from '../utils/cycleClosure';
 import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '../utils/queryClient';
 import { mttrGroupsWith, mttrBySeverity, slaCompliance, firstPassYield, severityGroup, formatBusinessDuration } from '../utils/qaKpis';
@@ -385,7 +386,7 @@ export default function QualityView5({ ctx, d }) {
           <h2 className="tp5-h2">Avance por ciclo</h2>
           {cyclesBars.map(c => (
             <div key={c.id} className="tp5-cyclebar">
-              <strong className="tp5-ellipsis">{c.name}</strong>
+              <strong className="tp5-ellipsis" title={c.closure && CLOSURE_REASONS[c.closure.reason] ? CLOSURE_REASONS[c.closure.reason].label : c.name}>{c.name}{c.closure && CLOSURE_REASONS[c.closure.reason] && <span className={`tp5-loz tp5-loz--${CLOSURE_REASONS[c.closure.reason].tone}`} style={{ marginLeft: 6 }}>{CLOSURE_REASONS[c.closure.reason].short}</span>}</strong>
               <span className="tp5-bar" style={{ height: 14 }}>
                 <span style={{ width: `${c.passed}%`, background: 'var(--tp5-success)' }} /><span style={{ width: `${c.failed}%`, background: 'var(--tp5-danger)' }} /><span style={{ width: `${c.blocked}%`, background: 'var(--tp5-warning)' }} />
               </span>
