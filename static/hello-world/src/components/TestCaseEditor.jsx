@@ -193,7 +193,7 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
             <div style={{ gridColumn: '1 / -1' }}>
               <label style={styles.label}>Descripción (Pre-conditions y Test Script)</label>
               <textarea style={styles.textarea} value={form.descriptionText} onChange={set('descriptionText')} placeholder={DESCRIPTION_PLACEHOLDER} />
-              <div style={styles.muted}>Texto simple. Las etiquetas al inicio de una línea, como "Pre-conditions:" o "Test Script:", se guardan en negritas.</div>
+              <div style={styles.muted}>Texto simple. Las etiquetas al inicio de una línea, como "Pre-conditions:" o "Test Script:", se guardan en negritas. Tablas: una línea por fila, <code>||Encabezado||Encabezado||</code> y <code>|celda|celda|</code>.</div>
             </div>
 
             <div style={{ gridColumn: '1 / -1' }}>

@@ -59,6 +59,22 @@ export function adfToPlainText(adf) {
   /** Lines of a block, with `prefix` in front of the first one (used for list bullets). */
   const blockLines = (node, prefix = '') => {
     if (!node) return [];
+    // v5.4.1: a table becomes Jira wiki rows (`||Encabezado||` / `|celda|`), which
+    // plainTextToAdf turns back into a table, so a simple table survives the text box. A cell
+    // with several lines or rich content still marks the description as rich.
+    if (node.type === 'table') {
+      const cellText = (cell) => {
+        const ls = (cell.content || []).flatMap(c => blockLines(c));
+        if (ls.length > 1) hasRichContent = true;
+        return ls.join(' ').replace(/\|/g, '/').trim() || ' ';
+      };
+      return [...(node.content || []).map(row => {
+        const cells = row.content || [];
+        const head = cells.length > 0 && cells.every(c => c.type === 'tableHeader');
+        const sep = head ? '||' : '|';
+        return `${sep}${cells.map(cellText).join(sep)}${sep}`;
+      }), ''];
+    }
     if (!SIMPLE_BLOCKS.has(node.type)) {
       hasRichContent = true; // table, mediaSingle, codeBlock, panel, expand…
       // Keep whatever text is inside so nothing readable disappears from the text box.
@@ -96,8 +112,23 @@ export function adfToPlainText(adf) {
 export function plainTextToAdf(text) {
   const clean = String(text ?? '').replace(/\r\n?/g, '\n').slice(0, MAX_DESCRIPTION_CHARS).replace(/\s+$/, '');
   const content = [];
+  // v5.4.1: consecutive lines in Jira wiki table syntax (`||h1||h2||` header, `|a|b|` row)
+  // become ONE table, so tables can be typed and kept in the plain-text editor.
+  let table = null;
+  const cell = (type, text) => ({ type, attrs: {}, content: [{ type: 'paragraph', content: text.trim() ? [{ type: 'text', text: text.trim() }] : [] }] });
+  const flushTable = () => { if (table) { content.push(table); table = null; } };
   for (const rawLine of clean.split('\n')) {
     const line = rawLine.replace(/\s+$/, '');
+    const t = line.trim();
+    const isHead = /^\|\|.*\|\|$/.test(t) && t.length > 4;
+    const isRow = !isHead && /^\|.*\|$/.test(t) && t.length > 2;
+    if (isHead || isRow) {
+      const cells = isHead ? t.slice(2, -2).split('||') : t.slice(1, -1).split('|');
+      if (!table) table = { type: 'table', attrs: { isNumberColumnEnabled: false, layout: 'default' }, content: [] };
+      table.content.push({ type: 'tableRow', content: cells.map(c => cell(isHead ? 'tableHeader' : 'tableCell', c)) });
+      continue;
+    }
+    flushTable();
     if (!line.trim()) {
       content.push({ type: 'paragraph' }); // blank line
       continue;
@@ -113,6 +144,7 @@ export function plainTextToAdf(text) {
       content.push({ type: 'paragraph', content: [{ type: 'text', text: line }] });
     }
   }
+  flushTable();
   // Jira rejects an empty document, and some projects make the description mandatory.
   if (content.length === 0 || content.every(node => !node.content)) {
     return { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: ' ' }] }] };

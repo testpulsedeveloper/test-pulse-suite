@@ -366,10 +366,10 @@ export const EditableCaseDescription = ({ edit }) => {
       <textarea autoFocus value={edit.descDraft} disabled={saving} onChange={(event) => edit.setDescDraft(event.target.value)}
         placeholder={'Pre-conditions:\n…\n\nTest Script:\nGiven …\nWhen …\nThen …'}
         style={{ width: '100%', boxSizing: 'border-box', minHeight: '300px', padding: '8px', border: '1px solid #8590A2', borderRadius: '4px', fontSize: '0.84rem', lineHeight: 1.5, color: '#172B4D', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', resize: 'vertical' }} />
-      <span style={mutedStyle}>Texto simple. Las etiquetas al inicio de una línea, como "Pre-conditions:" o "Test Script:", se guardan en negritas.</span>
+      <span style={mutedStyle}>Texto simple. Las etiquetas al inicio de una línea, como "Pre-conditions:" o "Test Script:", se guardan en negritas. Tablas: una línea por fila, <code>||Encabezado||Encabezado||</code> y <code>|celda|celda|</code>.</span>
       {edit.data.hasRichDescription && (
         <div style={{ fontSize: '0.8rem', color: '#7F5F01', background: '#FFF7D6', border: '1px solid #F8E6A0', borderRadius: '4px', padding: '8px 10px' }}>
-          Esta descripción tiene formato que aquí no se puede conservar (tablas, imágenes, enlaces o código). Si la guardas, quedará como texto simple.
+          Esta descripción tiene formato que aquí no se puede conservar (imágenes, enlaces, código o tablas con varias líneas por celda). Si la guardas, quedará como texto simple.
           {changed && (
             <label style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px', cursor: 'pointer' }}>
               <input type="checkbox" checked={edit.replaceRich} onChange={(event) => edit.setReplaceRich(event.target.checked)} />

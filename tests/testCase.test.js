@@ -48,7 +48,7 @@ test('an empty description still produces a document Jira accepts', () => {
   assert.equal(plainTextToAdf('https://example.test/x').content[0].content[0].marks, undefined);
 });
 
-test('lists and line breaks become readable text; tables, links and images are flagged', () => {
+test('lists and line breaks become readable text; links and images are flagged, simple tables kept', () => {
   const simple = adfToPlainText({ type: 'doc', content: [
     { type: 'heading', content: [{ type: 'text', text: 'Pasos' }] },
     { type: 'bulletList', content: [
@@ -65,8 +65,9 @@ test('lists and line breaks become readable text; tables, links and images are f
   const table = adfToPlainText({ type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [
     { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'celda' }] }] }
   ] }] }] });
-  assert.equal(table.hasRichContent, true);
-  assert.equal(table.text, 'celda'); // the text is still shown, nothing readable disappears
+  // v5.4.1: a simple table is kept as Jira wiki rows, so it is no longer "rich" content.
+  assert.equal(table.hasRichContent, false);
+  assert.equal(table.text, '|celda|');
 
   const link = adfToPlainText({ type: 'doc', content: [{ type: 'paragraph', content: [
     { type: 'text', text: 'ver', marks: [{ type: 'link', attrs: { href: 'https://example.test' } }] }

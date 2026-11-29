@@ -52,3 +52,27 @@ test('the editor HTML keeps tables, escapes text and protects unknown nodes', ()
   assert.ok(isAdfEmpty({ type: 'doc', content: [{ type: 'paragraph', content: [] }] }));
   assert.ok(!isAdfEmpty(doc));
 });
+
+import { adfToPlainText, plainTextToAdf } from '../src/utils/testCaseText.js';
+
+test('v5.4.1 patch: a simple table survives the plain-text editor (wiki syntax both ways)', () => {
+  const tableDoc = { type: 'doc', version: 1, content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Datos:' }] },
+    { type: 'table', content: [
+      { type: 'tableRow', content: [{ type: 'tableHeader', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Tarjeta' }] }] }, { type: 'tableHeader', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Monto' }] }] }] },
+      { type: 'tableRow', content: [{ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Oro' }] }] }, { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: '1,250' }] }] }] }
+    ] }
+  ] };
+  const { text, hasRichContent } = adfToPlainText(tableDoc);
+  assert.equal(hasRichContent, false);
+  assert.ok(text.includes('||Tarjeta||Monto||'));
+  assert.ok(text.includes('|Oro|1,250|'));
+  const back = plainTextToAdf(text);
+  const t = back.content.find(n => n.type === 'table');
+  assert.ok(t, 'table rebuilt');
+  assert.equal(t.content[0].content[0].type, 'tableHeader');
+  assert.equal(t.content[1].content[1].content[0].content[0].text, '1,250');
+  // A typed table in the middle of text.
+  const typed = plainTextToAdf('Antes\n||A||B||\n|1|2|\nDespués');
+  assert.deepEqual(typed.content.map(n => n.type), ['paragraph', 'table', 'paragraph']);
+});
