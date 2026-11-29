@@ -109,8 +109,48 @@ export function mttrGroupsWith(targets) {
   });
 }
 
+/**
+ * v4.52.0 — SLA levels of the project (Configuración › Defectos y SLA). Severities differ per
+ * project, so an admin can define the levels: a name, the Jira severity values it covers and its
+ * target in business hours. Stored as `projectConfig.slaLevels`:
+ *   [{ id, label, severities: ['Bloqueante', 'Crítico'], targetHours: 24 }, …]
+ * Without custom levels the three default groups (with `slaTargets`) are used, as before.
+ * A last "Sin severidad" group (no SLA) always closes the list.
+ */
+const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+const fmtTarget = (h) => (h % BUSINESS_HOURS_PER_DAY === 0 && h >= BUSINESS_HOURS_PER_DAY * 2 ? `≤ ${h / BUSINESS_HOURS_PER_DAY} días háb.` : `≤ ${h} h`);
+
+export function slaLevelsOf(config) {
+  const custom = Array.isArray(config?.slaLevels) ? config.slaLevels.filter(l => l && String(l.label || '').trim()) : [];
+  if (custom.length === 0) return mttrGroupsWith(config?.slaTargets);
+  const levels = custom.map((l, i) => {
+    const h = Number(l.targetHours);
+    const ok = Number.isFinite(h) && h > 0;
+    return {
+      key: String(l.id || `lvl${i}`), label: String(l.label).trim(),
+      severities: (Array.isArray(l.severities) ? l.severities : []).map(String),
+      targetHours: ok ? h : null, targetLabel: ok ? fmtTarget(h) : 'Sin SLA'
+    };
+  });
+  return [...levels, { key: 'none', label: 'Sin severidad / otras', severities: [], targetHours: null, targetLabel: 'Sin SLA' }];
+}
+
+/**
+ * Key of the group a severity belongs to. Custom levels match the severity value exactly
+ * (ignoring case and accents); the default groups keep the name-based guess (severityGroup).
+ */
+export function groupKeyOf(severity, groups) {
+  const custom = Array.isArray(groups) && groups.some(g => Array.isArray(g.severities) && g.severities.length);
+  if (!custom) return severityGroup(severity);
+  const s = norm(severity);
+  if (!s) return 'none';
+  const hit = groups.find(g => (g.severities || []).some(v => norm(v) === s));
+  return hit ? hit.key : 'none';
+}
+
 export function mttrBySeverity(bugs, targets = null) {
-  const GROUPS = mttrGroupsWith(targets);
+  // v4.52.0: `targets` may also be the list of groups from slaLevelsOf (custom levels).
+  const GROUPS = Array.isArray(targets) ? targets : mttrGroupsWith(targets);
   const acc = {};
   GROUPS.forEach(g => {
     acc[g.key] = { closed: 0, sumHours: 0, withinSla: 0, open: 0, openOverdue: 0 };
@@ -118,7 +158,7 @@ export function mttrBySeverity(bugs, targets = null) {
 
   (Array.isArray(bugs) ? bugs : []).forEach(bug => {
     if (!bug) return;
-    const group = GROUPS.find(g => g.key === severityGroup(bug.severity));
+    const group = GROUPS.find(g => g.key === groupKeyOf(bug.severity, GROUPS)) || GROUPS[GROUPS.length - 1];
     const bucket = acc[group.key];
     const hours = Number(bug.hours);
     const hasHours = Number.isFinite(hours) && hours > 0;

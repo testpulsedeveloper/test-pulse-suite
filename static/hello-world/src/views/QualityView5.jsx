@@ -12,7 +12,7 @@
 import { CLOSURE_REASONS } from '../utils/cycleClosure';
 import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '../utils/queryClient';
-import { mttrGroupsWith, mttrBySeverity, slaCompliance, firstPassYield, severityGroup, formatBusinessDuration } from '../utils/qaKpis';
+import { slaLevelsOf, groupKeyOf, mttrBySeverity, slaCompliance, firstPassYield, severityGroup, formatBusinessDuration } from '../utils/qaKpis';
 import { flattenExecutions, progressSeries, riskCoverage, impediments, automation, perCycle, defectMetrics, KPI_CATALOG, KPI_DEFAULTS, kpiValues, planGoNoGo } from '../utils/qualityData';
 
 // ── Widget catalogues per tab (id, name, description, on by default) ──
@@ -148,7 +148,9 @@ export default function QualityView5({ ctx, d }) {
   // Same rule as the rest of the app (labels, execution type field…), via getExecVal.
   const isAuto = (e) => e.isAutomated === true || String(ctx.getExecVal ? ctx.getExecVal({ ...tcOf(e), ...e, id: e.id }) : '').includes('auto');
   const progress = useMemo(() => progressSeries(execs, planSchedule), [execs, planSchedule]);
-  const mttr = useMemo(() => mttrBySeverity((cycleBugs || []).map(b => ({ severity: b.severity, isDone: Boolean(b.isDone), hours: cachedBugBusinessHours(b) })), projectConfig?.slaTargets), [cycleBugs, cachedBugBusinessHours, projectConfig?.slaTargets]);
+  // v4.52.0: SLA levels of the project (custom severities, or the three default groups).
+  const MTTR_GROUPS = useMemo(() => slaLevelsOf(projectConfig), [projectConfig?.slaLevels, projectConfig?.slaTargets]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mttr = useMemo(() => mttrBySeverity((cycleBugs || []).map(b => ({ severity: b.severity, isDone: Boolean(b.isDone), hours: cachedBugBusinessHours(b) })), MTTR_GROUPS), [cycleBugs, cachedBugBusinessHours, MTTR_GROUPS]);
   const sla = slaCompliance(mttr);
   const slaPct = sla && sla.closed ? Math.round(sla.pct) : null;
   const fpy = firstPassYield(firstPassRuns || []);
@@ -176,10 +178,8 @@ export default function QualityView5({ ctx, d }) {
 
   // Defects (plan-wide on the Defectos tab, as in the design). SLA targets come from
   // Configuración › Defectos y SLA when the project defined them.
-  const slaTargets = projectConfig?.slaTargets || null;
-  const MTTR_GROUPS = mttrGroupsWith(slaTargets);
-  const slaHoursOf = (b) => MTTR_GROUPS.find(g => g.key === severityGroup(b.severity))?.targetHours ?? null;
-  const bugsForTab = (planBugs || []).filter(b => sevFilter === 'ALL' || severityGroup(b.severity) === sevFilter);
+  const slaHoursOf = (b) => MTTR_GROUPS.find(g => g.key === groupKeyOf(b.severity, MTTR_GROUPS))?.targetHours ?? null;
+  const bugsForTab = (planBugs || []).filter(b => sevFilter === 'ALL' || groupKeyOf(b.severity, MTTR_GROUPS) === sevFilter);
   const defects = useMemo(() => defectMetrics({ bugs: bugsForTab, totalCases: execs.length, slaHoursOf, hoursOf: cachedBugBusinessHours }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [bugsForTab, execs.length]);
@@ -412,10 +412,17 @@ export default function QualityView5({ ctx, d }) {
   );
 
   // ── Defectos ──
-  const mttrPlan = useMemo(() => mttrBySeverity(bugsForTab.map(b => ({ severity: b.severity, isDone: Boolean(b.isDone), hours: cachedBugBusinessHours(b) })), projectConfig?.slaTargets), [bugsForTab, cachedBugBusinessHours, projectConfig?.slaTargets]);
+  const mttrPlan = useMemo(() => mttrBySeverity(bugsForTab.map(b => ({ severity: b.severity, isDone: Boolean(b.isDone), hours: cachedBugBusinessHours(b) })), MTTR_GROUPS), [bugsForTab, cachedBugBusinessHours, MTTR_GROUPS]);
   const slaPlan = slaCompliance(mttrPlan);
-  const sevTone = (s) => { const g = severityGroup(s); return g === 'critical' ? 'danger' : g === 'high' ? 'orange' : g === 'medium' ? 'warning' : 'neutral'; };
-  const sevLabel = (s) => { const g = severityGroup(s); return g === 'critical' ? 'CRÍTICO' : g === 'high' ? 'ALTO' : g === 'medium' ? 'MEDIO' : String(s || 'SIN SEVERIDAD').toUpperCase(); };
+  // Tone by the position of the severity's SLA level (1st = most severe); with custom levels the
+  // lozenge shows the project's own severity name.
+  const SEV_TONES = ['danger', 'orange', 'warning', 'info', 'neutral'];
+  const customLevels = MTTR_GROUPS.some(g => Array.isArray(g.severities) && g.severities.length);
+  const sevTone = (s) => { const i = MTTR_GROUPS.findIndex(g => g.key === groupKeyOf(s, MTTR_GROUPS)); return i < 0 || MTTR_GROUPS[i].key === 'none' ? 'neutral' : SEV_TONES[Math.min(i, SEV_TONES.length - 1)]; };
+  const sevLabel = (s) => {
+    if (customLevels) return String(s || 'SIN SEVERIDAD').toUpperCase();
+    const g = severityGroup(s); return g === 'critical' ? 'CRÍTICO' : g === 'high' ? 'ALTO' : g === 'medium' ? 'MEDIO' : String(s || 'SIN SEVERIDAD').toUpperCase();
+  };
   const bugsTab = (
     <>
       {show('cards') && (

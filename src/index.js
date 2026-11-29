@@ -57,6 +57,7 @@ import { registerConfigResolvers } from './resolvers/configResolvers.js';
 // Test Pulse 5.0 (v4.42.0): "Ambiente no disponible" reports.
 import { registerEnvDowntimeResolvers } from './resolvers/envDowntimeResolvers.js';
 import { registerCycleClosureResolvers } from './resolvers/cycleClosureResolvers.js';
+import { registerBugSeverityResolvers } from './resolvers/bugSeverityResolvers.js';
 import { mergeClosure } from './utils/cycleClosure.js';
 import { registerBugResolvers } from './resolvers/bugResolvers.js';
 import { registerLifecycleResolvers } from './resolvers/lifecycleResolvers.js';
@@ -487,6 +488,7 @@ registerConfigResolvers(resolver);
 // === Test Pulse 5.0: environment downtime reports (v4.42.0) ===
 registerEnvDowntimeResolvers(resolver);
 registerCycleClosureResolvers(resolver);
+registerBugSeverityResolvers(resolver);
 
 // === Ciclo de vida: initiatives, phases, deliverables and Confluence findings reports (v4.17.0) ===
 registerLifecycleResolvers(resolver);

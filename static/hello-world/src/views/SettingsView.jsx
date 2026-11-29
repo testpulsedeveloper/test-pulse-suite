@@ -207,43 +207,112 @@ export default function SettingsView({ ctx }) {
       invoke('getFields').then(list => setTp5Fields(Array.isArray(list) ? list : [])).catch(() => setTp5Fields([]));
     }, [ctx.newDesign, tp5Sec, tp5Fields]);
 
+    // v4.52.0: severity values of the project's bugs (read from Jira) for the SLA levels.
+    const [tp5Sev, setTp5Sev] = React.useState(null); // null = not read · { fieldName, options, error }
+    const [tp5SevLoading, setTp5SevLoading] = React.useState(false);
+    const loadTp5Severities = React.useCallback(() => {
+      if (!selectedProjectId) return;
+      setTp5SevLoading(true);
+      invoke('getBugSeverityOptions', { projectId: selectedProjectId, config: projectConfig })
+        .then(r => setTp5Sev({ fieldName: r?.fieldName || '', options: Array.isArray(r?.options) ? r.options : [], error: r?.error || '' }))
+        .catch(e => setTp5Sev({ fieldName: '', options: [], error: e?.message || 'No se pudo leer' }))
+        .finally(() => setTp5SevLoading(false));
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedProjectId]);
+    React.useEffect(() => {
+      if (ctx.newDesign && tp5Sec === 'defectos' && tp5Sev === null && !tp5SevLoading) loadTp5Severities();
+    }, [ctx.newDesign, tp5Sec, tp5Sev, tp5SevLoading, loadTp5Severities]);
+
     /** 5.0 "Defectos y SLA": SLA per severity and the fields of the advanced metrics. */
     const renderTp5DefectsSla = () => {
       const t = projectConfig?.slaTargets || {};
-      const setT = (k, hours) => setProjectConfig(prev => ({ ...(prev || {}), slaTargets: { ...((prev || {}).slaTargets || {}), [k]: hours } }));
-      const rows = [
-        { k: 'critical', label: 'Bloqueante / Crítico', unit: 'h', def: 24, alert: (h) => `${Math.max(1, Math.round(h / 6))} h antes` },
-        { k: 'high', label: 'Alto / Mayor', unit: 'h', def: 48, alert: (h) => `${Math.max(1, Math.round(h / 6))} h antes` },
-        { k: 'medium', label: 'Medio / Menor', unit: 'días háb.', def: 50, alert: () => '1 día antes' }
-      ];
       const fieldOpts = (tp5Fields || []).filter(f => f && f.id && (f.custom || String(f.id).startsWith('customfield_')));
       const missing = [projectConfig?.originPhaseFieldId, projectConfig?.detectedEnvFieldId].filter(v => !v).length;
       return (
         <>
-          <div className="tp5-card tp5-qcard">
-            <div className="tp5-section__head" style={{ marginBottom: 0 }}>
-              <h3 className="tp5-h2">SLA de corrección por severidad</h3>
-              <span className="tp5-subtle tp5-small" style={{ marginLeft: 'auto' }}>Horas hábiles · 1 día = 10 h · usa los festivos del plan</span>
-            </div>
-            <table className="tp5-table" style={{ minWidth: 0 }}>
-              <thead><tr><th>Severidad en Jira</th><th>Meta de corrección</th><th>Alerta antes de vencer</th></tr></thead>
-              <tbody>
-                {rows.map(r => {
-                  const hours = Number(t[r.k]) || r.def;
-                  const shown = r.unit === 'h' ? hours : Math.round(hours / 10);
-                  return (
-                    <tr key={r.k}>
-                      <td className="tp5-strong">{r.label}</td>
-                      <td><span className="tp5-unitinput"><input type="number" min="1" max={r.unit === 'h' ? 240 : 30} value={shown} aria-label={`Meta de ${r.label}`}
-                        onChange={e => { const v = Math.max(1, Number(e.target.value) || 1); setT(r.k, r.unit === 'h' ? v : v * 10); }} /> {r.unit}</span></td>
-                      <td className="tp5-subtle-2">{r.alert(hours)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <p className="tp5-subtle tp5-small" style={{ margin: 0 }}>Meta del proyecto: ≥ 90 % de bugs cerrados dentro de SLA (KPI CU-3). Se aplica en Calidad.</p>
-          </div>
+          {(() => {
+            // v4.52.0 — editable SLA levels. Each project has its own severities (the options of
+            // the severity field of its bug type), so the admin decides the levels: a name, the
+            // Jira severities it covers and its target. Saved as projectConfig.slaLevels; until
+            // then the three default groups (and slaTargets) keep working as before.
+            const DEF = [
+              { id: 'critical', label: 'Bloqueante / Crítico', def: 24 },
+              { id: 'high', label: 'Alto / Mayor', def: 48 },
+              { id: 'medium', label: 'Medio / Menor', def: 50 }
+            ];
+            const sevOpts = (tp5Sev?.options || []);
+            const custom = Array.isArray(projectConfig?.slaLevels) && projectConfig.slaLevels.length > 0;
+            // Proposal from the project's severities: each value goes to the default group its name suggests.
+            const guessGroup = (v) => { const n = String(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); if (/(bloq|block|crit|highest)/.test(n)) return 'critical'; if (/(may|major|alt|high)/.test(n)) return 'high'; if (/(med|men|minor|baj|low|triv)/.test(n)) return 'medium'; return null; };
+            const proposal = () => DEF.map(d => ({ id: d.id, label: d.label, severities: sevOpts.filter(v => guessGroup(v) === d.id), targetHours: Number(t[d.id]) || d.def, unit: d.id === 'medium' ? 'd' : 'h' }));
+            const levels = custom ? projectConfig.slaLevels : proposal();
+            const save = (next) => setProjectConfig(prev => ({ ...(prev || {}), slaLevels: next }));
+            const upd = (i, patch) => save(levels.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+            const move = (i, d) => { const n = [...levels]; const [x] = n.splice(i, 1); n.splice(i + d, 0, x); save(n); };
+            const used = new Set(levels.flatMap(l => (l.severities || []).map(v => String(v).toLowerCase())));
+            const unassigned = sevOpts.filter(v => !used.has(String(v).toLowerCase()));
+            const alertOf = (h) => (h >= 50 ? '1 día antes' : `${Math.max(1, Math.round(h / 6))} h antes`);
+            return (
+              <div className="tp5-card tp5-qcard">
+                <div className="tp5-section__head" style={{ marginBottom: 0 }}>
+                  <h3 className="tp5-h2">SLA de corrección por severidad</h3>
+                  {!custom && <span className="tp5-loz tp5-loz--info">PROPUESTA · SIN GUARDAR</span>}
+                  <span className="tp5-subtle tp5-small" style={{ marginLeft: 'auto' }}>Horas hábiles · 1 día = 10 h · usa los festivos del plan</span>
+                </div>
+                <div className="tp5-slafield">
+                  <span className="tp5-subtle-2 tp5-small">
+                    {tp5SevLoading ? 'Leyendo las severidades de los bugs en Jira…'
+                      : sevOpts.length ? <>Severidades del proyecto (campo <strong>{tp5Sev?.fieldName || 'Severidad'}</strong>): {sevOpts.join(', ')}.</>
+                      : 'No se encontraron valores en el campo de severidad de los bugs; escríbelos en cada nivel.'}
+                  </span>
+                  <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" disabled={tp5SevLoading} onClick={loadTp5Severities}>Leer severidades de Jira</button>
+                </div>
+                <table className="tp5-table tp5-slatable" style={{ minWidth: 0 }}>
+                  <thead><tr><th>Nivel</th><th>Severidades de Jira que incluye</th><th>Meta de corrección</th><th>Alerta</th><th><span className="tp5-sr-only">Orden y quitar</span></th></tr></thead>
+                  <tbody>
+                    {levels.map((l, i) => {
+                      const unit = l.unit === 'd' ? 'd' : 'h';
+                      const hours = Number(l.targetHours) || 24;
+                      return (
+                        <tr key={l.id || i}>
+                          <td><input className="tp5-input" value={l.label || ''} aria-label={`Nombre del nivel ${i + 1}`} placeholder="Ej. Crítico" onChange={e => upd(i, { label: e.target.value })} /></td>
+                          <td><Tp5ChipSelect allowCustom ariaLabel={`Severidades del nivel ${l.label || i + 1}`} value={l.severities || []}
+                            options={sevOpts.map(v => ({ value: v, label: v }))} emptyText="Ninguna" onChange={next => upd(i, { severities: next })} /></td>
+                          <td className="tp5-nowrap">
+                            <span className="tp5-unitinput">
+                              <input type="number" min="1" max={unit === 'h' ? 999 : 90} value={unit === 'h' ? hours : Math.max(1, Math.round(hours / 10))} aria-label={`Meta del nivel ${l.label || i + 1}`}
+                                onChange={e => { const v = Math.max(1, Number(e.target.value) || 1); upd(i, { targetHours: unit === 'h' ? v : v * 10 }); }} />
+                              <select className="tp5-select" aria-label="Unidad" value={unit} onChange={e => upd(i, { unit: e.target.value })}>
+                                <option value="h">h</option><option value="d">días háb.</option>
+                              </select>
+                            </span>
+                          </td>
+                          <td className="tp5-subtle-2 tp5-nowrap">{alertOf(hours)}</td>
+                          <td className="tp5-nowrap" style={{ textAlign: 'right' }}>
+                            <button type="button" className="tp5-iconbtn" aria-label="Subir nivel" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+                            <button type="button" className="tp5-iconbtn" aria-label="Bajar nivel" disabled={i === levels.length - 1} onClick={() => move(i, 1)}>↓</button>
+                            <button type="button" className="tp5-iconbtn" aria-label={`Quitar nivel ${l.label || i + 1}`} disabled={levels.length <= 1} onClick={() => save(levels.filter((_, j) => j !== i))}>✕</button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <div className="tp5-btnrow">
+                  <button type="button" className="tp5-chip" onClick={() => save([...levels, { id: `lvl${Date.now()}`, label: '', severities: [], targetHours: 50, unit: 'd' }])}>+ Agregar nivel</button>
+                  {sevOpts.length > 0 && <button type="button" className="tp5-chip" onClick={() => save(proposal())}>Proponer desde las severidades de Jira</button>}
+                  {custom && <button type="button" className="tp5-chip tp5-chip--ghost" onClick={() => setProjectConfig(prev => { const { slaLevels, ...rest } = prev || {}; return rest; })}>Volver a los niveles predeterminados</button>}
+                </div>
+                {unassigned.length > 0 && (
+                  <div className="tp5-warnbar tp5-small">Sin nivel (no se mide su SLA): <strong>{unassigned.join(', ')}</strong>. Agrégalas a un nivel si deben tener meta.</div>
+                )}
+                <p className="tp5-subtle tp5-small" style={{ margin: 0 }}>
+                  El orden importa: el primer nivel es el más severo. Calidad usa estos niveles para el MTTR, el % dentro de SLA y el filtro por severidad.
+                  {!custom ? ' Es una propuesta: guárdala para que Calidad la use; mientras tanto se aplican los tres grupos predeterminados.' : ''} Meta del proyecto: ≥ 90 % de bugs cerrados dentro de SLA (KPI CU-3).
+                </p>
+              </div>
+            );
+          })()}
           <div className={`tp5-card tp5-qcard${missing ? ' tp5-card--warn' : ''}`}>
             <div className="tp5-section__head" style={{ marginBottom: 0 }}>
               <h3 className="tp5-h2">Campos para métricas avanzadas</h3>

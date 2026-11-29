@@ -20,6 +20,7 @@ import { router } from '@forge/bridge';
 import TestPulseLoader from '../components/TestPulseLoader';
 // v4.26.0: Gantt-style timeline of plans, cycles and deliverable milestones.
 import LifecycleTimeline, { planColor } from '../components/LifecycleTimeline';
+import LifecycleTimeline5 from '../components/LifecycleTimeline5';
 import { invoke, invalidateResolverCache, subscribeToMutations } from '../utils/queryClient';
 import { designTotals, designState, reportDocumentName } from '../utils/designTotals';
 
@@ -1561,6 +1562,9 @@ const LifecycleView = ({ ctx }) => {
     </div>
   );
 
+  // v4.52.0: the 5.0 design draws the Gantt with LifecycleTimeline5 (same rows); classic keeps the old one.
+  const Timeline = ctx?.newDesign ? LifecycleTimeline5 : LifecycleTimeline;
+
   /** Deliverables of an initiative that have a delivery date, as timeline milestones. */
   const milestonesOf = (initiative, prefix = '') => PHASES.flatMap(phase => deliverablesOf(initiative, phase.id)
     .filter(deliverable => deliverable.date)
@@ -1600,7 +1604,7 @@ const LifecycleView = ({ ctx }) => {
           }
         });
         body = (
-          <LifecycleTimeline rows={rows} milestones={milestonesOf(initiative)} onOpen={openLink}
+          <Timeline rows={rows} milestones={milestonesOf(initiative)} onOpen={openLink}
             emptyText="Sin fechas todavía. Agrega Test Plans en 04 Ejecutar (con fechas en Planeación) o fechas de entrega a los entregables." />
         );
       }
@@ -1680,7 +1684,7 @@ const LifecycleView = ({ ctx }) => {
         }
         for (const m of item.milestones || []) milestones.push({ date: m.date, label: `${item.name} · ${m.name}` });
       }
-      body = <LifecycleTimeline rows={rows} milestones={milestones} onOpen={openLink}
+      body = <Timeline rows={rows} milestones={milestones} onOpen={openLink}
         emptyText="Ninguna iniciativa tiene todavía planes con fechas ni entregables con fecha." />;
     }
     return (

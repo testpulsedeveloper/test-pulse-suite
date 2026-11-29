@@ -14,10 +14,11 @@
  *  - emptyText:    text shown when nothing is selected.
  *  - addLabel:     text of the add button (default "+ Agregar").
  *  - ariaLabel:    accessible name of the whole control.
+ *  - allowCustom:  v4.52.0 — lets the user add a value that is not in `options` (typed + Enter).
  */
 import React, { useEffect, useRef, useState } from 'react';
 
-export default function Tp5ChipSelect({ value, options, onChange, emptyText, addLabel = '+ Agregar', ariaLabel }) {
+export default function Tp5ChipSelect({ value, options, onChange, emptyText, addLabel = '+ Agregar', ariaLabel, allowCustom = false }) {
   const selected = Array.isArray(value) ? value : [];
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -37,6 +38,10 @@ export default function Tp5ChipSelect({ value, options, onChange, emptyText, add
   const toggle = (v) => onChange(selected.includes(v) ? selected.filter(x => x !== v) : [...selected, v]);
   const q = query.trim().toLowerCase();
   const visible = options.filter(o => !q || String(o.label).toLowerCase().includes(q));
+  // A typed value that matches no option exactly can be added as it is (allowCustom).
+  const typed = query.trim();
+  const canAddTyped = allowCustom && typed && !options.some(o => String(o.value).toLowerCase() === typed.toLowerCase()) && !selected.some(v => String(v).toLowerCase() === typed.toLowerCase());
+  const addTyped = () => { if (canAddTyped) { onChange([...selected, typed]); setQuery(''); } };
 
   return (
     <div className="tp5-chipsel" ref={boxRef} role="group" aria-label={ariaLabel}>
@@ -52,9 +57,11 @@ export default function Tp5ChipSelect({ value, options, onChange, emptyText, add
       </div>
       {open && (
         <div className="tp5-chipsel__pop" role="listbox" aria-multiselectable="true" aria-label={ariaLabel}>
-          <input type="search" className="tp5-input" placeholder="Buscar…" value={query} autoFocus onChange={e => setQuery(e.target.value)} aria-label="Buscar tipo" />
+          <input type="search" className="tp5-input" placeholder={allowCustom ? 'Buscar o escribir y Enter…' : 'Buscar…'} value={query} autoFocus onChange={e => setQuery(e.target.value)} aria-label="Buscar"
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addTyped(); } }} />
           <div className="tp5-chipsel__list">
-            {visible.length === 0 && <span className="tp5-subtle tp5-small" style={{ padding: '6px 8px' }}>Sin coincidencias.</span>}
+            {canAddTyped && <button type="button" className="tp5-chipsel__opt" onClick={addTyped}><span className="tp5-chipsel__check" aria-hidden="true">+</span><span className="tp5-ellipsis">Agregar «{typed}»</span></button>}
+            {visible.length === 0 && !canAddTyped && <span className="tp5-subtle tp5-small" style={{ padding: '6px 8px' }}>Sin coincidencias.</span>}
             {visible.map(o => {
               const on = selected.includes(o.value);
               return (
