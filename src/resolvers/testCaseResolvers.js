@@ -31,7 +31,7 @@ import api, { route } from '@forge/api';
 import { resolveCustomFields } from '../utils/customFieldConfig.js';
 import { summarizeJiraError } from '../utils/jiraErrors.js';
 import { normalizeIssueRef, normalizeProjectRef } from '../utils/authz.js';
-import { adfToPlainText, buildTestCaseFields, buildFormOptions } from '../utils/testCaseText.js';
+import { adfToPlainText, buildTestCaseFields, buildFormOptions, sanitizeAdfDoc, stepFieldsOf } from '../utils/testCaseText.js';
 
 const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' };
 
@@ -81,7 +81,9 @@ export const registerTestCaseResolvers = (resolver) => {
     const caseRef = normalizeIssueRef(payload?.caseId);
     if (!caseRef) return { error: 'Caso de prueba inválido.' };
     const fieldIds = resolveCustomFields(payload?.config);
-    const fieldList = ['summary', 'description', 'priority', 'status', 'parent', 'issuelinks', fieldIds.testLevel, fieldIds.testType, fieldIds.executionType].join(',');
+    // v5.4.0: `*all` brings the values of the step fields (Precondiciones / Pasos / Resultados)
+    // whatever their ids in this project; editmeta tells which of them are on the edit screen.
+    const fieldList = '*all';
 
     // `expand=editmeta,transitions` makes Jira add, to the same answer, the options this user
     // may choose for each field and the statuses the case can move to. No extra requests.
@@ -102,6 +104,11 @@ export const registerTestCaseResolvers = (resolver) => {
       descriptionText: description.text,
       // True when the description has tables, images, links… that the text box cannot keep.
       hasRichDescription: description.hasRichContent,
+      // v5.4.0: the description as Jira stores it, for the rich editor (nothing is lost).
+      descriptionAdf: fields.description && typeof fields.description === 'object' ? fields.description : null,
+      // v5.4.0: step fields that are ON THIS CASE'S EDIT SCREEN (projects that still use them);
+      // projects that only use the description get an empty list.
+      richFields: stepFieldsOf(issue.editmeta?.fields).map(f => ({ ...f, value: fields[f.fieldId] ?? null })),
       priorityId: String(fields.priority?.id ?? ''),
       priorityName: String(fields.priority?.name || ''),
       testLevel: currentOption(fields[fieldIds.testLevel]),
@@ -180,6 +187,26 @@ export const registerTestCaseResolvers = (resolver) => {
   resolver.define('saveTestCase', async ({ payload }) => {
     const fieldIds = resolveCustomFields(payload?.config);
     const { fields, errors } = buildTestCaseFields(payload?.changes, fieldIds);
+    // v5.4.0: rich description and step fields from the rich editor (ADF), validated.
+    const ch = payload?.changes || {};
+    if (ch.descriptionAdf !== undefined) {
+      const adf = sanitizeAdfDoc(ch.descriptionAdf);
+      if (!adf) errors.push('La descripción no es válida o es demasiado grande.');
+      else fields.description = adf;
+    }
+    if (ch.richFields && typeof ch.richFields === 'object') {
+      // Only custom fields; Jira checks (as the user) that each one is editable on this case.
+      for (const [id, f] of Object.entries(ch.richFields).slice(0, 6)) {
+        if (!/^customfield_\d+$/.test(id)) { errors.push('Campo no permitido.'); continue; }
+        if (f?.rich) {
+          const adf = sanitizeAdfDoc(f.value);
+          if (!adf) errors.push(`El campo ${id} no es válido o es demasiado grande.`); else fields[id] = adf;
+        } else {
+          // A one-line text field: the plain text of what was typed.
+          fields[id] = String(adfToPlainText(f?.value).text || '').slice(0, 32000);
+        }
+      }
+    }
     if (errors.length > 0) return { error: errors.join(' ') };
 
     const isCreate = !payload?.caseId;

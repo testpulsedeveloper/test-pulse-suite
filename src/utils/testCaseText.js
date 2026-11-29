@@ -229,3 +229,62 @@ export function buildFormOptions(metaFields, fieldIds) {
     epic: { available: Boolean(meta.parent), required: false, multiple: false, options: [] }
   };
 }
+
+// ── v5.4.0: rich (ADF) editing of the description and the step fields ─────────────────────────
+
+const SAFE_HREF = /^(https?:|mailto:)/i;
+export const MAX_ADF_JSON_CHARS = 250000;
+
+/**
+ * Validates an ADF document sent by Test Pulse's rich editor and returns a clean copy, or null
+ * when it is not acceptable. Jira validates the schema again on save; this guards the size, the
+ * depth and the link addresses (only http(s) / mailto), and drops anything that is not a node.
+ */
+export function sanitizeAdfDoc(doc) {
+  if (!doc || typeof doc !== 'object' || doc.type !== 'doc') return null;
+  let count = 0;
+  const walk = (node, depth) => {
+    if (!node || typeof node !== 'object' || typeof node.type !== 'string' || depth > 40 || ++count > 20000) return null;
+    const out = { type: node.type };
+    if (node.attrs && typeof node.attrs === 'object') out.attrs = node.attrs;
+    if (typeof node.text === 'string') out.text = node.text;
+    if (Array.isArray(node.marks)) {
+      out.marks = node.marks.filter(m => m && typeof m.type === 'string' && (m.type !== 'link' || SAFE_HREF.test(String(m.attrs?.href || ''))));
+      if (!out.marks.length) delete out.marks;
+    }
+    if (Array.isArray(node.content)) out.content = node.content.map(c => walk(c, depth + 1)).filter(Boolean);
+    return out;
+  };
+  const clean = walk(doc, 0);
+  if (!clean || count > 20000) return null;
+  clean.version = 1;
+  if (!Array.isArray(clean.content) || !clean.content.length) clean.content = [{ type: 'paragraph', content: [] }];
+  return JSON.stringify(clean).length > MAX_ADF_JSON_CHARS ? null : clean;
+}
+
+/** True for a long-text (textarea) custom field, which takes ADF in Jira's API v3. */
+export const isTextareaField = (meta) => /textarea/.test(String(meta?.schema?.custom || ''));
+
+// Same name patterns as the read-only view (index.js SNAPSHOT_SECTION_DEFS), so the editor shows
+// exactly the step fields the panel shows, whatever their ids in each project.
+const STEP_FIELD_DEFS = [
+  { key: 'precondition', patterns: [/precondici/, /pre-?condition/] },
+  { key: 'steps', patterns: [/^pasos\b/, /pasos de (la )?prueba/, /\btest steps?\b/, /^steps\b/] },
+  { key: 'expected', patterns: [/resultados? esperados?/, /expected results?/] }
+];
+const normName = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+
+/**
+ * Step fields (Precondiciones / Pasos / Resultados esperados) on a case's edit screen, in that
+ * order, from Jira's edit metadata. Projects that only use the description get [].
+ * @param {Object} editmetaFields issue.editmeta.fields
+ * @returns {Array<{fieldId:string, name:string, kind:string, rich:boolean}>}
+ */
+export function stepFieldsOf(editmetaFields) {
+  const found = [];
+  for (const def of STEP_FIELD_DEFS) {
+    const hit = Object.entries(editmetaFields || {}).find(([id, f]) => /^customfield_\d+$/.test(id) && def.patterns.some(p => p.test(normName(f?.name))) && !found.some(x => x.fieldId === id));
+    if (hit) found.push({ fieldId: hit[0], name: String(hit[1].name || hit[0]), kind: def.key, rich: isTextareaField(hit[1]) });
+  }
+  return found;
+}

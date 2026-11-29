@@ -31,6 +31,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '../utils/queryClient';
 import { SearchableSelect } from './CommonComponents';
+import RichAdfEditor from './RichAdfEditor';
 
 const isEpicType = (typeName) => {
   const name = String(typeName || '').toLowerCase();
@@ -64,6 +65,11 @@ export function useTestCaseInlineEdit({ testCase, projectId, projectConfig, requ
   const [descDraft, setDescDraft] = useState(null);   // null = not editing
   const [propsDraft, setPropsDraft] = useState(null); // null = not editing
   const [replaceRich, setReplaceRich] = useState(false);
+  // v5.4.0 (5.0 design): rich drafts. descAdf = the description; fieldDrafts = fieldId → ADF of
+  // the step fields (Precondiciones / Pasos / Resultados) of projects that still use them.
+  const [descAdf, setDescAdf] = useState(null);
+  const [fieldDrafts, setFieldDrafts] = useState({});
+  const [richDirty, setRichDirty] = useState(false);
   // Identifies the case open in the panel, so a slow answer for a previous case is ignored.
   const wantedRef = useRef('');
 
@@ -141,9 +147,24 @@ export function useTestCaseInlineEdit({ testCase, projectId, projectConfig, requ
 
   const startDescriptionEdit = async () => {
     const loaded = await ensureLoaded('description');
-    if (loaded) { setReplaceRich(false); setDescDraft(loaded.descriptionText || ''); }
+    if (loaded) {
+      setReplaceRich(false);
+      setDescDraft(loaded.descriptionText || '');
+      setDescAdf(loaded.descriptionAdf || loaded.descriptionText || null);
+      setFieldDrafts(Object.fromEntries((loaded.richFields || []).map(f => [f.fieldId, f.value])));
+      setRichDirty(false);
+    }
   };
-  const cancelDescriptionEdit = () => { setDescDraft(null); setReplaceRich(false); };
+  const cancelDescriptionEdit = () => { setDescDraft(null); setReplaceRich(false); setRichDirty(false); };
+  /** v5.4.0: saves the rich description and the step fields (only what was edited). */
+  const saveRichDescription = async () => {
+    if (!data || !richDirty) { cancelDescriptionEdit(); return; }
+    const richFields = {};
+    (data.richFields || []).forEach(f => { if (fieldDrafts[f.fieldId] !== f.value) richFields[f.fieldId] = { rich: f.rich, value: fieldDrafts[f.fieldId] }; });
+    const changes = { descriptionAdf: descAdf, ...(Object.keys(richFields).length ? { richFields } : {}) };
+    const ok = await save('description', { changes }, { descriptionChanged: true }, 'Detalle del caso actualizado');
+    if (ok) cancelDescriptionEdit();
+  };
   const saveDescription = async () => {
     if (!data || descDraft === data.descriptionText) { cancelDescriptionEdit(); return; }
     const ok = await save('description', { changes: { descriptionText: descDraft } }, { descriptionChanged: true }, 'Descripción actualizada');
@@ -253,6 +274,10 @@ export function useTestCaseInlineEdit({ testCase, projectId, projectConfig, requ
     // description
     descDraft, setDescDraft, replaceRich, setReplaceRich,
     descEditing: descDraft !== null && Boolean(data), startDescriptionEdit, cancelDescriptionEdit, saveDescription,
+    // v5.4.0 rich editing (5.0)
+    descAdf, setDescAdf: (v) => { setDescAdf(v); setRichDirty(true); },
+    fieldDrafts, setFieldDraft: (id, v) => { setFieldDrafts(prev => ({ ...prev, [id]: v })); setRichDirty(true); },
+    richDirty, saveRichDescription,
     // properties
     propsDraft, propsEditing: propsDraft !== null && Boolean(data), setProp,
     startPropertiesEdit, cancelPropertiesEdit, savePropertiesEdit, changedProps
@@ -302,6 +327,33 @@ export const EditableCaseTitle = ({ edit, summary }) => {
 };
 
 // ── Description ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * v5.4.0 — rich editor of the case (5.0 design): the description in Jira's format (tables,
+ * images, links… are kept) and, in projects that still use them, the fields Precondiciones,
+ * Pasos de prueba and Resultados esperados, each with its own editor.
+ */
+export const EditableCaseDetailRich = ({ edit }) => {
+  const saving = edit.savingPart === 'description';
+  const fields = edit.data.richFields || [];
+  return (
+    <div className="tp5-richedit">
+      {fields.length > 0 && <p className="tp5-subtle tp5-small" style={{ margin: 0 }}>Este proyecto usa los campos de pasos de Jira; se editan aquí junto con la descripción.</p>}
+      <div className="tp5-field"><span>Descripción</span>
+        <RichAdfEditor resetKey={`${edit.data.id}:desc`} value={edit.descAdf} onChange={edit.setDescAdf} disabled={saving} ariaLabel="Descripción" minHeight={220} placeholder="Describe el caso: objetivo, precondiciones, pasos y resultado esperado…" />
+      </div>
+      {fields.map(f => (
+        <div key={f.fieldId} className="tp5-field"><span>{f.name}{!f.rich && <em className="tp5-subtle"> · texto simple en Jira</em>}</span>
+          <RichAdfEditor resetKey={`${edit.data.id}:${f.fieldId}`} value={edit.fieldDrafts[f.fieldId]} onChange={(v) => edit.setFieldDraft(f.fieldId, v)} disabled={saving} ariaLabel={f.name} minHeight={110} />
+        </div>
+      ))}
+      <div className="tp5-btnrow" style={{ justifyContent: 'flex-end' }}>
+        <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" disabled={saving} onClick={edit.cancelDescriptionEdit}>Cancelar</button>
+        <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" disabled={saving || !edit.richDirty} onClick={edit.saveRichDescription}>{saving ? 'Guardando…' : 'Guardar'}</button>
+      </div>
+    </div>
+  );
+};
 
 /** Text box of the description, shown in place of the rendered description while editing. */
 export const EditableCaseDescription = ({ edit }) => {

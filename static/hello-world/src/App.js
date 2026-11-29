@@ -44,12 +44,12 @@ import {
 import { invoke, queryClient, clearPersistentCache, findFoldersBackup, discardFoldersBackup, dropFoldersFromCache } from './utils/queryClient';
 import { extractEpicAndRequirement } from './utils/traceabilityHelpers';
 // v4.23.1: editing a Test Case directly in the side panel of Design.
-import { useTestCaseInlineEdit, EditableCaseTitle, EditableCaseDescription, EditableCaseProperties, EditLink } from './components/TestCaseInlineEdit';
+import { useTestCaseInlineEdit, EditableCaseTitle, EditableCaseDescription, EditableCaseDetailRich, EditableCaseProperties, EditLink } from './components/TestCaseInlineEdit';
 import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResizeHandle, getDockSplitCssWidth, getDockOverlayStyle, getDockContainerStyle, DOCK_SPLIT_WIDTH } from './components/PanelDockSwitcher';
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.3.0'}`;
+const APP_VERSION = `v${packageJson.version || '5.4.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -3117,7 +3117,7 @@ Then el sistema valida la identidad.
                 <div className="tp5-casepanel__steps">
                   <span className="tp5-eyebrow">Pasos</span>
                   {caseEdit.descEditing ? (
-                    <EditableCaseDescription edit={caseEdit} />
+                    <EditableCaseDetailRich edit={caseEdit} />
                   ) : loadingDescription ? (
                     <span className="tp5-subtle tp5-small">Cargando pasos…</span>
                   ) : selectedTestCaseDescription ? (
