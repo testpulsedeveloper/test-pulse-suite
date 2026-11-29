@@ -65,17 +65,17 @@ function LineChart({ height = 260, lines, xLabels, yTicks, todayX, endLabels, ar
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="tp5-chart" role="img" aria-label={lines.map(l => l.aria).join('. ')}>
       {yTicks.map(t => (
-        <g key={t.v}><line x1={L} x2={W - R} y1={y(t.v)} y2={y(t.v)} stroke="#EBECF0" /><text x={hasEnd ? L - 10 : W - R + 8} y={y(t.v) + 5} textAnchor={hasEnd ? 'end' : 'start'} className="tp5-chart__tick">{t.label}</text></g>
+        <g key={t.v}><line x1={L} x2={W - R} y1={y(t.v)} y2={y(t.v)} style={{ stroke: 'var(--tp5-neutral)' }} /><text x={hasEnd ? L - 10 : W - R + 8} y={y(t.v) + 5} textAnchor={hasEnd ? 'end' : 'start'} className="tp5-chart__tick">{t.label}</text></g>
       ))}
       {area && <path d={`${path(area.top)} ${area.bottom.slice().reverse().map(p => `L${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join(' ')} Z`} fill={area.fill} />}
-      {todayX != null && <line x1={x(todayX)} x2={x(todayX)} y1={T} y2={H - B} stroke="#172B4D" strokeWidth="1.5" />}
+      {todayX != null && <line x1={x(todayX)} x2={x(todayX)} y1={T} y2={H - B} style={{ stroke: 'var(--tp5-text)' }} strokeWidth="1.5" />}
       {lines.map(l => l.pts.length > 0 && (
         <g key={l.id}>
           <path d={path(l.pts)} fill="none" stroke={l.color} strokeWidth={l.width || 3} strokeDasharray={l.dash || undefined} strokeLinecap="round" />
-          {l.dot && <circle cx={x(l.pts[l.pts.length - 1].x)} cy={y(l.pts[l.pts.length - 1].y)} r="6" fill={l.hollow ? '#FFFFFF' : l.color} stroke={l.color} strokeWidth="2.5" />}
+          {l.dot && <circle cx={x(l.pts[l.pts.length - 1].x)} cy={y(l.pts[l.pts.length - 1].y)} r="6" style={{ fill: l.hollow ? 'var(--tp5-surface)' : l.color }} stroke={l.color} strokeWidth="2.5" />}
         </g>
       ))}
-      {(endLabels || []).map(e => <text key={e.text} x={x(e.x) + 12} y={y(e.y) + 6} className="tp5-chart__end" fill={e.color}>{e.text}</text>)}
+      {(endLabels || []).map(e => <text key={e.text} x={x(e.x) + 12} y={y(e.y) + 6} className="tp5-chart__end" style={{ fill: e.color }}>{e.text}</text>)}
       {xLabels.map(t => <text key={t.label} x={x(t.x)} y={H - 8} textAnchor={t.anchor || 'middle'} className="tp5-chart__tick">{t.label}</text>)}
     </svg>
   );
@@ -486,7 +486,7 @@ export default function QualityView5({ ctx, d }) {
                   lines={[{ id: 'o', pts: top, color: '#C9372C', aria: `${last.opened} abiertos` }, { id: 'c', pts: bot, color: '#1F845A', aria: `${last.closed} cerrados` }]}
                   yTicks={[0, 0.33, 0.66, 1].map(v => ({ v, label: String(Math.round(v * m)) }))}
                   xLabels={[{ x: 0, label: defects.series.startLabel, anchor: 'start' }, { x: 1, label: defects.series.endLabel, anchor: 'end' }]}
-                  endLabels={[{ x: 1, y: last.opened / m, text: `${last.opened} ${last.opened === 1 ? 'abierto' : 'abiertos'}`, color: '#AE2E24' }, { x: 1, y: last.closed / m, text: `${last.closed} ${last.closed === 1 ? 'cerrado' : 'cerrados'}`, color: '#216E4E' }]}
+                  endLabels={[{ x: 1, y: last.opened / m, text: `${last.opened} ${last.opened === 1 ? 'abierto' : 'abiertos'}`, color: 'var(--tp5-danger-text)' }, { x: 1, y: last.closed / m, text: `${last.closed} ${last.closed === 1 ? 'cerrado' : 'cerrados'}`, color: 'var(--tp5-success-text)' }]}
                 />
                 <p className="tp5-subtle tp5-small" style={{ margin: 0 }}>Cuando la curva de abiertos se aplana y la de cerrados la alcanza, el producto se está estabilizando. Hoy la brecha es de {last.opened - last.closed} abiertos.</p>
               </>
@@ -559,7 +559,7 @@ export default function QualityView5({ ctx, d }) {
             <section className="tp5-card tp5-qcard tp5-qrow__side" style={{ flexBasis: 420 }}>
               <h2 className="tp5-h2">{shownKpis.length} KPIs visibles · estado</h2>
               <span className="tp5-bar" style={{ height: 12 }} role="img" aria-label={Object.entries(stateCounts).map(([s, n]) => `${n} ${STATE[s][0].toLowerCase()}`).join(', ')}>
-                {['ok', 'warn', 'bad', 'none'].map(s => stateCounts[s] ? <span key={s} style={{ width: `${(stateCounts[s] / shownKpis.length) * 100}%`, background: s === 'ok' ? 'var(--tp5-success)' : s === 'warn' ? 'var(--tp5-warning)' : s === 'bad' ? 'var(--tp5-danger)' : '#DCDFE4' }} /> : null)}
+                {['ok', 'warn', 'bad', 'none'].map(s => stateCounts[s] ? <span key={s} style={{ width: `${(stateCounts[s] / shownKpis.length) * 100}%`, background: s === 'ok' ? 'var(--tp5-success)' : s === 'warn' ? 'var(--tp5-warning)' : s === 'bad' ? 'var(--tp5-danger)' : 'var(--tp5-border)' }} /> : null)}
               </span>
               <div className="tp5-statelegend">{['ok', 'warn', 'bad', 'none'].filter(s => stateCounts[s]).map(s => <span key={s}><i className={`tp5-sq tp5-sq--${STATE[s][1]}`} /> {stateCounts[s]} {STATE[s][0].toLowerCase()}</span>)}</div>
               <p className="tp5-subtle tp5-small" style={{ margin: 0 }}>Cuenta solo los KPIs que este tablero muestra.</p>
