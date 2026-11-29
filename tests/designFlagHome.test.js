@@ -12,10 +12,17 @@ import { buildHomeSummary, cycleHealth, isCycleDone } from '../static/hello-worl
 const before = new Date(2026, 10, 28, 10); // Sat 28 Nov 2026
 const after = new Date(2026, 11, 15, 10);  // Tue 15 Dec 2026 (rollback window closed)
 
-test('project switch off: only people who opted in see 5.0', () => {
+test('project switch turned OFF by an admin: only people who opted in see 5.0', () => {
   assert.equal(resolveNewDesign({ newDesignEnabled: false }, null, before), false);
-  assert.equal(resolveNewDesign({}, 'new', before), true);
-  assert.equal(resolveNewDesign(null, 'old', before), false);
+  assert.equal(resolveNewDesign({ newDesignEnabled: false }, 'new', before), true);
+});
+
+test('v5.0.0: 5.0 is the default for every project that never touched the switch', () => {
+  assert.equal(resolveNewDesign({}, null, before), true);
+  assert.equal(resolveNewDesign(null, null, before), true);
+  // Going back is still possible inside the window, and no longer after it.
+  assert.equal(resolveNewDesign({}, 'old', before), false);
+  assert.equal(resolveNewDesign({}, 'old', after), true);
 });
 
 test('project switch on: everyone sees 5.0 unless they go back inside the window', () => {

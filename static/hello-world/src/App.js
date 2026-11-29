@@ -8,7 +8,7 @@ import Spinner from '@atlaskit/spinner';
 import './index.css';
 // Test Pulse 5.0 visual system. Every rule is scoped under `.tp5`, so it only applies when the new design is on.
 import './tp5.css';
-import { readDesignPref, writeDesignPref, resolveNewDesign, isRollbackWindowOpen, TAB_LABELS, ROLLBACK_UNTIL } from './utils/designFlag';
+import { readDesignPref, writeDesignPref, resolveNewDesign, isRollbackWindowOpen, isProjectDesignOn, TAB_LABELS, ROLLBACK_UNTIL } from './utils/designFlag';
 import TestPulseLoader from './components/TestPulseLoader';
 import { LIVERPOOL_LOGO_WHITE_ANIMATED_B64, LIVERPOOL_LOGO_WHITE_B64, LIVERPOOL_LOGO_PINK_B64 } from './assets/liverpool-logo-b64';
 import packageJson from '../package.json';
@@ -49,7 +49,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '4.52.0'}`;
+const APP_VERSION = `v${packageJson.version || '5.0.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -605,6 +605,9 @@ function App() {
   // Visible tab names for the active design (tab ids never change).
   const tabLabels = newDesign ? TAB_LABELS.v5 : TAB_LABELS.classic;
   const changeDesignPref = (value) => {
+    // v5.0.0: who goes back to the classic view (and from which screen) tells us what still
+    // needs polishing before the classic view is retired. Ids only, never names.
+    if (selectedProjectId) invoke('logDesignChoice', { projectId: selectedProjectId, choice: value || 'default', tab: activeTab }).catch(() => {});
     writeDesignPref(value);
     setDesignPref(value);
     setDesignMenuOpen(false);
@@ -2479,7 +2482,7 @@ Then el sistema valida la identidad.
             {/* Design menu (v4.41.0): try Test Pulse 5.0, or go back to the classic view while
                 the two-week window is open. Admins also get a shortcut to the project switch. */}
             {(() => {
-              const projectOn = projectConfig?.newDesignEnabled === true;
+              const projectOn = isProjectDesignOn(projectConfig);
               const canGoBack = projectOn && isRollbackWindowOpen();
               // Nothing to offer once 5.0 is on for the project and the window has closed.
               if (projectOn && !canGoBack && designPref !== 'old') return null;

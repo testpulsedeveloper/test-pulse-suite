@@ -10,6 +10,7 @@ import LifecycleEditorsCard from '../components/LifecycleEditorsCard';
 import LifecycleTeamsCard from '../components/LifecycleTeamsCard';
 import FolderHistoryCard from '../components/FolderHistoryCard';
 import Tp5ChipSelect from '../components/Tp5ChipSelect';
+import { isProjectDesignOn } from '../utils/designFlag';
 import { QUALITY_WIDGETS, QUALITY_PREF_KEYS } from './QualityView5';
 import { KPI_DEFAULTS, KPI_CATALOG } from '../utils/qualityData';
 import { LIVERPOOL_LOGO_WHITE_ANIMATED_B64, LIVERPOOL_LOGO_WHITE_B64, LIVERPOOL_LOGO_PINK_B64 } from '../assets/liverpool-logo-b64';
@@ -390,10 +391,10 @@ export default function SettingsView({ ctx }) {
                   }
                 }} />
             </Row>
-            <Row title="Diseño Test Pulse 5.0" help="Enciende el nuevo diseño para todo el proyecto. Si algo falla, apágalo aquí y todos regresan a la vista anterior al recargar. Cada persona puede volver a la vista anterior desde el menú «Diseño 5.0» hasta el 14 de diciembre de 2026.">
-              <Switch on={projectConfig?.newDesignEnabled === true} disabled={!isAdmin || savingDesignSwitch} label="Diseño 5.0 para todo el proyecto" onText="Encendido" offText="Apagado"
+            <Row title="Diseño Test Pulse 5.0" help="Desde la v5.0.0 está encendido para todos los proyectos. Apágalo solo en una emergencia: todos regresan a la vista anterior al recargar. Cada persona puede volver a la vista anterior desde el menú «Diseño 5.0» hasta el 14 de diciembre de 2026.">
+              <Switch on={isProjectDesignOn(projectConfig)} disabled={!isAdmin || savingDesignSwitch} label="Diseño 5.0 para todo el proyecto" onText="Encendido" offText="Apagado"
                 onToggle={async () => {
-                  const enabled = projectConfig?.newDesignEnabled !== true;
+                  const enabled = !isProjectDesignOn(projectConfig);
                   setSavingDesignSwitch(true);
                   try {
                     await invoke('setNewDesignEnabled', { projectId: selectedProjectId, enabled });
@@ -4054,7 +4055,7 @@ export default function SettingsView({ ctx }) {
                     <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.75rem', cursor: savingDesignSwitch ? 'wait' : 'pointer', background: 'var(--bg-main, #0d1117)', padding: '0.75rem 1.25rem', borderRadius: '8px', border: '1px solid var(--ds-border, #30363d)', fontWeight: 500, color: 'var(--text-primary, #e6edf3)', fontSize: '0.9rem' }}>
                       <input
                         type="checkbox"
-                        checked={projectConfig?.newDesignEnabled === true}
+                        checked={isProjectDesignOn(projectConfig)}
                         disabled={savingDesignSwitch}
                         onChange={async (e) => {
                           const enabled = e.target.checked;
@@ -4078,7 +4079,7 @@ export default function SettingsView({ ctx }) {
                         }}
                         style={{ width: '1.2rem', height: '1.2rem', accentColor: '#0C66E4', cursor: 'inherit' }}
                       />
-                      <span>{projectConfig?.newDesignEnabled === true ? 'Nuevo diseño activo para todo el proyecto' : 'Activar el nuevo diseño para todo el proyecto'}</span>
+                      <span>{isProjectDesignOn(projectConfig) ? 'Nuevo diseño activo para todo el proyecto' : 'Activar el nuevo diseño para todo el proyecto'}</span>
                     </label>
                   </div>
                 </div>

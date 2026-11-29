@@ -70,8 +70,16 @@ export const isRollbackWindowOpen = (now = new Date()) => {
  * @param {Date} [now]
  * @returns {boolean}
  */
+/**
+ * v5.0.0 — Test Pulse 5.0 is the default for EVERY project. The project switch is now an
+ * emergency switch: only an explicit `newDesignEnabled: false` (an admin turned it off in
+ * Configuración › Acceso y estado) sends that project back to the classic view.
+ * @param {object|null} projectConfig
+ */
+export const isProjectDesignOn = (projectConfig) => projectConfig?.newDesignEnabled !== false;
+
 export const resolveNewDesign = (projectConfig, pref, now = new Date()) => {
-  const projectOn = projectConfig?.newDesignEnabled === true;
+  const projectOn = isProjectDesignOn(projectConfig);
   if (projectOn) {
     // Project switch on: everyone gets 5.0 unless they asked to go back and the
     // two-week window is still open.

@@ -490,6 +490,17 @@ registerEnvDowntimeResolvers(resolver);
 registerCycleClosureResolvers(resolver);
 registerBugSeverityResolvers(resolver);
 
+// v5.0.0 — who goes back to the classic view (or returns to 5.0) and from which screen, to know
+// what to polish before the classic view is retired on 14 Dec 2026. Writes only to the logs and
+// only ids (accountId, project id, tab id); never names or content.
+resolver.define('logDesignChoice', async ({ payload, context }) => {
+  const choice = ['new', 'old', 'default'].includes(payload?.choice) ? payload.choice : 'unknown';
+  const tab = /^[a-z]{2,20}$/.test(String(payload?.tab || '')) ? payload.tab : 'unknown';
+  const projectId = /^[A-Za-z0-9_-]{1,40}$/.test(String(payload?.projectId || '')) ? payload.projectId : 'unknown';
+  console.log(`[designChoice] choice=${choice} tab=${tab} project=${projectId} by=${context?.accountId || 'unknown'}`);
+  return { ok: true };
+});
+
 // === Ciclo de vida: initiatives, phases, deliverables and Confluence findings reports (v4.17.0) ===
 registerLifecycleResolvers(resolver);
 // Creating and editing Test Cases from Design (v4.23.0), instead of Jira's own screens.
