@@ -18,6 +18,8 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
+import RichAdfEditor from './RichAdfEditor';
+import { isAdfEmpty } from '../utils/adfEditor';
 import { invoke } from '../utils/queryClient';
 import { SearchableSelect } from './CommonComponents';
 
@@ -64,13 +66,18 @@ const NO_FIELD = { available: false, required: false, multiple: false, options: 
  * @param {Function} props.addNotification
  * @param {Function} props.onClose
  * @param {Function} props.onSaved         - Called with { id, key } of the new case.
+ * @param {boolean} [props.v5]             - v5.4.3: Test Pulse 5.0 layout with the rich editor
+ *        (tables, links… kept) and, in projects that use them, Precondiciones / Pasos / Resultados.
  */
-export default function TestCaseEditor({ projectId, projectConfig, requirementsMap, folderPaths, defaultFolderId, addNotification, onClose, onSaved }) {
+export default function TestCaseEditor({ projectId, projectConfig, requirementsMap, folderPaths, defaultFolderId, addNotification, onClose, onSaved, v5 = false }) {
   const issueTypeName = projectConfig?.testCaseType || 'Test Case';
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [meta, setMeta] = useState({ options: {}, otherRequired: [] });
+  const [meta, setMeta] = useState({ options: {}, otherRequired: [], stepFields: [] });
+  // v5.4.3 (5.0): rich drafts — the description and the step fields (fieldId → ADF).
+  const [descAdf, setDescAdf] = useState(null);
+  const [stepDrafts, setStepDrafts] = useState({});
   const [form, setForm] = useState({
     summary: '', descriptionText: '', storyKey: '', epicKey: '', priorityId: '',
     testLevel: '', testType: '', executionType: '', folderId: defaultFolderId || ''
@@ -83,7 +90,7 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
       .then(res => {
         if (cancelled) return;
         if (!res || res.error) setError(res?.error || 'No se pudieron leer las listas del proyecto.');
-        else setMeta({ options: res.options || {}, otherRequired: res.otherRequired || [] });
+        else setMeta({ options: res.options || {}, otherRequired: res.otherRequired || [], stepFields: res.stepFields || [] });
       })
       .catch(loadError => { if (!cancelled) setError(loadError?.message || String(loadError)); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -121,7 +128,10 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
   // Epic the chosen story already belongs to: the case inherits it unless another is chosen.
   const storyEpicKey = requirementsMap?.[form.storyKey]?.epicKey || '';
 
-  const missingRequired = listFields.some(field => field.required && field.options.length > 0 && !form[field.name]);
+  const missingRequired = listFields.some(field => field.required && field.options.length > 0 && !form[field.name])
+    || (v5 && meta.stepFields.some(f => f.required && isAdfEmpty(stepDrafts[f.fieldId])));
+  // The classic form cannot fill the step fields: a required one is warned about like the others.
+  const otherRequired = v5 ? meta.otherRequired : [...meta.otherRequired, ...meta.stepFields.filter(f => f.required).map(f => f.name)];
   const canSave = !loading && !saving && form.summary.trim() && !missingRequired;
 
   const handleSave = async () => {
@@ -130,7 +140,12 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
     try {
       // Only the fields that have a value are sent.
       const changes = { summary: form.summary };
-      if (form.descriptionText.trim()) changes.descriptionText = form.descriptionText;
+      if (v5) {
+        if (descAdf && !isAdfEmpty(descAdf)) changes.descriptionAdf = descAdf;
+        const richFields = {};
+        meta.stepFields.forEach(f => { if (stepDrafts[f.fieldId] && !isAdfEmpty(stepDrafts[f.fieldId])) richFields[f.fieldId] = { rich: f.rich, value: stepDrafts[f.fieldId] }; });
+        if (Object.keys(richFields).length) changes.richFields = richFields;
+      } else if (form.descriptionText.trim()) changes.descriptionText = form.descriptionText;
       if (form.priorityId) changes.priorityId = form.priorityId;
       if (form.epicKey) changes.epicKey = form.epicKey;
       listFields.forEach(field => {
@@ -166,6 +181,76 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
     }
   };
 
+  // ── v5.4.3: Test Pulse 5.0 layout ──
+  if (v5) {
+    const sel = (field, list, emptyLabel, disabled) => (
+      <select value={form[field]} onChange={set(field)} disabled={disabled}>
+        <option value="">{emptyLabel}</option>
+        {list.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+      </select>
+    );
+    return (
+      <div className="tp5-modal-backdrop tp5-drawer-backdrop--top" role="presentation" onClick={() => !saving && onClose()}>
+        <div className="tp5-modal tp5-newcase" role="dialog" aria-modal="true" aria-labelledby="tp5-newcase-title" onClick={e => e.stopPropagation()}>
+          <header className="tp5-newcase__head">
+            <div><span className="tp5-eyebrow">Repositorio</span><h2 id="tp5-newcase-title" className="tp5-h2" style={{ margin: 0 }}>Nuevo caso de prueba</h2></div>
+            <button type="button" className="tp5-iconbtn" aria-label="Cerrar" disabled={saving} onClick={onClose}>✕</button>
+          </header>
+          {loading ? <div className="tp5-newcase__body"><span className="tp5-subtle">Leyendo los campos del proyecto…</span></div> : (
+            <div className="tp5-newcase__body">
+              {otherRequired.length > 0 && <div className="tp5-warnbar">Este proyecto exige campos que este formulario no tiene: {otherRequired.join(', ')}. Es posible que no se pueda crear el caso hasta agregarlos.</div>}
+              <label className="tp5-field"><span>Resumen <em className="tp5-tone-danger">*</em></span>
+                <input type="text" value={form.summary} onChange={set('summary')} maxLength={255} autoFocus placeholder="Qué valida el caso, en una línea" />
+              </label>
+              <div className="tp5-field tp5-richedit"><span>Descripción</span>
+                <RichAdfEditor resetKey="new" value={null} onChange={setDescAdf} disabled={saving} ariaLabel="Descripción" minHeight={180}
+                  placeholder="Objetivo, precondiciones, pasos y resultado esperado. Puedes insertar tablas y pegar desde Excel o Confluence." />
+              </div>
+              {meta.stepFields.map(f => (
+                <div key={f.fieldId} className="tp5-field tp5-richedit"><span>{f.name}{f.required && <em className="tp5-tone-danger"> *</em>}{!f.rich && <em className="tp5-subtle"> · texto simple en Jira</em>}</span>
+                  <RichAdfEditor resetKey={`new:${f.fieldId}`} value={null} onChange={(v) => setStepDrafts(p => ({ ...p, [f.fieldId]: v }))} disabled={saving} ariaLabel={f.name} minHeight={100} />
+                </div>
+              ))}
+              <div className="tp5-grid2">
+                <div className="tp5-field"><span>Historia que prueba</span>
+                  <SearchableSelect value={form.storyKey} options={storyOptions} placeholder="Sin historia" onChange={(value) => setForm(prev => ({ ...prev, storyKey: value || '' }))} />
+                </div>
+                <label className="tp5-field"><span>Épica</span>
+                  <select value={form.epicKey} onChange={set('epicKey')} disabled={!epicField.available}>
+                    <option value="">{!epicField.available ? 'No disponible en este proyecto' : (storyEpicKey ? `La de su historia (${storyEpicKey})` : 'Sin épica')}</option>
+                    {epicOptions.map(([key, summary]) => <option key={key} value={key}>{key} — {summary}</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className="tp5-newcase__grid3">
+                {listFields.map(field => (
+                  <label key={field.name} className="tp5-field"><span>{field.label}{field.required && <em className="tp5-tone-danger"> *</em>}</span>
+                    {sel(field.name, field.options, field.options.length === 0 ? 'No disponible en este proyecto' : 'Sin especificar', field.options.length === 0)}
+                  </label>
+                ))}
+                <label className="tp5-field"><span>Prioridad</span>
+                  {sel('priorityId', priority.options, priority.options.length === 0 ? 'No disponible en este proyecto' : 'La predeterminada del proyecto', priority.options.length === 0)}
+                </label>
+                <label className="tp5-field"><span>Carpeta</span>
+                  <select value={form.folderId} onChange={set('folderId')}>
+                    <option value="">Raíz (sin carpeta)</option>
+                    {(folderPaths || []).map(folder => <option key={folder.id} value={folder.id}>{folder.path}</option>)}
+                  </select>
+                </label>
+              </div>
+              {error && <div className="tp5-warnbar" role="alert">{error}</div>}
+            </div>
+          )}
+          <footer className="tp5-newcase__foot">
+            <span className="tp5-subtle tp5-small">{missingRequired ? 'Completa los campos obligatorios (*).' : 'Se crea en Jira con tus permisos.'}</span>
+            <button type="button" className="tp5-btn tp5-btn--secondary" onClick={onClose} disabled={saving}>Cancelar</button>
+            <button type="button" className="tp5-btn tp5-btn--primary" onClick={handleSave} disabled={!canSave}>{saving ? 'Creando…' : 'Crear caso de prueba'}</button>
+          </footer>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div style={styles.overlay} role="dialog" aria-modal="true" aria-label="Nuevo caso de prueba">
       <div style={styles.dialog}>
@@ -179,9 +264,9 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
           <div style={{ padding: '32px 20px', color: '#626F86', fontSize: '0.88rem' }}>Cargando…</div>
         ) : (
           <div style={styles.body}>
-            {meta.otherRequired.length > 0 && (
+            {otherRequired.length > 0 && (
               <div style={{ ...styles.warning, gridColumn: '1 / -1' }}>
-                Este proyecto exige campos que este formulario no tiene: {meta.otherRequired.join(', ')}. Es posible que no se pueda crear el caso hasta agregarlos.
+                Este proyecto exige campos que este formulario no tiene: {otherRequired.join(', ')}. Es posible que no se pueda crear el caso hasta agregarlos.
               </div>
             )}
 

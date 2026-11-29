@@ -175,12 +175,14 @@ export const registerTestCaseResolvers = (resolver) => {
 
     // Mandatory fields of the project that the form does not have: creating would fail, so the
     // form warns about them up front instead of after pressing "Crear".
-    const handled = new Set(['summary', 'description', 'priority', 'project', 'issuetype', 'parent', 'reporter', fieldIds.testLevel, fieldIds.testType, fieldIds.executionType]);
+    // v5.4.3: step fields (Precondiciones / Pasos / Resultados) the 5.0 form edits itself.
+    const stepFields = stepFieldsOf(metaFields).map(f => ({ ...f, required: Boolean(metaFields[f.fieldId]?.required && !metaFields[f.fieldId]?.hasDefaultValue) }));
+    const handled = new Set(['summary', 'description', 'priority', 'project', 'issuetype', 'parent', 'reporter', fieldIds.testLevel, fieldIds.testType, fieldIds.executionType, ...stepFields.map(f => f.fieldId)]);
     const otherRequired = Object.values(metaFields)
       .filter(field => field.required && !field.hasDefaultValue && !handled.has(field.fieldId))
       .map(field => String(field.name || field.fieldId));
 
-    return { options: buildFormOptions(metaFields, fieldIds), otherRequired };
+    return { options: buildFormOptions(metaFields, fieldIds), otherRequired, stepFields };
   });
 
   // Creates a Test Case (no `caseId`) or updates the changed fields of an existing one.
