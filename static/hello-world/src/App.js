@@ -49,7 +49,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '4.50.0'}`;
+const APP_VERSION = `v${packageJson.version || '4.51.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -945,7 +945,8 @@ function App() {
   const [resyncResult, setResyncResult] = useState(null);
 
   useEffect(() => {
-    if (activeTab === 'config' && isAdmin && !snapshotFieldMap) {
+    // v4.51.0: also in Planeación, where the action now lives for the 5.0 design.
+    if ((activeTab === 'config' || activeTab === 'planning') && isAdmin && !snapshotFieldMap) {
       invoke('getSnapshotFieldMapping').then(m => setSnapshotFieldMap(m || { precondition: [], steps: [], expected: [] })).catch(() => setSnapshotFieldMap({ precondition: [], steps: [], expected: [] }));
     }
   }, [activeTab, isAdmin, snapshotFieldMap]);
@@ -961,12 +962,29 @@ function App() {
     );
   };
 
+  /**
+   * v4.51.0 — "Actualizar ejecuciones desde los casos" from a cycle in Planeación 5.0.
+   * Same confirmation and process as Configuración, with the cycle passed in.
+   */
+  const handleResyncCycle = (cycle) => {
+    if (!cycle || resyncRunning) return;
+    setResyncCycleId(String(cycle.id));
+    setResyncResult(null);
+    showConfirm(
+      'Actualizar ejecuciones desde los casos',
+      `Los Test Runs de «${cycle.summary || cycle.key}» tomarán el contenido actual de sus casos (precondiciones, pasos y resultado esperado). La versión anterior se guarda para auditoría; estados, evidencias e iteraciones no se modifican.`,
+      () => runResyncCycleRuns(cycle),
+      { confirmLabel: 'Actualizar' }
+    );
+  };
+
   const runResyncCycleRuns = async (cycle) => {
     setResyncRunning(true);
     setResyncResult(null);
     setResyncProgress({ done: 0, total: 0 });
     try {
-      const list = await invoke('listCycleRunsForResync', { projectId: selectedProjectId, cycleId: resyncCycleId });
+      // v4.51.0: the cycle comes as a parameter (Planeación passes it directly).
+      const list = await invoke('listCycleRunsForResync', { projectId: selectedProjectId, cycleId: cycle?.id || resyncCycleId });
       if (list?.error === 'FORBIDDEN') throw new Error('Solo los administradores del proyecto pueden ejecutar esta acción.');
       const items = list?.items || [];
       setResyncProgress({ done: 0, total: items.length });
@@ -8833,7 +8851,7 @@ Then el sistema valida la identidad.
 
   const renderPlanningTab = () => (
     <Suspense fallback={<TestPulseLoader size={110} text="Cargando módulo de Planning..." />}>
-      <PlanningView ctx={{ newDesign, setProjectConfig, activeCycleIdRef, addNotification, addingProgress, availableEnvironments, calcScheduleDays, cycleScheduleForm, cycleTests, deferredSearchQuery, deletedIdsRef, filteredTestCycles, findTc, folderPaths, formatShortDateEs, getExecVal, groupByFolder, handleAddTestToCycle, handleCreateIssue, openRenameDialog, handleCycleSelect, handleLinkCycleToPlan, handleRemoveManyFromCycle, handleRemoveTestFromCycle, handleSaveCycleSchedule, handleSavePlanSchedule, handleUnlinkCycleFromPlan, handleDeleteCycle, canDeleteIssues, isAddingAll, isAdmin, isCycleInPlan, isCycleScheduleOpen, isFolderSidebarVisible, isLoadingCycleTests, isPlanCalendarOpen, isResizing, isSavingCycleSchedule, isSavingPlanSchedule, isSectionCollapsed, loading, newHolidayDate, newHolidayDesc, perCycleCacheRef, perCycleDeletedRef, planScheduleForm, planningAvailVisible, planningChecked, planningCycleSearch, planningCycleVisible, planningExecutionType, planningFolder, planningPlanSearch, planningPriority, planningShowAllCycles, projectConfig, renderGroupToolbar, renderGroupedList, renderSectionChevron, safeSetCycleTests, selectedCycle, selectedPlanId, selectedProjectId, selectedTestsForCycle, setActiveTab, setAddingProgress, setCycleScheduleForm, setCycleTests, setIsAddingAll, setIsCycleScheduleOpen, setIsPlanCalendarOpen, setIsResizing, setNewHolidayDate, setNewHolidayDesc, setPlanScheduleForm, setPlanningAvailVisible, setPlanningChecked, setPlanningCycleVisible, setPlanningExecutionType, setPlanningFolder, setPlanningPlanSearch, setPlanningPriority, setPlanningShowAllCycles, setSelectedCycle, setSelectedPlanId, setSelectedTestsForCycle, setTestCycles, setTestPlans, showConfirm, sidebarWidth, testCases, testCycles, testPlans, toggleFolderSidebar }} />
+      <PlanningView ctx={{ newDesign, setProjectConfig, handleResyncCycle, resyncRunning, resyncProgress, resyncResult, resyncCycleId, snapshotFieldMap, activeCycleIdRef, addNotification, addingProgress, availableEnvironments, calcScheduleDays, cycleScheduleForm, cycleTests, deferredSearchQuery, deletedIdsRef, filteredTestCycles, findTc, folderPaths, formatShortDateEs, getExecVal, groupByFolder, handleAddTestToCycle, handleCreateIssue, openRenameDialog, handleCycleSelect, handleLinkCycleToPlan, handleRemoveManyFromCycle, handleRemoveTestFromCycle, handleSaveCycleSchedule, handleSavePlanSchedule, handleUnlinkCycleFromPlan, handleDeleteCycle, canDeleteIssues, isAddingAll, isAdmin, isCycleInPlan, isCycleScheduleOpen, isFolderSidebarVisible, isLoadingCycleTests, isPlanCalendarOpen, isResizing, isSavingCycleSchedule, isSavingPlanSchedule, isSectionCollapsed, loading, newHolidayDate, newHolidayDesc, perCycleCacheRef, perCycleDeletedRef, planScheduleForm, planningAvailVisible, planningChecked, planningCycleSearch, planningCycleVisible, planningExecutionType, planningFolder, planningPlanSearch, planningPriority, planningShowAllCycles, projectConfig, renderGroupToolbar, renderGroupedList, renderSectionChevron, safeSetCycleTests, selectedCycle, selectedPlanId, selectedProjectId, selectedTestsForCycle, setActiveTab, setAddingProgress, setCycleScheduleForm, setCycleTests, setIsAddingAll, setIsCycleScheduleOpen, setIsPlanCalendarOpen, setIsResizing, setNewHolidayDate, setNewHolidayDesc, setPlanScheduleForm, setPlanningAvailVisible, setPlanningChecked, setPlanningCycleVisible, setPlanningExecutionType, setPlanningFolder, setPlanningPlanSearch, setPlanningPriority, setPlanningShowAllCycles, setSelectedCycle, setSelectedPlanId, setSelectedTestsForCycle, setTestCycles, setTestPlans, showConfirm, sidebarWidth, testCases, testCycles, testPlans, toggleFolderSidebar }} />
     </Suspense>
   );
 

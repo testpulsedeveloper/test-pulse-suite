@@ -24,6 +24,7 @@
  */
 
 import api, { route } from '@forge/api';
+import { caseTeam, teamMapOf, splitStoryCases } from '../utils/qaCoverage.js';
 import { kvs as storage, WhereConditions } from '@forge/kvs';
 import { requireProjectAdmin, canAdministerProject, AuthorizationError, normalizeProjectRef } from '../utils/authz.js';
 import {
@@ -564,11 +565,13 @@ const linkedIssues = (issue) => (issue?.fields?.issuelinks || []).map(l => l.out
  *
  * @param {string[]} epicKeys
  * @param {string[]} [storyKeys]
+ * @param {Map<string,string>} [teamByAccount] v4.51.0: accountId → team ('dev' | 'qa' | 'uat'),
+ *   so the coverage counts only QA's test cases (UAT and Dev cases are returned apart).
  * @returns {Promise<Object>}
  */
-async function computeProgress(epicKeys, storyKeys = []) {
+async function computeProgress(epicKeys, storyKeys = [], teamByAccount = new Map()) {
   const noRuns = () => ({ total: 0, passed: 0, failed: 0, blocked: 0, notRun: 0, other: 0 });
-  const empty = { stories: 0, storiesWithCases: 0, cases: 0, runs: noRuns(), bugs: { total: 0, open: 0 }, epics: [], looseStories: [], truncated: false };
+  const empty = { stories: 0, storiesWithCases: 0, cases: 0, uatCases: 0, devCases: 0, runs: noRuns(), bugs: { total: 0, open: 0 }, epics: [], looseStories: [], truncated: false };
   if (!epicKeys.length && !storyKeys.length) return empty;
 
   // The epics are searched in groups of 50, three groups at a time (v4.22.2): an initiative with
@@ -628,7 +631,8 @@ async function computeProgress(epicKeys, storyKeys = []) {
 
   const caseKeys = new Set();
   const bugs = new Map(); // key → is it open?
-  let storiesWithCases = 0;
+  // v4.51.0: the cases of each story are kept and counted AFTER their authors are known.
+  const storyCaseLists = []; // { caseKeys, targets: [group, storyEntry] }
   const noteBug = (issue) => bugs.set(issue.key, issue?.fields?.status?.statusCategory?.key !== 'done');
 
   for (const story of stories) {
@@ -636,7 +640,6 @@ async function computeProgress(epicKeys, storyKeys = []) {
     if (isBug(story)) { noteBug(story); continue; }
     const links = linkedIssues(story);
     const storyCases = links.filter(isTestCase);
-    if (storyCases.length > 0) storiesWithCases++;
     storyCases.forEach(c => caseKeys.add(c.key));
     links.filter(isBug).forEach(noteBug);
 
@@ -655,30 +658,20 @@ async function computeProgress(epicKeys, storyKeys = []) {
       loose.reporter = reporterOf(story);
     }
     const group = epic || loose;
-    if (group) {
-      if (storyCases.length > 0) group.storiesWithCases++;
-      // A story of an epic is also its own small group, so its executions are counted too.
-      const storyEntry = epic
-        ? { key: story.key, summary: text(story?.fields?.summary, 160), status: text(story?.fields?.status?.name, 40), cases: 0, runs: noRuns() }
-        : null;
-      if (storyEntry) epic.storyList.push(storyEntry);
-      for (const target of [group, storyEntry].filter(Boolean)) {
-        if (!groupCases.has(target)) groupCases.set(target, new Set());
-        storyCases.forEach(c => {
-          groupCases.get(target).add(c.key);
-          if (!caseGroups.has(c.key)) caseGroups.set(c.key, new Set());
-          caseGroups.get(c.key).add(target);
-        });
-      }
+    const storyEntry = group && epic
+      ? { key: story.key, summary: text(story?.fields?.summary, 160), status: text(story?.fields?.status?.name, 40), cases: 0, uatCases: 0, runs: noRuns() }
+      : null;
+    if (storyEntry) epic.storyList.push(storyEntry);
+    const targets = [group, storyEntry].filter(Boolean);
+    storyCaseLists.push({ caseKeys: storyCases.map(c => c.key), targets });
+    // Executions are credited for EVERY linked case (phase 04 is unchanged).
+    for (const target of targets) {
+      storyCases.forEach(c => {
+        if (!caseGroups.has(c.key)) caseGroups.set(c.key, new Set());
+        caseGroups.get(c.key).add(target);
+      });
     }
   }
-  // Distinct test cases per story of an epic (a case linked twice counts once).
-  for (const epic of epicMap.values()) {
-    for (const entry of epic.storyList) entry.cases = groupCases.get(entry)?.size || 0;
-    // Stories without cases first, then by key, so the gaps are seen at a glance.
-    epic.storyList.sort((a, b) => (a.cases > 0) - (b.cases > 0) || String(a.key).localeCompare(String(b.key), undefined, { numeric: true }));
-  }
-  for (const group of [...epicMap.values(), ...looseMap.values()]) group.cases = groupCases.get(group)?.size || 0;
   const storyCount = stories.filter(s => !isTestCase(s) && !isTestRun(s) && !isBug(s)).length;
 
   // Executions: every Test Run is linked to its Test Case, and the link carries the run's status.
@@ -689,7 +682,31 @@ async function computeProgress(epicKeys, storyKeys = []) {
   // four at a time instead of one by one (v4.22.1).
   // v4.28.2: read by key with bulk fetch (100 per request, four at a time): one deleted test
   // case no longer makes the executions of the other 99 disappear.
-  const testCases = await fetchIssuesByKeys(caseList, ['issuelinks']);
+  // v4.51.0: `reporter` tells who designed each case (QA, UAT or Dev, from "Equipos").
+  const testCases = await fetchIssuesByKeys(caseList, ['issuelinks', 'reporter']);
+  const teamOfCase = new Map(testCases.map(tc => [tc.key, caseTeam(tc, teamByAccount)]));
+  const split = splitStoryCases(storyCaseLists, teamOfCase);
+  const storiesWithCases = split.storiesWithQaCases;
+  // Per group / story: QA cases give coverage ("cases"), UAT scenarios are counted apart.
+  for (const entry of storyCaseLists) {
+    const hasQa = entry.caseKeys.some(key => (teamOfCase.get(key) || 'qa') === 'qa');
+    // targets[0] is the epic (or the loose story itself); it counts the story once.
+    if (hasQa && entry.targets[0]) entry.targets[0].storiesWithCases++;
+    for (const target of entry.targets) {
+      if (!groupCases.has(target)) groupCases.set(target, { qa: new Set(), uat: new Set() });
+      const g = groupCases.get(target);
+      for (const key of entry.caseKeys) {
+        const t = teamOfCase.get(key) || 'qa';
+        if (t === 'qa') g.qa.add(key); else if (t === 'uat') g.uat.add(key);
+      }
+    }
+  }
+  for (const epic of epicMap.values()) {
+    for (const st of epic.storyList) { const g = groupCases.get(st); st.cases = g?.qa.size || 0; st.uatCases = g?.uat.size || 0; }
+    // Stories without QA cases first, then by key, so the gaps are seen at a glance.
+    epic.storyList.sort((a, b) => (a.cases > 0) - (b.cases > 0) || String(a.key).localeCompare(String(b.key), undefined, { numeric: true }));
+  }
+  for (const group of [...epicMap.values(), ...looseMap.values()]) { const g = groupCases.get(group); group.cases = g?.qa.size || 0; group.uatCases = g?.uat.size || 0; }
 
   // v4.29.0: Test Runs that were taken OUT of their cycle are not executions of the initiative.
   // When an executed case is removed from a cycle, its run is kept (to preserve the result) but
@@ -737,7 +754,10 @@ async function computeProgress(epicKeys, storyKeys = []) {
   return {
     stories: storyCount,
     storiesWithCases,
-    cases: caseKeys.size,
+    // v4.51.0: QA's test cases only; UAT scenarios and cases written by Dev come apart.
+    cases: split.qa.size + Math.max(0, caseKeys.size - testCases.length),
+    uatCases: split.uat.size,
+    devCases: split.dev.size,
     runs,
     bugs: { total: bugs.size, open: [...bugs.values()].filter(Boolean).length },
     epics: [...epicMap.values()],
@@ -1116,7 +1136,9 @@ export const registerLifecycleResolvers = (resolver) => {
     // a time and share one listing of the project's cycles (v4.22.1).
     const freshSince = payload.fresh ? Date.now() : 0;
     const [progress, plans] = await Promise.all([
-      computeProgress(epicKeys, storyKeys),
+      // v4.51.0: the teams decide which cases are QA's (read in parallel with the plans).
+      readLifecycleTeams(projectKeyPart(payload.projectId)).catch(() => [])
+        .then(members => computeProgress(epicKeys, storyKeys, teamMapOf(members))),
       // v4.30.2: `fresh` re-reads the project's cycles ONCE (one timestamp for every plan, so
       // they share the new load) instead of reusing the 60-second copy.
       mapLimit(planKeys, 5, (planKey) => readTestPulsePlanDetail(planKey, context?.accountId, freshSince))

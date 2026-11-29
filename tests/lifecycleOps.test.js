@@ -133,7 +133,8 @@ test('the server records team and author of new deliverables and keeps them on e
 test('the picker offers stories without epic and phase 03 reads them', () => {
   const server = read('src/resolvers/lifecycleResolvers.js');
   assert.match(server, /list\(storyTypes, ' AND parent is EMPTY'\)/);
-  assert.match(server, /computeProgress\(epicKeys, storyKeys\)/);
+  // v4.51.0: the project's teams are passed too, so only QA's cases give coverage.
+  assert.match(server, /computeProgress\(epicKeys, storyKeys, teamMapOf\(members\)\)/);
   assert.match(server, /looseStories: \[\.\.\.looseMap\.values\(\)\]/);
   const view = read('static/hello-world/src/views/LifecycleView.jsx');
   assert.match(view, /openPicker\(initiative, phase, 'storyKeys'\)/);
@@ -209,7 +210,7 @@ test('phase 03 returns each epic story with its cases and flags stories without 
   const server = read('src/resolvers/lifecycleResolvers.js');
   assert.match(server, /storyList: \[\] \}\]\)\);/);
   // Each story is its own group, so its executions are counted too.
-  assert.match(server, /for \(const target of \[group, storyEntry\]\.filter\(Boolean\)\)/);
+  assert.match(server, /const targets = \[group, storyEntry\]\.filter\(Boolean\);/);
   // Stories without cases are listed first.
   assert.match(server, /\(a\.cases > 0\) - \(b\.cases > 0\)/);
   const view = read('static/hello-world/src/views/LifecycleView.jsx');

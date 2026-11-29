@@ -177,7 +177,8 @@ export default function PlanningView5({ ctx, d }) {
     isAddingAll, addingProgress, isAdmin, planScheduleForm, planningFolder, planningPriority, planningExecutionType,
     projectConfig, selectedCycle, selectedPlanId, selectedProjectId, selectedTestsForCycle, setActiveTab,
     setCycleScheduleForm, setPlanScheduleForm, setPlanningExecutionType, setPlanningFolder, setPlanningPriority,
-    setSelectedPlanId, setSelectedTestsForCycle, setProjectConfig, showConfirm, testCycles, testPlans
+    setSelectedPlanId, setSelectedTestsForCycle, setProjectConfig, showConfirm, testCycles, testPlans,
+    handleResyncCycle, resyncRunning, resyncProgress, resyncResult, resyncCycleId, snapshotFieldMap
   } = ctx;
   const { deduplicatedCycleTests, availableFilteredTestCases, validSelectedTests, addCasesToSelectedCycle, currentPlan,
     cyclesInCurrentPlan, availableUnlinkedCycles, handleExportCyclePlanCsv, syncWithRelease, closeCycleWithCarryOver, reopenCycle } = d;
@@ -334,6 +335,8 @@ export default function PlanningView5({ ctx, d }) {
                 <div className="tp5-menu__panel" role="menu" onMouseLeave={() => setMenuOpen(false)}>
                   <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setMenuOpen(false); syncWithRelease(); }}>Sincronizar con release</button>
                   <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setMenuOpen(false); handleExportCyclePlanCsv(); }}>Exportar plan</button>
+                  {/* v4.51.0: moved here from Configuración (it is an action on THIS cycle). */}
+                  {isAdmin && handleResyncCycle && <button type="button" role="menuitem" className="tp5-menu__item" disabled={resyncRunning} title="Copia a los Test Runs de este ciclo los cambios hechos después en sus casos" onClick={() => { setMenuOpen(false); handleResyncCycle(selectedCycle); }}>Actualizar ejecuciones desde los casos</button>}
                   {closeCycleWithCarryOver && (isCycleClosed(selectedCycle)
                     ? <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setMenuOpen(false); reopenCycle(selectedCycle); }}>Reabrir ciclo</button>
                     : <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setMenuOpen(false); setClosing({ reason: 'completed' }); }}>Cerrar ciclo…</button>)}
@@ -394,6 +397,19 @@ export default function PlanningView5({ ctx, d }) {
           }
           return null;
         })()}
+
+        {/* v4.51.0: progress / result of "Actualizar ejecuciones desde los casos" for this cycle. */}
+        {String(resyncCycleId || '') === String(selectedCycle.id) && (resyncRunning || resyncResult) && (
+          <div className={`tp5-closebar tp5-closebar--${resyncRunning ? 'info' : (resyncResult?.failed?.length ? 'warning' : 'success')}`} role="status">
+            <span aria-hidden="true">↻</span>
+            <span>
+              {resyncRunning
+                ? <>Actualizando ejecuciones desde los casos… <strong>{resyncProgress.done} de {resyncProgress.total || '…'}</strong></>
+                : <><strong>{resyncResult.ok} ejecuciones actualizadas</strong>{resyncResult.failed.length ? ` · ${resyncResult.failed.length} con error (${resyncResult.failed.slice(0, 3).map(f => f.testRunKey || f.testRunId).join(', ')}${resyncResult.failed.length > 3 ? '…' : ''})` : ''}{resyncResult.withoutRun ? ` · ${resyncResult.withoutRun} casos sin Test Run` : ''}. Estados, evidencias e iteraciones no cambiaron.</>}
+              {snapshotFieldMap && !resyncRunning && <><br /><span className="tp5-subtle tp5-small">Campos copiados: {[['precondition', 'Precondiciones'], ['steps', 'Pasos'], ['expected', 'Resultado esperado']].filter(([k]) => (snapshotFieldMap[k] || []).length).map(([, l]) => l).join(', ') || 'descripción del caso'}.</span></>}
+            </span>
+          </div>
+        )}
 
         {closing && (
           <CloseCycleModal cycle={selectedCycle} tests={deduplicatedCycleTests} cycles={testCycles} preset={closing} findTc={findTc}

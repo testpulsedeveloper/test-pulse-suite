@@ -58,8 +58,8 @@ const TP5_SETTINGS_GROUPS = [
   ] },
   { name: 'Ejecución', items: [
     { id: 'ambientes', label: 'Ambientes y componentes', hint: 'Catálogo de ambientes de prueba y los componentes que pueden fallar en cada uno', isNew: true },
-    { id: 'vista', label: 'Vista por defecto', hint: 'Qué casos ve cada usuario al abrir un ciclo en Ejecución' },
-    { id: 'mantenimiento', label: 'Mantenimiento de Test Runs', hint: 'Copia a las ejecuciones de un ciclo los cambios hechos en sus casos, sin tocar resultados' }
+    { id: 'vista', label: 'Vista por defecto', hint: 'Qué casos ve cada usuario al abrir un ciclo en Ejecución' }
+    // v4.51.0: «Mantenimiento de Test Runs» moved to Planeación › ciclo › Más acciones.
   ] },
   { name: 'Trazabilidad y defectos', items: [
     { id: 'trazabilidad', label: 'Requerimientos y enlaces', hint: 'Qué incidencias son requerimientos y cómo se enlazan con los casos para la matriz de trazabilidad' },
@@ -464,44 +464,6 @@ export default function SettingsView({ ctx }) {
               {opt('ALL', 'Todos los casos del ciclo', 'Recomendado para equipos pequeños o ciclos compartidos.')}
               {opt('MINE', 'Mis asignaciones y ejecuciones', 'Cada tester ve primero lo suyo. Si no tiene casos en el ciclo, se muestran todos con un aviso.')}
               <span className="tp5-subtle tp5-small">El usuario siempre puede cambiar el filtro desde Ejecución.</span>
-            </section>
-          );
-        }
-        case 'mantenimiento': {
-          const labels = { precondition: 'Precondiciones', steps: 'Pasos', expected: 'Resultado esperado' };
-          const cyc = testCycles.find(c => String(c.id) === String(resyncCycleId));
-          return (
-            <section className="tp5-card tp5-cfgcard">
-              <div className="tp5-section__head" style={{ marginBottom: 0 }}><h3 className="tp5-h2">Actualizar los Test Runs de un ciclo desde sus casos</h3><span className="tp5-loz tp5-loz--danger">SOLO ADMIN</span></div>
-              <div className="tp5-grid2">
-                <label className="tp5-field"><span>Ciclo</span>
-                  <select value={resyncCycleId} disabled={resyncRunning} onChange={(e) => { setResyncCycleId(e.target.value); setResyncResult(null); }}>
-                    <option value="">Selecciona un ciclo…</option>
-                    {testCycles.map(c => <option key={c.id} value={c.id}>{formatCleanName(c, 'Ciclo de Pruebas')}{c.testCount ? ` (${c.testCount} casos)` : ''}</option>)}
-                  </select>
-                </label>
-                <div className="tp5-field"><span>Campos que se copian del caso actual</span>
-                  <span className="tp5-cfgchips" style={{ minHeight: 36 }}>
-                    {!snapshotFieldMap ? <span className="tp5-subtle tp5-small">Detectando campos…</span> : Object.keys(labels).map(k => {
-                      const f = (snapshotFieldMap[k] || [])[0];
-                      return <span key={k} className={`tp5-loz ${f ? 'tp5-loz--success' : 'tp5-loz--neutral'}`} title={f ? `Campo de Jira: ${f.name}` : 'No se encontró este campo en Jira'}>{f ? '✓' : '—'} {labels[k]}</span>;
-                    })}
-                  </span>
-                </div>
-              </div>
-              <div className="tp5-infobox"><p style={{ margin: 0 }}>Los estados, evidencias e iteraciones <strong>no se modifican</strong>. La versión anterior de cada Test Run se guarda en el historial de auditoría y Jira conserva el cambio en su propio historial.</p></div>
-              <span className="tp5-btnrow">
-                <button type="button" className="tp5-btn tp5-btn--primary" disabled={!resyncCycleId || resyncRunning || !isAdmin} onClick={handleResyncCycleRuns}>
-                  {resyncRunning ? `Actualizando ${resyncProgress.done}/${resyncProgress.total}…` : `Actualizar Test Runs${cyc ? ` de ${formatCleanName(cyc, 'Ciclo')}` : ' del ciclo'}`}
-                </button>
-              </span>
-              {resyncRunning && resyncProgress.total > 0 && <div className="tp5-bar"><span style={{ width: `${Math.round((resyncProgress.done / resyncProgress.total) * 100)}%` }} /></div>}
-              {resyncResult && (
-                <div className={`tp5-infobox${resyncResult.failed.length ? ' tp5-infobox--warn' : ''}`}>
-                  <p style={{ margin: 0 }}><strong>{resyncResult.ok} actualizados</strong>{resyncResult.failed.length > 0 && ` · ${resyncResult.failed.length} con error`}{resyncResult.withoutRun > 0 && ` · ${resyncResult.withoutRun} casos sin Test Run (omitidos)`}</p>
-                  {resyncResult.failed.length > 0 && <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>{resyncResult.failed.slice(0, 10).map(f => <li key={f.testRunId}>{f.testRunKey || f.testRunId}: {f.reason}</li>)}</ul>}
-                </div>
-              )}
             </section>
           );
         }

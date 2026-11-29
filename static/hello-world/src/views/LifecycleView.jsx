@@ -1278,8 +1278,9 @@ const LifecycleView = ({ ctx }) => {
           <span style={{ flex: '1 1 180px', minWidth: 0, color: 'var(--jira-text, #172B4D)' }}>{story.summary || ''}</span>
           {story.status && <span style={{ flex: '0 0 auto', ...styles.muted }}>{story.status}</span>}
           {story.cases > 0
-            ? <span style={{ flex: '0 0 auto', ...styles.muted }}>{story.cases} {story.cases === 1 ? 'caso' : 'casos'}</span>
-            : <span className="ads-lozenge" style={{ flex: '0 0 auto', fontSize: '10px', background: '#FFECEB', color: '#AE2A19' }}>Sin casos</span>}
+            ? <span style={{ flex: '0 0 auto', ...styles.muted }}>{story.cases} {story.cases === 1 ? 'caso' : 'casos'} QA</span>
+            : <span className="ads-lozenge" style={{ flex: '0 0 auto', fontSize: '10px', background: '#FFECEB', color: '#AE2A19' }}>{story.uatCases ? 'Sin casos QA' : 'Sin casos'}</span>}
+          {story.uatCases > 0 && <span style={{ flex: '0 0 auto', ...styles.muted }}>{story.uatCases} UAT</span>}
           <StateTag runs={story.runs || noRuns} />
         </div>
       ));
@@ -1304,8 +1305,8 @@ const LifecycleView = ({ ctx }) => {
         <span style={{ flex: '1 1 180px', minWidth: 0, color: 'var(--jira-text, #172B4D)' }}>{item.summary || ''}</span>
         <span style={{ flex: '0 0 auto', ...styles.muted }}>
           {item.kind === 'epic'
-            ? `${item.stories} ${item.stories === 1 ? 'historia' : 'historias'} · ${item.cases} casos`
-            : `${item.status ? `${item.status} · ` : ''}${item.cases} ${item.cases === 1 ? 'caso' : 'casos'}`}
+            ? `${item.stories} ${item.stories === 1 ? 'historia' : 'historias'} · ${item.cases} casos QA${item.uatCases ? ` · ${item.uatCases} UAT` : ''}`
+            : `${item.status ? `${item.status} · ` : ''}${item.cases} ${item.cases === 1 ? 'caso' : 'casos'} QA${item.uatCases ? ` · ${item.uatCases} UAT` : ''}`}
         </span>
         {isEpic && missing > 0 && <span className="ads-lozenge" style={{ flex: '0 0 auto', fontSize: '10px', background: '#FFECEB', color: '#AE2A19' }}>{missing} sin casos</span>}
         {!isEpic && !item.cases && <span className="ads-lozenge" style={{ flex: '0 0 auto', fontSize: '10px', background: '#FFECEB', color: '#AE2A19' }}>Sin casos</span>}
@@ -1326,7 +1327,9 @@ const LifecycleView = ({ ctx }) => {
           <Metric value={epicKeys.length} label="Épicas" />
           {storyKeys.length > 0 && <Metric value={storyKeys.length} label="Historias sin épica" />}
           <Metric value={progress.stories} label="Historias" />
-          <Metric value={progress.cases} label="Casos de prueba" />
+          <Metric value={progress.cases} label="Casos de prueba (QA)" />
+          {/* v4.51.0: UAT scenarios are an acceptance level of the business: shown apart, not counted in QA's coverage. */}
+          {progress.uatCases > 0 && <Metric value={progress.uatCases} label="Escenarios UAT (aparte)" />}
           <Metric value={storiesWithoutCases} label="Historias sin casos" color={storiesWithoutCases > 0 ? '#C9372C' : undefined} />
           <div style={{ minWidth: '120px' }}>
             <div style={{ marginBottom: '4px' }}><StateTag runs={progress.runs} /></div>
@@ -1338,6 +1341,10 @@ const LifecycleView = ({ ctx }) => {
             </div>
             <Bar value={coverage} />
           </div>
+        </div>
+        <div style={{ ...styles.muted, marginTop: '8px' }}>
+          La cobertura cuenta solo los casos diseñados por QA (el informador del caso está en el equipo QA o no tiene equipo).
+          Los escenarios de UAT y los casos que escribe Dev se ven aparte y no suben el porcentaje.{progress.devCases > 0 ? ` Casos de Dev: ${progress.devCases}.` : ''}
         </div>
         {/* v4.27.0: show only the stories that still have no test cases. */}
         {storiesWithoutCases > 0 && (
