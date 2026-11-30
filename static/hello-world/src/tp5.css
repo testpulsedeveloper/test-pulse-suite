@@ -1045,3 +1045,12 @@ html[data-color-mode='dark'] .tp5 .tp5-btn--primary, html[data-color-mode='dark'
 .tp5 .tp5-folders__resizer:hover::after,
 .tp5 .tp5-folders__resizer:focus-visible::after,
 .tp5 .tp5-folders__resizer.is-active::after { background: var(--tp5-primary); }
+
+/* v5.5.5 — cycle picker of Calidad: fixed height with its own scroll, search on top,
+   closed cycles in their own section with the closure label. */
+.tp5 .tp5-cyclepick { width: 340px; max-width: 90vw; gap: 8px; }
+.tp5 .tp5-cyclepick__actions { display: flex; justify-content: space-between; }
+.tp5 .tp5-cyclepick__list { max-height: min(360px, 55vh); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding-right: 4px; }
+.tp5 .tp5-cyclepick__item { display: flex; align-items: center; gap: 8px; padding: 4px 2px; min-width: 0; }
+.tp5 .tp5-cyclepick__item .tp5-ellipsis { flex: 1; min-width: 0; }
+.tp5 .tp5-cyclepick__group { margin: 8px 0 2px; }

@@ -9,7 +9,7 @@
  * data Calidad already loads (see ReportsView.jsx), so this view adds only one small read (the
  * environment downtime reports).
  */
-import { CLOSURE_REASONS } from '../utils/cycleClosure';
+import { CLOSURE_REASONS, closureOf } from '../utils/cycleClosure';
 import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '../utils/queryClient';
 import { slaLevelsOf, groupKeyOf, mttrBySeverity, slaCompliance, firstPassYield, severityGroup, formatBusinessDuration } from '../utils/qaKpis';
@@ -110,6 +110,7 @@ export default function QualityView5({ ctx, d }) {
   const [customTab, setCustomTab] = useState('widgets');
   const [scopeAll, setScopeAll] = useState(false); // "Todo el proyecto" (admins)
   const [cyclesOpen, setCyclesOpen] = useState(false);
+  const [cycleQuery, setCycleQuery] = useState(''); // v5.5.5: search inside the cycle picker
   const [sevFilter, setSevFilter] = useState('ALL');
   const [groupFilter, setGroupFilter] = useState('ALL');
   const [downtime, setDowntime] = useState([]);
@@ -261,15 +262,41 @@ export default function QualityView5({ ctx, d }) {
               <button type="button" className="tp5-select tp5-select--btn" aria-expanded={cyclesOpen} onClick={() => setCyclesOpen(o => !o)}>
                 {reportSelectedCycles.length ? `${reportSelectedCycles.length} ciclo${reportSelectedCycles.length === 1 ? '' : 's'}` : `${allPlanCycles.length} ciclos`} ▾
               </button>
-              {cyclesOpen && (
-                <div className="tp5-menu__panel tp5-cfg" onMouseLeave={() => setCyclesOpen(false)}>
-                  <button type="button" className="tp5-link" style={{ alignSelf: 'flex-start' }} onClick={() => setReportSelectedCycles([])}>Todos los ciclos del plan</button>
-                  {allPlanCycles.map(c => (
-                    <label key={c.id} className="tp5-radio"><input type="checkbox" checked={reportSelectedCycles.map(String).includes(String(c.id))}
-                      onChange={e => setReportSelectedCycles(prev => (e.target.checked ? [...prev, c.id] : prev.filter(x => String(x) !== String(c.id))))} /> {c.summary}</label>
-                  ))}
-                </div>
-              )}
+              {/* v5.5.5: the picker scrolls (a project with many cycles used to push the older
+                  ones, often the CLOSED ones, below the visible area), has a search box, and lists
+                  open cycles first and closed cycles apart with their closure label. It closes
+                  with the button or Esc, not on mouse leave (that closed it while scrolling). */}
+              {cyclesOpen && (() => {
+                const q = cycleQuery.trim().toLowerCase();
+                const shown = (allPlanCycles || []).filter(c => !q || `${c.summary || ''} ${c.key || ''}`.toLowerCase().includes(q));
+                const open = shown.filter(c => !closureOf(c));
+                const closed = shown.filter(c => closureOf(c));
+                const item = (c) => {
+                  const cl = closureOf(c); const r = cl && CLOSURE_REASONS[cl.reason];
+                  return (
+                    <label key={c.id} className="tp5-radio tp5-cyclepick__item"><input type="checkbox" checked={reportSelectedCycles.map(String).includes(String(c.id))}
+                      onChange={e => setReportSelectedCycles(prev => (e.target.checked ? [...prev, c.id] : prev.filter(x => String(x) !== String(c.id))))} />
+                      <span className="tp5-ellipsis" title={c.summary}>{c.summary || c.key}</span>
+                      {r && <span className={`tp5-loz tp5-loz--${r.tone}`} title={r.label}>{r.short}</span>}
+                    </label>
+                  );
+                };
+                return (
+                  <div className="tp5-menu__panel tp5-cfg tp5-cyclepick" onKeyDown={e => { if (e.key === 'Escape') setCyclesOpen(false); }}>
+                    <input type="search" className="tp5-input" autoFocus placeholder="Buscar ciclo…" aria-label="Buscar ciclo" value={cycleQuery} onChange={e => setCycleQuery(e.target.value)} />
+                    <div className="tp5-cyclepick__actions">
+                      <button type="button" className="tp5-link" onClick={() => setReportSelectedCycles([])}>Todos los ciclos del plan</button>
+                      <button type="button" className="tp5-link" onClick={() => setCyclesOpen(false)}>Listo</button>
+                    </div>
+                    <div className="tp5-cyclepick__list">
+                      {open.map(item)}
+                      {closed.length > 0 && <span className="tp5-eyebrow tp5-cyclepick__group">Cerrados · {closed.length}</span>}
+                      {closed.map(item)}
+                      {shown.length === 0 && <span className="tp5-subtle tp5-small">Ningún ciclo coincide.</span>}
+                    </div>
+                  </div>
+                );
+              })()}
             </span>
           )}
           {tab === 'runs' && (
