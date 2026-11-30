@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.5.3'}`;
+const APP_VERSION = `v${packageJson.version || '5.5.4'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -7242,7 +7242,9 @@ Then el sistema valida la identidad.
               _snapshotTimestamp: parsed.timestamp || Date.now()
             });
             if (parsed.allCycleSummaries && Array.isArray(parsed.allCycleSummaries)) {
-              setTestCycles(parsed.allCycleSummaries);
+              // v5.5.4: the saved snapshot only fills an EMPTY list; it never replaces cycles already
+              // loaded from Jira (that dropped their closure and progress counters).
+              setTestCycles(prev => ((prev && prev.length) ? prev : parsed.allCycleSummaries));
             }
             if (Array.isArray(parsed.plans) && parsed.plans.length > 0) {
               setTestPlans(parsed.plans);
@@ -7359,7 +7361,9 @@ Then el sistema valida la identidad.
               id: s.id,
               key: s.key,
               summary: s.summary,
-              status: existing?.status || 'To Do',
+              status: s.status || existing?.status || 'To Do',
+              // v5.5.4: keep the closure (closed cycles used to lose their "CERRADO" mark here).
+              closure: s.closure || loadedCycle?.closure || existing?.closure || null,
               planId: s.planId || loadedCycle?.planId || existing?.planId || null,
               schedule: s.schedule || loadedCycle?.schedule || existing?.schedule || null,
               testCount: loadedCycle ? (loadedCycle.execution?.length || 0) : (existing?.testCount || 0)
@@ -7505,7 +7509,9 @@ Then el sistema valida la identidad.
               _snapshotTimestamp: parsed.timestamp || Date.now()
             });
             if (parsed.allCycleSummaries && Array.isArray(parsed.allCycleSummaries)) {
-              setTestCycles(parsed.allCycleSummaries);
+              // v5.5.4: the saved snapshot only fills an EMPTY list; it never replaces cycles already
+              // loaded from Jira (that dropped their closure and progress counters).
+              setTestCycles(prev => ((prev && prev.length) ? prev : parsed.allCycleSummaries));
             }
             restoredFromSnapshot = true;
           }

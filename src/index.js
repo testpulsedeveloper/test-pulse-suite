@@ -2942,11 +2942,15 @@ resolver.define('getExecutionReport', async ({ payload }) => {
       const affectsVersions = (Array.isArray(rawAff) ? rawAff : [rawAff]).map(v => typeof v === 'object' ? (v.name || v.value || String(v)) : String(v)).filter(Boolean);
       const fixVersions = (Array.isArray(rawFix) ? rawFix : [rawFix]).map(v => typeof v === 'object' ? (v.name || v.value || String(v)) : String(v)).filter(Boolean);
       const versionDisplay = affectsVersions.length > 0 ? affectsVersions.join(', ') : (fixVersions.length > 0 ? fixVersions.join(', ') : 'Sin versión');
-      const { planId, schedule } = extractCyclePlanAndSchedule(i);
+      const { planId, schedule, closure } = extractCyclePlanAndSchedule(i);
       return {
         id: i.id,
         key: i.key,
         summary: i.fields?.summary || '',
+        // v5.5.4: Jira status and Test Pulse closure travel with the summary too, so a closed
+        // cycle keeps its "CERRADO" mark when the app refreshes its cycle list from here.
+        status: i.fields?.status?.name || '',
+        closure,
         planId,
         schedule,
         environment: schedule?.environment || '',
