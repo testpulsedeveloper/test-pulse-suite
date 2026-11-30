@@ -18,6 +18,7 @@ import { router } from '@forge/bridge';
 import { invoke } from '../utils/queryClient';
 import { normalizeUiStatus } from '../utils/constants';
 import { computeCycleHealth, schedulePreview, parseDay, shortDay, DEFAULT_SEMAFORO } from '../utils/cycleHealthIndicators';
+import CaseTreePicker5, { getDragCases, TP_CASES_DRAG_TYPE } from '../components/CaseTreePicker5';
 import { CLOSURE_REASONS, closureOf, isCycleClosed, closureSuggestion, carryOverCases, pendingBreakdown, DEFAULT_CARRY } from '../utils/cycleClosure';
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -187,6 +188,10 @@ export default function PlanningView5({ ctx, d }) {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [dropOver, setDropOver] = useState(false); // v5.6.0: cases dragged over "En el ciclo"
+  // v5.6.0: the tree replaces the folder filter, so a folder chosen in the classic view must not
+  // hide cases here.
+  useEffect(() => { if (addOpen && planningFolder) setPlanningFolder(''); }, [addOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const [cfgOpen, setCfgOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [cal, setCal] = useState(null); // null | 'plan' | 'cycle'
@@ -454,7 +459,19 @@ export default function PlanningView5({ ctx, d }) {
         </section>
 
         <div className={`tp5-plan__cases${addOpen ? ' is-split' : ''}`}>
-          <section className="tp5-card tp5-cases" aria-label="Casos en el ciclo">
+          {/* v5.6.0: drop zone. Cases or folders dragged from the tree are added to the cycle. */}
+          <section className={`tp5-card tp5-cases${dropOver ? ' is-drop' : ''}`} aria-label="Casos en el ciclo"
+            onDragOver={(e) => { if (!addOpen || isAddingAll || !selectedCycle) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (!dropOver) setDropOver(true); }}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDropOver(false); }}
+            onDrop={(e) => {
+              e.preventDefault(); setDropOver(false);
+              const ids = new Set(getDragCases(e));
+              const list = available.filter(tc => ids.has(String(tc.id)));
+              if (list.length === 0) return;
+              setSelectedTestsForCycle(prev => (prev || []).filter(id => !ids.has(String(id))));
+              addCasesToSelectedCycle(list);
+            }}>
+            {dropOver && <div className="tp5-dropzone" aria-hidden="true">Suelta aquí para agregar al ciclo</div>}
             <div className="tp5-cases__head">
               <h2 className="tp5-h2">En el ciclo · {deduplicatedCycleTests.length}</h2>
               {deduplicatedCycleTests.length > 0 && (
@@ -494,11 +511,8 @@ export default function PlanningView5({ ctx, d }) {
                 <span className="tp5-subtle tp5-small">Disponibles · {available.length.toLocaleString('es-MX')}</span>
                 <button type="button" className="tp5-iconbtn" style={{ marginLeft: 'auto' }} aria-label="Cerrar panel" onClick={() => setAddOpen(false)}>✕</button>
               </div>
+              {/* v5.6.0: only priority and execution type here; the folder tree does the rest. */}
               <div className="tp5-toolbar" style={{ padding: '0 16px 12px' }}>
-                <select className="tp5-select" aria-label="Carpeta" value={planningFolder} onChange={e => setPlanningFolder(e.target.value)}>
-                  <option value="">Todas las carpetas</option>
-                  {folderPaths.map(f => <option key={f.id} value={f.id}>{f.path}</option>)}
-                </select>
                 <select className="tp5-select" aria-label="Prioridad" value={planningPriority} onChange={e => setPlanningPriority(e.target.value)}>
                   <option value="">Todas las prioridades</option>
                   {priorities.map(p => <option key={p} value={p}>{p}</option>)}
@@ -508,27 +522,16 @@ export default function PlanningView5({ ctx, d }) {
                   <option value="Manual">Manual</option>
                   <option value="Automatizado">Automatizado</option>
                 </select>
-                <input type="search" className="tp5-select" aria-label="Buscar casos disponibles" placeholder="Buscar" value={availSearch} onChange={e => setAvailSearch(e.target.value)} />
+                {selSet.size > 0 && <button type="button" className="tp5-link" style={{ marginLeft: 'auto' }} onClick={() => setSelectedTestsForCycle([])}>Limpiar selección</button>}
               </div>
-              <div className="tp5-table-wrap tp5-cases__scroll">
-                <table className="tp5-table" style={{ minWidth: 0 }}>
-                  <thead><tr>
-                    <th style={{ width: 36 }}><input type="checkbox" aria-label="Seleccionar todos los disponibles" checked={available.length > 0 && available.every(tc => selSet.has(String(tc.id)))}
-                      onChange={e => setSelectedTestsForCycle(e.target.checked ? available.map(tc => tc.id) : [])} /></th>
-                    <th>Caso</th><th>Prioridad</th>
-                  </tr></thead>
-                  <tbody>
-                    {available.slice(0, 300).map(tc => (
-                      <tr key={tc.id}>
-                        <td><input type="checkbox" aria-label={`Seleccionar ${tc.key}`} checked={selSet.has(String(tc.id))}
-                          onChange={e => setSelectedTestsForCycle(prev => (e.target.checked ? [...(prev || []), tc.id] : (prev || []).filter(id => String(id) !== String(tc.id))))} /></td>
-                        <td><span className="tp5-mono tp5-key">{tc.key}</span> <span className={`tp5-loz ${getExecVal(tc).includes('auto') ? 'tp5-loz--brand' : 'tp5-loz--neutral'}`}>{getExecVal(tc).includes('auto') ? 'AUTO' : 'MANUAL'}</span><br />{tc.summary}</td>
-                        <td className="tp5-subtle-2">{tc.rawFields?.priority?.name || '—'}</td>
-                      </tr>
-                    ))}
-                    {available.length > 300 && <tr><td colSpan={3} className="tp5-subtle">Se muestran 300 de {available.length}. Usa los filtros para acotar.</td></tr>}
-                  </tbody>
-                </table>
+              <p className="tp5-subtle tp5-small" style={{ margin: '0 16px 8px' }}>Marca carpetas o casos, o arrástralos a «En el ciclo».</p>
+              <div className="tp5-cases__scroll">
+                <CaseTreePicker5 folders={ctx.folders || []} cases={available} selectedIds={selSet} getExecVal={getExecVal} searching={false}
+                  onToggle={(ids, checked) => setSelectedTestsForCycle(prev => {
+                    const set = new Set((prev || []).map(String));
+                    ids.forEach(id => (checked ? set.add(String(id)) : set.delete(String(id))));
+                    return [...set];
+                  })} />
               </div>
               <div className="tp5-cases__foot">
                 <span className="tp5-small">{isAddingAll ? `Agregando ${addingProgress.current} de ${addingProgress.total}…` : `${validSelectedTests.length} seleccionado${validSelectedTests.length === 1 ? '' : 's'}`}</span>

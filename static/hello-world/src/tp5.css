@@ -1063,3 +1063,29 @@ html[data-color-mode='dark'] .tp5 .tp5-btn--primary, html[data-color-mode='dark'
 .tp5 .tp5-bugrow__unlink { flex-shrink: 0; border: 1px solid transparent; background: none; color: var(--tp5-danger-text); border-radius: 6px; padding: 2px 8px; font: 600 12px var(--tp5-font); cursor: pointer; }
 .tp5 .tp5-bugrow__unlink:hover { background: var(--tp5-surface); border-color: var(--tp5-danger-border); }
 .tp5 .tp5-bugrow__unlink.is-confirm { background: var(--tp5-danger); color: var(--tp5-on-solid); }
+
+/* v5.6.0 — "Agregar casos" as the Repositorio folder tree + drop zone on "En el ciclo". */
+.tp5 .tp5-ctree { display: flex; flex-direction: column; padding: 0 8px 8px; font-size: 13.5px; }
+.tp5 .tp5-ctree__row { display: flex; align-items: center; gap: 8px; min-height: 34px; padding-right: 8px; border-radius: 6px; min-width: 0; }
+.tp5 .tp5-ctree__row:hover { background: var(--tp5-hover); }
+.tp5 .tp5-ctree__row[draggable="true"] { cursor: grab; }
+.tp5 .tp5-ctree__row[draggable="true"]:active { cursor: grabbing; }
+.tp5 .tp5-ctree__folder { color: var(--tp5-text); font-weight: 500; }
+.tp5 .tp5-ctree__folder svg { flex-shrink: 0; color: var(--tp5-text-subtle); }
+.tp5 .tp5-ctree__name { flex: 1; min-width: 0; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.tp5 .tp5-ctree__count { flex-shrink: 0; font-size: 12px; color: var(--tp5-text-subtlest); font-variant-numeric: tabular-nums; }
+.tp5 .tp5-ctree__case .tp5-key, .tp5 .tp5-ctree__case .tp5-loz { flex-shrink: 0; }
+.tp5 .tp5-ctree__summary { flex: 1; min-width: 0; color: var(--tp5-text); }
+.tp5 .tp5-ctree__prio { flex-shrink: 0; font-size: 12px; }
+.tp5 .tp5-ctree__more { align-self: flex-start; margin: 4px 0 6px; }
+.tp5 .tp5-cases { position: relative; }
+.tp5 .tp5-cases.is-drop { outline: 2px dashed var(--tp5-primary); outline-offset: -2px; background: var(--tp5-primary-subtle); }
+.tp5 .tp5-dropzone {
+  position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; pointer-events: none;
+  font: 600 15px var(--tp5-font); color: var(--tp5-info-text); background: color-mix(in srgb, var(--tp5-primary-subtle) 80%, transparent); border-radius: inherit;
+}
+
+/* v5.6.0 — folder group header rows of the Ejecución case list. */
+.tp5 .tp5-grouprow td { background: var(--tp5-neutral); padding: 0 !important; }
+.tp5 .tp5-grouprow button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 8px 12px; font: 600 13px var(--tp5-font); color: var(--tp5-text); cursor: pointer; text-align: left; min-width: 0; }
+.tp5 .tp5-grouprow button .tp5-subtle { font-weight: 400; margin-left: auto; flex-shrink: 0; }

@@ -482,6 +482,11 @@ export default function ExecutionView5({ ctx, d }) {
     addNotification, selectedProjectId, clearPersistentCache, queryClient, setRefreshTrigger, runningTests, findTc, setActiveTab,
     executionTestDetails, executionCurrentPage, setExecutionCurrentPage, myAccountId
   } = ctx;
+  // v5.6.0: "Agrupar por carpeta" / "Sin agrupar" for the case list (remembered per browser),
+  // and which folder groups are closed.
+  const [groupMode, setGroupMode] = useState(() => { try { return localStorage.getItem('tp5_exec_group') === 'none' ? 'none' : 'folder'; } catch (_) { return 'folder'; } });
+  const changeGroupMode = (m) => { setGroupMode(m); try { localStorage.setItem('tp5_exec_group', m); } catch (_) { /* private window */ } };
+  const [closedGroups, setClosedGroups] = useState({});
   const { counts, deduplicatedCycleTests, filteredTests, paginatedTests, totalPages, safeCurrentPage, testerOptions, sidebarCycles,
     cycleSched, cycleRemainingDays, manualTotalCount, autoTotalCount, handleReprocessAutomation, reprocessingAutomation } = d;
 
@@ -621,6 +626,10 @@ export default function ExecutionView5({ ctx, d }) {
                 <option value="UNASSIGNED">Sin asignar</option>
                 {testerOptions.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
+              <span role="group" aria-label="Agrupar" className="tp5-seg" style={{ marginRight: 'auto' }}>
+                <button type="button" className={groupMode === 'folder' ? 'is-on' : undefined} aria-pressed={groupMode === 'folder'} onClick={() => changeGroupMode('folder')}>Agrupar por carpeta</button>
+                <button type="button" className={groupMode === 'none' ? 'is-on' : undefined} aria-pressed={groupMode === 'none'} onClick={() => changeGroupMode('none')}>Sin agrupar</button>
+              </span>
               <select className="tp5-select" aria-label="Carpeta" value={execFolderFilter} onChange={e => { setExecFolderFilter(e.target.value); setExecutionCurrentPage(1); }}>
                 <option value="">Todas las carpetas</option>
                 <option value="__ROOT__">Sin carpeta</option>
@@ -632,20 +641,52 @@ export default function ExecutionView5({ ctx, d }) {
               <table className="tp5-table">
                 <thead><tr><th>Caso de prueba</th><th>Tester</th><th>Estado</th><th>Bugs</th><th style={{ textAlign: 'right' }}>Acción</th></tr></thead>
                 <tbody>
-                  {paginatedTests.map(t => {
-                    const st = runningTests[t.id] ? 'In Progress' : normalizeUiStatus(t.status);
-                    const tc = findTc(t.testCaseKey || t.key) || findTc(t.id) || {};
-                    const isOpen = String(expandedExecutionTest) === String(t.id);
-                    return (
-                      <tr key={t.id} className={isOpen ? 'is-selected' : undefined}>
-                        <td><span className="tp5-mono tp5-key">{t.testCaseKey || t.key}</span><br />{(t.summary || tc.summary || '').replace(/^\[Test Run\]\s*/i, '')}</td>
-                        <td className="tp5-subtle-2 tp5-nowrap">{initials(nameOf(t.assignee) || nameOf(t.executedBy))}</td>
-                        <td><span className={`tp5-loz tp5-loz--${TONE[st]}`}>{LABEL[st]}</span></td>
-                        <td>{(t.linkedBugs || []).filter(b => b?.key).map(b => <span key={b.key} className="tp5-mono tp5-bugkey">{b.key}</span>)}</td>
-                        <td style={{ textAlign: 'right' }}><button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => handleToggleExecutionTest(t.id, true)}>Ejecutar</button></td>
-                      </tr>
-                    );
-                  })}
+                  {(() => {
+                    const row = (t) => {
+                      const st = runningTests[t.id] ? 'In Progress' : normalizeUiStatus(t.status);
+                      const tc = findTc(t.testCaseKey || t.key) || findTc(t.id) || {};
+                      const isOpen = String(expandedExecutionTest) === String(t.id);
+                      return (
+                        <tr key={t.id} className={isOpen ? 'is-selected' : undefined}>
+                          <td><span className="tp5-mono tp5-key">{t.testCaseKey || t.key}</span><br />{(t.summary || tc.summary || '').replace(/^\[Test Run\]\s*/i, '')}</td>
+                          <td className="tp5-subtle-2 tp5-nowrap">{initials(nameOf(t.assignee) || nameOf(t.executedBy))}</td>
+                          <td><span className={`tp5-loz tp5-loz--${TONE[st]}`}>{LABEL[st]}</span></td>
+                          <td>{(t.linkedBugs || []).filter(b => b?.key).map(b => <span key={b.key} className="tp5-mono tp5-bugkey">{b.key}</span>)}</td>
+                          <td style={{ textAlign: 'right' }}><button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => handleToggleExecutionTest(t.id, true)}>Ejecutar</button></td>
+                        </tr>
+                      );
+                    };
+                    if (groupMode !== 'folder') return paginatedTests.map(row);
+                    // Folder of a run: its own folderId, else the folder of its test case.
+                    const pathOf = new Map(folderPaths.map(f => [String(f.id), f.path]));
+                    const groups = new Map();
+                    paginatedTests.forEach(t => {
+                      const tc = findTc(t.testCaseKey || t.key) || findTc(t.id) || {};
+                      const fid = String(t.folderId ?? tc.folderId ?? '');
+                      const id = fid && pathOf.has(fid) ? fid : '__ROOT__';
+                      if (!groups.has(id)) groups.set(id, { id, name: id === '__ROOT__' ? 'Sin carpeta' : pathOf.get(id), items: [] });
+                      groups.get(id).items.push(t);
+                    });
+                    const ordered = [...groups.values()].sort((a, b) => (a.id === '__ROOT__') - (b.id === '__ROOT__') || a.name.localeCompare(b.name, 'es'));
+                    return ordered.map(g => {
+                      const closed = Boolean(closedGroups[g.id]);
+                      const done = g.items.filter(t => ['Passed', 'Failed', 'Blocked'].includes(normalizeUiStatus(t.status))).length;
+                      return (
+                        <React.Fragment key={g.id}>
+                          <tr className="tp5-grouprow">
+                            <td colSpan={5}>
+                              <button type="button" aria-expanded={!closed} onClick={() => setClosedGroups(prev => ({ ...prev, [g.id]: !prev[g.id] }))}>
+                                <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style={{ transform: closed ? 'none' : 'rotate(90deg)' }}><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                                <span className="tp5-ellipsis" title={g.name}>{g.name}</span>
+                                <span className="tp5-subtle tp5-small">{g.items.length} caso{g.items.length === 1 ? '' : 's'} · {done} ejecutado{done === 1 ? '' : 's'}</span>
+                              </button>
+                            </td>
+                          </tr>
+                          {!closed && g.items.map(row)}
+                        </React.Fragment>
+                      );
+                    });
+                  })()}
                   {paginatedTests.length === 0 && (
                     <tr><td colSpan={5} className="tp5-subtle">{counts.total ? 'Ningún caso coincide con los filtros.' : <>Este ciclo no tiene casos. <button type="button" className="tp5-link" onClick={() => setActiveTab('planning')}>Agrégalos en Planeación</button>.</>}</td></tr>
                   )}
