@@ -3691,7 +3691,7 @@ resolver.define('updateTestStatus', async ({ payload, context }) => {
       getCachedMyself(context),
       getCachedIsProjectAdmin(projectId, context),
       api.asUser().requestJira(
-        route`/rest/api/3/issue/${targetRunId}?properties=testpulse-run-data&fields=summary,status,assignee,attachment,description,issuelinks,labels`
+        route`/rest/api/3/issue/${targetRunId}?properties=testpulse-run-data&fields=summary,status,assignee,attachment,description,issuelinks,labels,project`
       ).catch(() => null)
     ]);
   } else {
@@ -3754,7 +3754,7 @@ resolver.define('updateTestStatus', async ({ payload, context }) => {
   if (targetRunId) {
     // Use prefetched Test Run response or fetch it now (including `labels`)
     const runRes = prefetchedRunRes || await api.asUser().requestJira(
-      route`/rest/api/3/issue/${targetRunId}?properties=testpulse-run-data&fields=summary,status,assignee,attachment,description,issuelinks,labels`
+      route`/rest/api/3/issue/${targetRunId}?properties=testpulse-run-data&fields=summary,status,assignee,attachment,description,issuelinks,labels,project`
     );
     let runIssue = null;
     let currentProp = {};
@@ -3764,6 +3764,12 @@ resolver.define('updateTestStatus', async ({ payload, context }) => {
     }
 
     const currentExecutedBy = currentProp.executedBy || (runIssue?.fields?.assignee ? { accountId: runIssue.fields.assignee.accountId, displayName: runIssue.fields.assignee.displayName } : null);
+    // v5.6.1: several callers (link / unlink a bug, evidences…) do not send `projectId`, and
+    // without it the admin check always said "no", so admins were blocked too. The project is
+    // now taken from the Test Run itself when the caller did not send it.
+    if (!isAdmin && !projectId && runIssue?.fields?.project?.id) {
+      isAdmin = await getCachedIsProjectAdmin(String(runIssue.fields.project.id), context).catch(() => false);
+    }
     if (!takeover && iterations === undefined && currentExecutedBy && userData && currentExecutedBy.accountId !== userData.accountId && !isAdmin) {
       throw new Error('Solo el usuario que ejecutó la prueba original o un administrador puede modificarla.');
     }

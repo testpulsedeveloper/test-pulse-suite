@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.6.0'}`;
+const APP_VERSION = `v${packageJson.version || '5.6.1'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -6480,6 +6480,7 @@ Then el sistema valida la identidad.
               return updated;
             });
             await invoke('updateTestStatus', {
+              projectId: selectedProjectId,
               cycleId: selectedCycle.id,
               testId,
               testRunId: testItem?.testRunId || testItem?.testRunKey,
@@ -6502,6 +6503,7 @@ Then el sistema valida la identidad.
             return updated;
           });
           await invoke('updateTestStatus', {
+            projectId: selectedProjectId,
             cycleId: selectedCycle.id,
             testId,
             testRunId: testItem?.testRunId || testItem?.testRunKey,
@@ -6541,6 +6543,7 @@ Then el sistema valida la identidad.
             return updated;
           });
           await invoke('updateTestStatus', {
+            projectId: selectedProjectId,
             cycleId: selectedCycle.id,
             testId,
             testRunId: testItem?.testRunId || testItem?.testRunKey,
@@ -6563,6 +6566,7 @@ Then el sistema valida la identidad.
       return updated;
     });
     await invoke('updateTestStatus', {
+      projectId: selectedProjectId,
       cycleId: selectedCycle.id,
       testId,
       testRunId: testItem?.testRunId || testItem?.testRunKey,
@@ -6605,6 +6609,7 @@ Then el sistema valida la identidad.
             return updated;
           });
           await invoke('updateTestStatus', {
+            projectId: selectedProjectId,
             cycleId: selectedCycle.id,
             testId,
             testRunId: currentTest.testRunId || currentTest.testRunKey,
@@ -6632,6 +6637,7 @@ Then el sistema valida la identidad.
       return updated;
     });
     await invoke('updateTestStatus', {
+      projectId: selectedProjectId,
       cycleId: selectedCycle.id,
       testId,
       testRunId: currentTest.testRunId || currentTest.testRunKey,
@@ -6836,6 +6842,7 @@ Then el sistema valida la identidad.
               });
 
               await invoke('updateTestStatus', {
+                projectId: selectedProjectId,
                 cycleId: selectedCycle?.id,
                 testId,
                 testRunId: testItem?.testRunId || testItem?.testRunKey || qrModalSession.testRunId || qrModalSession.testRunKey,
@@ -6879,6 +6886,7 @@ Then el sistema valida la identidad.
             });
 
             await invoke('updateTestStatus', {
+              projectId: selectedProjectId,
               cycleId: selectedCycle?.id,
               testId,
               testRunId: testItem?.testRunId || testItem?.testRunKey || qrModalSession.testRunId || qrModalSession.testRunKey,
@@ -7800,6 +7808,7 @@ Then el sistema valida la identidad.
 
       // 5. Save in background
       await invoke('updateTestStatus', {
+        projectId: selectedProjectId,
         cycleId: selectedCycle.id,
         testId: test.id,
         testRunId: test?.testRunId || test?.testRunKey,
@@ -7840,6 +7849,7 @@ Then el sistema valida la identidad.
     apply(after);
     try {
       await invoke('updateTestStatus', {
+        projectId: selectedProjectId,
         cycleId: selectedCycle.id,
         testId: test.id,
         testRunId: test?.testRunId || test?.testRunKey,
@@ -7901,6 +7911,7 @@ Then el sistema valida la identidad.
           }];
 
       await invoke('updateTestStatus', {
+        projectId: selectedProjectId,
         cycleId: targetCycleForBug,
         testId: targetTestForBug,
         testRunId: existingEx?.testRunId || existingEx?.testRunKey,
