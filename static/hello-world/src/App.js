@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.5.1'}`;
+const APP_VERSION = `v${packageJson.version || '5.5.2'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -107,14 +107,21 @@ function App() {
     }
   });
   const [isResizing, setIsResizing] = useState(false);
+  // v5.5.2: left edge of the panel being resized. The classic sidebar starts at x = 0, but the
+  // 5.0 folder panel measures it on mouse down so the width is always "mouse x − panel left".
+  const resizeOriginRef = useRef(0);
 
   useEffect(() => {
     if (!isResizing) return;
     let latestW = sidebarWidth;
+    // While dragging, the page must not select text and the cursor stays "col-resize" everywhere.
+    document.body.classList.add('tp-col-resizing');
     const handleMouseMove = (e) => {
-      let newWidth = e.clientX;
+      let newWidth = e.clientX - resizeOriginRef.current;
       if (newWidth < 200) newWidth = 200;
       if (newWidth > 800) newWidth = 800;
+      // Never let the panel eat the case list: at most 60 % of the window.
+      newWidth = Math.min(newWidth, Math.max(200, Math.round(window.innerWidth * 0.6)));
       latestW = newWidth;
       setSidebarWidth(newWidth);
     };
@@ -125,6 +132,7 @@ function App() {
     document.addEventListener('mousemove', handleMouseMove);
     document.addEventListener('mouseup', handleMouseUp);
     return () => {
+      document.body.classList.remove('tp-col-resizing');
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
     };
@@ -2944,7 +2952,7 @@ Then el sistema valida la identidad.
               </button>
             ) : <span className="tp5-folder__chev" aria-hidden="true" />}
             <FolderIcon />
-            <span className="tp5-folder__name">{f.name}</span>
+            <span className="tp5-folder__name" title={f.name}>{f.name}</span>
             <span className="tp5-folder__actions">
               <button type="button" title="Nueva subcarpeta" aria-label={`Nueva subcarpeta en ${f.name}`} onClick={(e) => { e.stopPropagation(); handleCreateFolder(f.id); }}>+</button>
               <button type="button" title="Renombrar" aria-label={`Renombrar ${f.name}`} onClick={(e) => { e.stopPropagation(); handleUpdateFolder(f.id, f.name); }}>✎</button>
@@ -2960,7 +2968,7 @@ Then el sistema valida la identidad.
     const allOpen = folders.every(f => expandedFolders[f.id] !== false);
     const rootCount = loadingCounts ? '…' : testCases.filter(t => !t.folderId).length;
     return (
-      <aside className="tp5-folders" aria-label="Carpetas">
+      <aside className="tp5-folders" aria-label="Carpetas" style={{ width: sidebarWidth, flexBasis: sidebarWidth }}>
         <div className="tp5-folders__head">
           <span className="tp5-eyebrow">Carpetas</span>
           {folders.some(f => f.parentId) && (
@@ -3151,6 +3159,39 @@ Then el sistema valida la identidad.
     <div className="tab-layout">
       {/* 5.0: folder panel of the approved design. */}
       {newDesign && renderRepo5Folders()}
+      {/* v5.5.2: divider of the folder panel. Drag it (or focus it and use ← →) to make the panel
+          wider and read long folder names; double click goes back to the default width. The
+          width is remembered in this browser (same preference as the classic view). */}
+      {newDesign && (
+        <div
+          className={`tp5-folders__resizer${isResizing ? ' is-active' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Ancho del panel de carpetas"
+          aria-valuemin={200}
+          aria-valuemax={800}
+          aria-valuenow={sidebarWidth}
+          tabIndex={0}
+          title="Arrastra para cambiar el ancho · doble clic para restablecer"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            const panel = e.currentTarget.previousElementSibling;
+            resizeOriginRef.current = panel ? panel.getBoundingClientRect().left : 0;
+            setIsResizing(true);
+          }}
+          onDoubleClick={() => {
+            setSidebarWidth(280);
+            try { window.localStorage.setItem('tp_folder_sidebar_width', '280'); } catch (_) {}
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            e.preventDefault();
+            const next = Math.max(200, Math.min(800, sidebarWidth + (e.key === 'ArrowRight' ? 24 : -24)));
+            setSidebarWidth(next);
+            try { window.localStorage.setItem('tp_folder_sidebar_width', String(next)); } catch (_) {}
+          }}
+        />
+      )}
       {/* Sidebar Navigation (Folders) */}
       {!newDesign && isFolderSidebarVisible && (
         <>
@@ -3573,7 +3614,7 @@ Then el sistema valida la identidad.
         </div>
       </aside>
       <div 
-        onMouseDown={() => setIsResizing(true)}
+        onMouseDown={() => { resizeOriginRef.current = 0; setIsResizing(true); }}
         style={{
           width: '5px',
           cursor: 'col-resize',

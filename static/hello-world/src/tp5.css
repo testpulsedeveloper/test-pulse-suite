@@ -1031,3 +1031,17 @@ html[data-color-mode='dark'] .tp5 .tp5-btn--primary, html[data-color-mode='dark'
 @media (max-width: 760px) { .tp5 .tp5-newcase__grid3 { grid-template-columns: 1fr; } }
 .tp5 .tp5-rte__bar select.tp5-rte__block { width: auto !important; height: 28px !important; flex: 0 0 auto; }
 .tp5 .tp5-newcase .tp5-rte__hint { display: none; }
+
+/* v5.5.2 — draggable divider of the folder panel (Repositorio). A 9 px hit area sits on the
+   panel's border; a 2 px line in the primary colour shows on hover, focus and while dragging. */
+.tp5 .tp5-folders__resizer {
+  flex: 0 0 9px; width: 9px; margin: 0 -5px 0 -4px; position: relative; z-index: 5;
+  cursor: col-resize; outline: none; background: transparent;
+}
+.tp5 .tp5-folders__resizer::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px; border-radius: 2px;
+  background: transparent; transition: background-color .15s ease;
+}
+.tp5 .tp5-folders__resizer:hover::after,
+.tp5 .tp5-folders__resizer:focus-visible::after,
+.tp5 .tp5-folders__resizer.is-active::after { background: var(--tp5-primary); }

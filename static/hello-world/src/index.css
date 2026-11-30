@@ -4398,3 +4398,6 @@ html[data-color-mode='dark'] .tpl__ring--late { border-color: rgba(87, 157, 255,
   .tpl__ring { display: none; }
   .tpl__bar span { animation-duration: 3s; }
 }
+
+/* v5.5.2 — while a panel divider is being dragged: no text selection, resize cursor everywhere. */
+body.tp-col-resizing, body.tp-col-resizing * { cursor: col-resize !important; user-select: none !important; }
