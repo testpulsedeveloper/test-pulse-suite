@@ -5285,6 +5285,10 @@ resolver.define('listCycleRunsForResync', async ({ payload, context }) => {
 resolver.define('searchAssignableUsers', async ({ payload }) => {
   const { issueKey, projectKey, projectId, query } = payload || {};
   const qStr = String(query || '').trim();
+  // v5.5.3: callers that pick people FOR A PROJECT (Settings › Equipos / Editores) send
+  // `markOutside`: people found only by the site-wide fallback come back with `outside: true`,
+  // so the card can say they are not assignable in this project instead of mixing them in.
+  const markOutside = Boolean(payload?.markOutside);
   const normText = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
   const normalizeUsers = (arr) => {
@@ -5399,15 +5403,16 @@ resolver.define('searchAssignableUsers', async ({ payload }) => {
     }
 
     // 3. Fallback: general Jira user search if project/issue assignable search returned empty
+    const outside = (list) => (markOutside ? list.map(u => ({ ...u, outside: true })) : list);
     const byUserSearch = await fetchUsersFromEndpoint(
       route`/rest/api/3/user/search?query=${qStr}&maxResults=50`
     );
-    if (byUserSearch.length > 0) return filterUsersByQuery(byUserSearch, qStr).slice(0, 30);
+    if (byUserSearch.length > 0) return outside(filterUsersByQuery(byUserSearch, qStr).slice(0, 30));
 
     const allUsersFallback = await fetchUsersFromEndpoint(
       route`/rest/api/3/users/search?maxResults=200`
     );
-    return filterUsersByQuery(allUsersFallback, qStr).slice(0, 30);
+    return outside(filterUsersByQuery(allUsersFallback, qStr).slice(0, 30));
   } catch (e) {
     console.warn('[searchAssignableUsers] error:', e.message);
     return [];

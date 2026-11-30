@@ -898,7 +898,7 @@ const LifecycleView = ({ ctx }) => {
           {deliverable.kind === 'findings' && reportDocumentName(deliverable.report) && (
             <span style={styles.muted}>Documento: {reportDocumentName(deliverable.report)}</span>
           )}
-          {deliverable.team && TEAM_LABELS[deliverable.team] && <span className="ads-lozenge ads-lozenge-brand" style={{ fontSize: '10px' }}>{TEAM_LABELS[deliverable.team]}</span>}
+          {TEAM_LABELS[teamOfDeliverable(deliverable)] && <span className="ads-lozenge ads-lozenge-brand" style={{ fontSize: '10px' }}>{TEAM_LABELS[teamOfDeliverable(deliverable)]}</span>}
           <Lozenge status={deliverable.status} />
           <span style={styles.muted}>
             {[deliverable.owner, deliverable.date].filter(Boolean).join(' · ')}
@@ -958,6 +958,22 @@ const LifecycleView = ({ ctx }) => {
 
   /** Team of a person from the team lists in Settings ('' when unknown). */
   const teamOfPerson = (accountId) => (accountId ? (people.find(person => person.accountId === accountId)?.team || '') : '');
+
+  /**
+   * v5.5.3: team of a findings report. The team chosen in the form wins; a report saved without
+   * one (e.g. added before its author was put in a team in Settings › Equipos) now follows the
+   * CURRENT team of the person who added it, instead of staying "Sin equipo" forever.
+   */
+  const teamOfDeliverable = (d) => (TEAM_LABELS[d?.team] ? d.team : teamOfPerson(d?.createdBy));
+
+  /**
+   * v5.5.3: names of the people behind a "Sin equipo" group, so the admin knows exactly whom to
+   * add in Settings › Equipos. `userOf` gives { id, label } of each item.
+   */
+  const peopleWithoutTeam = (items, userOf) => [...new Set(items.map(i => userOf(i)).filter(u => u && u.id).map(u => u.label))].slice(0, 8);
+  const noTeamNote = (names) => (names.length
+    ? `Sin equipo en Configuración › Equipos: ${names.join(', ')}`
+    : 'No se sabe quién los agregó o informó');
 
   /** Opens or closes one group of a phase. Groups are open until the user closes them. */
   const toggleGroup = (key) => setCollapsedGroups(prev => ({ ...prev, [key]: !prev[key] }));
@@ -1027,6 +1043,7 @@ const LifecycleView = ({ ctx }) => {
                 <span style={{ ...styles.muted, fontWeight: 400 }}>({group.items.length} {group.items.length === 1 ? noun : nounPlural})</span>
               </button>
               {groupExtra && <span style={{ marginLeft: '8px' }}>{groupExtra(group.items)}</span>}
+              {groupMode === 'team' && !group.id && <div style={{ ...styles.muted, margin: '2px 0 4px 18px' }}>{noTeamNote(peopleWithoutTeam(group.items, userOf))}</div>}
               {open && group.items.map(renderItem)}
             </div>
           );
@@ -1083,7 +1100,7 @@ const LifecycleView = ({ ctx }) => {
         <button type="button" style={styles.linkBtn} onClick={() => setAllDocs(initiative, phase.id, false)}>Contraer todos</button>
       </span>
     ),
-    teamOf: (deliverable) => deliverable.team || '',
+    teamOf: (deliverable) => teamOfDeliverable(deliverable),
     userOf: (deliverable) => ({ id: deliverable.createdBy || '', label: authorName(deliverable.createdBy) || 'Sin registro de quién lo agregó' }),
     renderItem: (deliverable) => renderDeliverable(initiative, phase, deliverable),
     noun: 'reporte',
@@ -1757,7 +1774,7 @@ const LifecycleView = ({ ctx }) => {
     const groups = new Map();
     docs.forEach(d => {
       let id = 'all'; let label = '';
-      if (groupMode === 'team') { id = TEAM_LABELS[d.team] ? d.team : ''; label = id ? TEAM_LABELS[id] : 'Sin equipo'; }
+      if (groupMode === 'team') { id = teamOfDeliverable(d); label = TEAM_LABELS[id] ? TEAM_LABELS[id] : 'Sin equipo'; if (!TEAM_LABELS[id]) id = ''; }
       else if (groupMode === 'user') { id = d.createdBy || ''; label = authorName(d.createdBy) || 'Sin registro de quién lo agregó'; }
       if (!groups.has(id)) groups.set(id, { id, label, items: [] });
       groups.get(id).items.push(d);
@@ -1836,7 +1853,8 @@ const LifecycleView = ({ ctx }) => {
             <div className="tp5-docrow__head"><span /><span>Funcionalidad revisada</span><span>Documento (del reporte)</span><span>Responsable · entrega</span><span>Hallazgos</span><span style={{ textAlign: 'right' }}>Estado</span></div>
             {ordered.map(g => (
               <div key={g.id || 'none'} className="tp5-docgroup">
-                {g.label && <div className="tp5-docgroup__label"><strong>{g.label}</strong> · {g.items.length} {g.items.length === 1 ? 'reporte' : 'reportes'}</div>}
+                {g.label && <div className="tp5-docgroup__label"><strong>{g.label}</strong> · {g.items.length} {g.items.length === 1 ? 'reporte' : 'reportes'}
+                  {groupMode === 'team' && !g.id && <span className="tp5-subtle"> · {noTeamNote(peopleWithoutTeam(g.items, (d) => ({ id: d.createdBy || '', label: authorName(d.createdBy) })))}</span>}</div>}
                 {g.items.map(row)}
               </div>
             ))}

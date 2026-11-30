@@ -71,7 +71,7 @@ function MemberSearch({ projectId, disabled, onPick, excludeIds, v5 = false }) {
     const seq = ++seqRef.current;
     setSearching(true);
     const timer = setTimeout(() => {
-      invoke('searchAssignableUsers', { projectId, query: text })
+      invoke('searchAssignableUsers', { projectId, query: text, markOutside: true })
         .then(users => { if (seq === seqRef.current) setResults(Array.isArray(users) ? users : []); })
         .catch(() => { if (seq === seqRef.current) setResults([]); })
         .finally(() => { if (seq === seqRef.current) setSearching(false); });
@@ -93,7 +93,7 @@ function MemberSearch({ projectId, disabled, onPick, excludeIds, v5 = false }) {
               <button key={user.accountId} type="button" className="tp5-cfgperson tp5-cfgperson--pick" disabled={disabled}
                 onClick={() => { setQuery(''); setResults([]); onPick(user); }}>
                 <span className="tp5-avatar" aria-hidden="true">{String(user.displayName || '?').charAt(0).toUpperCase()}</span>
-                <span className="tp5-ellipsis">{user.displayName}</span>
+                <span className="tp5-ellipsis">{user.displayName}</span>{user.outside && <span className="tp5-subtle tp5-small" title="No aparece como asignable en este proyecto de Jira"> · fuera del proyecto</span>}
               </button>
             ))}
           </div>
@@ -115,6 +115,7 @@ function MemberSearch({ projectId, disabled, onPick, excludeIds, v5 = false }) {
               style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%', padding: '6px 9px', border: 'none', borderBottom: '1px solid var(--ds-border, #30363d)', background: 'transparent', color: 'var(--text-primary, #e6edf3)', fontSize: '0.85rem', textAlign: 'left', cursor: 'pointer' }}>
               <Avatar user={user} />
               {user.displayName}
+              {user.outside && <span style={{ ...mutedStyle, fontSize: '0.78rem' }} title="No aparece como asignable en este proyecto de Jira">· fuera del proyecto</span>}
             </button>
           ))}
         </div>

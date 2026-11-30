@@ -76,7 +76,7 @@ export default function LifecycleEditorsCard({ projectId, addNotification, v5 = 
     const seq = ++searchSeqRef.current;
     setSearching(true);
     const timer = setTimeout(() => {
-      invoke('searchAssignableUsers', { projectId, query: text })
+      invoke('searchAssignableUsers', { projectId, query: text, markOutside: true })
         .then(users => { if (seq === searchSeqRef.current) setResults(Array.isArray(users) ? users : []); })
         .catch(() => { if (seq === searchSeqRef.current) setResults([]); })
         .finally(() => { if (seq === searchSeqRef.current) setSearching(false); });
@@ -134,7 +134,7 @@ export default function LifecycleEditorsCard({ projectId, addNotification, v5 = 
                 {!searching && candidates.map(user => (
                   <button key={user.accountId} type="button" className="tp5-cfgperson tp5-cfgperson--pick" disabled={saving} onClick={() => addEditor(user)}>
                     <span className="tp5-avatar" aria-hidden="true">{String(user.displayName || '?').charAt(0).toUpperCase()}</span>
-                    <span className="tp5-strong">{user.displayName}</span><span className="tp5-link" style={{ marginLeft: 'auto' }}>Agregar</span>
+                    <span className="tp5-strong">{user.displayName}</span>{user.outside && <span className="tp5-subtle tp5-small" title="No aparece como asignable en este proyecto de Jira"> · fuera del proyecto</span>}<span className="tp5-link" style={{ marginLeft: 'auto' }}>Agregar</span>
                   </button>
                 ))}
               </div>
@@ -225,6 +225,7 @@ export default function LifecycleEditorsCard({ projectId, addNotification, v5 = 
                     >
                       <Avatar user={user} />
                       {user.displayName}
+                      {user.outside && <span style={{ ...mutedStyle, fontSize: '0.78rem' }} title="No aparece como asignable en este proyecto de Jira">· fuera del proyecto</span>}
                     </button>
                   ))}
                 </div>
