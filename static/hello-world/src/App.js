@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.5.5'}`;
+const APP_VERSION = `v${packageJson.version || '5.5.6'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -7823,6 +7823,35 @@ Then el sistema valida la identidad.
     }
   };
 
+  /**
+   * v5.5.6: unlinks a defect from a run (5.0 execution panel). Same behaviour as the ✕ of the
+   * classic view: the bug leaves the run's `linkedBugs` (saved with updateTestStatus); the bug
+   * itself is NOT deleted in Jira. If saving fails, the list goes back to how it was.
+   */
+  const handleUnlinkBug = async (test, bugKey) => {
+    if (!test || !bugKey || !selectedCycle?.id) return;
+    const before = Array.isArray(test.linkedBugs) ? test.linkedBugs : [];
+    const after = before.filter(b => b && b.key !== bugKey);
+    const apply = (list) => setCycleTests(prev => {
+      const next = prev.map(t => String(t.id) === String(test.id) ? { ...t, linkedBugs: list } : t);
+      if (perCycleCacheRef?.current) perCycleCacheRef.current[String(selectedCycle.id)] = next;
+      return next;
+    });
+    apply(after);
+    try {
+      await invoke('updateTestStatus', {
+        cycleId: selectedCycle.id,
+        testId: test.id,
+        testRunId: test?.testRunId || test?.testRunKey,
+        linkedBugs: after
+      });
+      addNotification({ type: 'success', title: 'Defecto desvinculado', description: `${bugKey} ya no está ligado a esta ejecución. El bug sigue existiendo en Jira.` });
+    } catch (err) {
+      apply(before);
+      addNotification({ type: 'error', title: 'No se pudo desvincular', description: err?.message || String(err) });
+    }
+  };
+
   const handleConfirmLinkUnlinkedBug = async () => {
     if (!linkingUnlinkedBug || !targetCycleForBug || !targetTestForBug) {
       addNotification({
@@ -8876,7 +8905,7 @@ Then el sistema valida la identidad.
 
   const renderExecutionTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando módulo de Execution..." />}>
-      <ExecutionView ctx={{ newDesign, selectedProjectId, handleSaveRunFields, handleCreateIssue, folders, testCases, _uid, _uname, addNotification, availableEnvironments, bugKeyInput, calcScheduleDays, cycleScheduleForm, cycleTests, deferredExecutionSearch, doLinkBug, execFolderFilter, execTesterFilter, execTesterFilterSource, executionChecked, executionCurrentPage, executionPageSize, executionSearchQuery, executionSortBy, executionStatusFilter, executionTestDetails, expandedExecutionTest, filteredTestCycles, findTc, folderPaths, formatScenarioHtml, formatShortDateEs, getExecVal, getStatusColor, getStatusTextColor, groupByFolder, groupToolBtnStyle, handleAddIteration, handleCaptureScreen, handleCreateBug, handleCreateIssue, handleCycleSelect, handleDeleteEvidence, handleDeleteIteration, handleIterationChange, handleOpenQrCapture, handlePreviewEvidence, handleRenameEvidence, handleRunTest, handleStopExecution, handleToggleExecutionTest, handleUpdateTestStatus, handleUploadEvidence, isAdmin, isCycleInPlan, isFolderSidebarVisible, isLoadingCycleTests, isResizing, isTestMine, isTestUnassigned, linkingBugTestId, matchesFolder, matchesTester, mergeIterationsPreservingLocal, myAccountId, openAssignModal, perCycleCacheRef, planCyclesSummary, planScheduleForm, renderGroupToolbar, renderGroupedList, runningTests, selectedCycle, selectedPlanId, setActiveTab, setBugKeyInput, setCycleTests, setExecFolderFilter, setExecTesterFilter, setExecTesterFilterSource, setExecutionChecked, setExecutionCurrentPage, setExecutionPageSize, setExecutionSearchQuery, setExecutionSortBy, setExecutionStatusFilter, setExpandedExecutionTest, setIsResizing, setLinkingBugTestId, setRefreshTrigger, setSelectedBug, setSelectedCycle, setSelectedPlanId, sidebarWidth, testCycles, testPlans, toggleFolderSidebar }} />
+      <ExecutionView ctx={{ newDesign, selectedProjectId, handleSaveRunFields, handleCreateIssue, folders, testCases, _uid, _uname, addNotification, availableEnvironments, bugKeyInput, calcScheduleDays, cycleScheduleForm, cycleTests, deferredExecutionSearch, doLinkBug, handleUnlinkBug, projectConfig, execFolderFilter, execTesterFilter, execTesterFilterSource, executionChecked, executionCurrentPage, executionPageSize, executionSearchQuery, executionSortBy, executionStatusFilter, executionTestDetails, expandedExecutionTest, filteredTestCycles, findTc, folderPaths, formatScenarioHtml, formatShortDateEs, getExecVal, getStatusColor, getStatusTextColor, groupByFolder, groupToolBtnStyle, handleAddIteration, handleCaptureScreen, handleCreateBug, handleCreateIssue, handleCycleSelect, handleDeleteEvidence, handleDeleteIteration, handleIterationChange, handleOpenQrCapture, handlePreviewEvidence, handleRenameEvidence, handleRunTest, handleStopExecution, handleToggleExecutionTest, handleUpdateTestStatus, handleUploadEvidence, isAdmin, isCycleInPlan, isFolderSidebarVisible, isLoadingCycleTests, isResizing, isTestMine, isTestUnassigned, linkingBugTestId, matchesFolder, matchesTester, mergeIterationsPreservingLocal, myAccountId, openAssignModal, perCycleCacheRef, planCyclesSummary, planScheduleForm, renderGroupToolbar, renderGroupedList, runningTests, selectedCycle, selectedPlanId, setActiveTab, setBugKeyInput, setCycleTests, setExecFolderFilter, setExecTesterFilter, setExecTesterFilterSource, setExecutionChecked, setExecutionCurrentPage, setExecutionPageSize, setExecutionSearchQuery, setExecutionSortBy, setExecutionStatusFilter, setExpandedExecutionTest, setIsResizing, setLinkingBugTestId, setRefreshTrigger, setSelectedBug, setSelectedCycle, setSelectedPlanId, sidebarWidth, testCycles, testPlans, toggleFolderSidebar }} />
     </Suspense>
   );
 

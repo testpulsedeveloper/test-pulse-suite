@@ -13,6 +13,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { router } from '@forge/bridge';
+import { invoke } from '../utils/queryClient';
 import { normalizeUiStatus } from '../utils/constants';
 import { adfToHtml, sanitizeHtml } from '../utils/adfUtils';
 import { CLOSURE_REASONS, closureOf } from '../utils/cycleClosure';
@@ -51,11 +52,39 @@ function EvChip({ ev, onOpen, onDelete, disabled }) {
   );
 }
 
+/** Tone of a severity name: critical / high in red, medium in amber, the rest neutral. */
+const severityTone = (sev) => {
+  const s = String(sev || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/(crit|bloq|block|highest|urgen|alt|high|mayor|major|s1|s2)/.test(s)) return 'danger';
+  if (/(med|normal|moder|s3)/.test(s)) return 'warning';
+  return 'neutral';
+};
+
+/** v5.5.6 — one linked defect: key, title, severity and a two-click "Desvincular". */
+function BugRow5({ bug, onOpen, onUnlink }) {
+  const [confirming, setConfirming] = useState(false);
+  useEffect(() => { if (!confirming) return undefined; const t = setTimeout(() => setConfirming(false), 4000); return () => clearTimeout(t); }, [confirming]);
+  const sev = bug.severity && !/^sin definir$/i.test(String(bug.severity)) ? String(bug.severity) : '';
+  return (
+    <div className="tp5-bugrow tp5-bugrow--linked">
+      <button type="button" className="tp5-bugrow__open" title="Ver detalle del defecto" onClick={onOpen}>
+        <span className="tp5-mono">{bug.key}</span><span className="tp5-ellipsis">{bug.summary || ''}</span>
+      </button>
+      {sev
+        ? <span className={`tp5-loz tp5-loz--${severityTone(sev)}`} title="Severidad">{sev.toUpperCase()}</span>
+        : <span className="tp5-loz tp5-loz--neutral" title="El bug no tiene severidad en Jira">SIN SEVERIDAD</span>}
+      {onUnlink && (confirming
+        ? <button type="button" className="tp5-bugrow__unlink is-confirm" onClick={() => { setConfirming(false); onUnlink(); }}>¿Desvincular?</button>
+        : <button type="button" className="tp5-bugrow__unlink" aria-label={`Desvincular ${bug.key}`} title="Desvincular de esta ejecución (el bug no se borra)" onClick={() => setConfirming(true)}>✕</button>)}
+    </div>
+  );
+}
+
 /** Run panel of one case (Lateral / Amplio / Flotante). */
 function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
   const {
     runningTests, handleRunTest, handleStopExecution, handleUpdateTestStatus, handleSaveRunFields, handleUploadEvidence,
-    handleCaptureScreen, handleOpenQrCapture, handleCreateBug, doLinkBug, handleAddIteration, handlePreviewEvidence,
+    handleCaptureScreen, handleOpenQrCapture, handleCreateBug, doLinkBug, handleUnlinkBug, handleAddIteration, handlePreviewEvidence,
     setSelectedBug, findTc, handleIterationChange, handleDeleteIteration, handleDeleteEvidence, formatScenarioHtml
   } = ctx;
   const iterFileRef = useRef(null);
@@ -93,6 +122,23 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
   const stepSt = steps.map((_, idx) => resultOf(idx + 1).status);
   const suggested = stepSt.includes('Failed') ? 'Failed' : stepSt.includes('Blocked') ? 'Blocked' : (steps.length && stepSt.every(s => s === 'Passed') ? 'Passed' : null);
   const bugs = (test.linkedBugs || []).filter(b => b && b.key);
+  // v5.5.6: severity of linked bugs saved before it was stored with the link (or linked by
+  // hand): read once from Jira with getBugsBatch (cached ~2 min by the query client).
+  const [sevByKey, setSevByKey] = useState({});
+  const missingSev = bugs.filter(b => !b.severity || /^sin definir$/i.test(String(b.severity))).map(b => b.key).join(',');
+  useEffect(() => {
+    if (!missingSev) return undefined;
+    let cancelled = false;
+    invoke('getBugsBatch', { keys: missingSev.split(','), config: ctx.projectConfig || null })
+      .then(map => {
+        if (cancelled || !map || typeof map !== 'object') return;
+        const next = {};
+        Object.values(map).forEach(b => { if (b?.key && b.severity) next[b.key] = b.severity; });
+        setSevByKey(prev => ({ ...prev, ...next }));
+      })
+      .catch(() => { /* keeps "Sin severidad" */ });
+    return () => { cancelled = true; };
+  }, [missingSev]);
   const iterations = Array.isArray(test.iterations) ? test.iterations : [];
   // As in the classic view: evidences that belong to an iteration are listed in that
   // iteration's row, not again in the case's general evidence list.
@@ -229,12 +275,10 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
   const bugsBlock = (
     <section className={wide ? 'tp5-card tp5-sidecard' : 'tp5-casepanel__sec'}>
       <h3 className="tp5-sec-title">Defectos{bugs.length ? ` · ${bugs.length}` : ''}</h3>
-      {bugs.map(b => (
-        <button key={b.key} type="button" className="tp5-bugrow" onClick={() => setSelectedBug && setSelectedBug(b)}>
-          <span className="tp5-mono">{b.key}</span><span className="tp5-ellipsis">{b.summary || ''}</span>
-          {b.priority && <span className="tp5-loz tp5-loz--danger">{String(b.priority?.name || b.priority).toUpperCase()}</span>}
-        </button>
-      ))}
+      {/* v5.5.6: each defect shows its SEVERITY (not Jira's priority) and can be unlinked from
+          the run (two clicks, like evidences). Unlinking never deletes the bug in Jira. */}
+      {bugs.map(b => <BugRow5 key={b.key} bug={sevByKey[b.key] && (!b.severity || /^sin definir$/i.test(String(b.severity))) ? { ...b, severity: sevByKey[b.key] } : b} onOpen={() => setSelectedBug && setSelectedBug(b)}
+        onUnlink={handleUnlinkBug && !cycleClosure ? () => handleUnlinkBug(test, b.key) : null} />)}
       <div className="tp5-btnrow">
         <button type="button" className="tp5-chip tp5-chip--danger" onClick={() => handleCreateBug(test)}>Reportar bug</button>
         {linking ? (

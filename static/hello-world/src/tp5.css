@@ -1054,3 +1054,12 @@ html[data-color-mode='dark'] .tp5 .tp5-btn--primary, html[data-color-mode='dark'
 .tp5 .tp5-cyclepick__item { display: flex; align-items: center; gap: 8px; padding: 4px 2px; min-width: 0; }
 .tp5 .tp5-cyclepick__item .tp5-ellipsis { flex: 1; min-width: 0; }
 .tp5 .tp5-cyclepick__group { margin: 8px 0 2px; }
+
+/* v5.5.6 — linked defect row of the execution panel: open area + severity + unlink. */
+.tp5 .tp5-bugrow--linked { cursor: default; padding: 6px 8px 6px 12px; gap: 8px; }
+.tp5 .tp5-bugrow__open { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; border: 0; background: none; padding: 4px 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.tp5 .tp5-bugrow__open:hover .tp5-ellipsis { text-decoration: underline; }
+.tp5 .tp5-bugrow--linked .tp5-loz { margin-left: 0; flex-shrink: 0; }
+.tp5 .tp5-bugrow__unlink { flex-shrink: 0; border: 1px solid transparent; background: none; color: var(--tp5-danger-text); border-radius: 6px; padding: 2px 8px; font: 600 12px var(--tp5-font); cursor: pointer; }
+.tp5 .tp5-bugrow__unlink:hover { background: var(--tp5-surface); border-color: var(--tp5-danger-border); }
+.tp5 .tp5-bugrow__unlink.is-confirm { background: var(--tp5-danger); color: var(--tp5-on-solid); }
