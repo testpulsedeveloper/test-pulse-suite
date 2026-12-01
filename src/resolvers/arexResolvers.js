@@ -1025,6 +1025,26 @@ export function registerArexResolvers(resolver) {
     console.log(`[arex] knowledge saved project=${projectId} pages=${clean.pages.length} by=${context?.accountId || 'unknown'}`);
     return { knowledge: clean };
   });
+  // v5.16.2 — downloads ONE Confluence attachment as the user and returns it in base64, so the
+  // browser can extract its text. Done here because Confluence answers the download with a
+  // redirect to its file service, which the browser inside the app cannot follow. The file is
+  // not stored anywhere.
+  resolver.define('downloadConfluenceAttachment', async ({ payload, context }) => {
+    const pageId = String(payload?.pageId || '');
+    const attachmentId = String(payload?.attachmentId || '').replace(/^att/, '');
+    if (!/^\d+$/.test(pageId) || !/^\d+$/.test(attachmentId)) return { error: 'Datos inválidos.' };
+    const metaRes = await api.asUser().requestConfluence(route`/wiki/api/v2/attachments/${'att' + attachmentId}`, { headers: { Accept: 'application/json' } });
+    if (!metaRes.ok) return { error: metaRes.status === 403 || metaRes.status === 401 ? 'No tienes permiso para ver ese adjunto (o Test Pulse aún no tiene el permiso de adjuntos).' : `Confluence no encontró el adjunto (HTTP ${metaRes.status}).` };
+    const meta = await metaRes.json();
+    const size = Number(meta?.fileSize) || 0;
+    if (size > 5 * 1024 * 1024) return { error: 'El adjunto pesa más de 5 MB: descárgalo y súbelo con "Cargar archivo".' };
+    const res = await api.asUser().requestConfluence(route`/wiki/rest/api/content/${pageId}/child/attachment/${'att' + attachmentId}/download`);
+    if (!res.ok) return { error: `No se pudo descargar el adjunto (HTTP ${res.status}).` };
+    const buffer = Buffer.from(await res.arrayBuffer());
+    console.log(`[arex] attachment downloaded page=${pageId} att=${attachmentId} bytes=${buffer.length} by=${context?.accountId || 'unknown'}`);
+    return { filename: String(meta?.title || 'adjunto'), mediaType: String(meta?.mediaType || ''), base64: buffer.toString('base64') };
+  });
+
   // v5.14.0 — knowledge-base files (project administrators).
   resolver.define('saveArexKbFile', async ({ payload, context }) => {
     const projectId = await projectIdOf(payload?.projectId);

@@ -31,7 +31,7 @@ import { summarizeInitiative } from '../utils/initiativeSummary';
 import { openArexChat, arexOpenNotice } from '../utils/arex';
 import { backlogGate } from '../utils/arexGate';
 import { extractDocText, extractKbText, DOC_FILE_ACCEPT } from '../utils/docTextExtract';
-import { listPageAttachments, downloadAttachment, pageIdOfUrl } from '../utils/confluenceAttachments';
+import { listPageAttachments, downloadAttachment, pageIdOfUrl, withTimeout } from '../utils/confluenceAttachments';
 
 const PHASES = [
   { id: 'plan', number: '01', title: 'Planear', subtitle: 'Estrategia', deliverable: 'Plan de QA' },
@@ -655,7 +655,7 @@ const LifecycleView = ({ ctx }) => {
       }
       setAttachPick(null);
       const file = await downloadAttachment(pageId, chosen);
-      const { text, truncated } = await extractKbText(file);
+      const { text, truncated } = await withTimeout(extractKbText(file), 90000, `Leer "${chosen.title}"`);
       const res = await invoke('saveArexDocFile', { docRef: docRefOf(initiative, d), text, filename: chosen.title });
       if (!res || res.error) throw new Error(res?.error || 'No se guardó el adjunto.');
       addNotification({ type: 'success', title: `Adjunto cargado: ${chosen.title}`, description: `${text.length.toLocaleString('es-MX')} caracteres${truncated ? ' (se tomaron los primeros 200 mil)' : ''}. AREX lo analizará en la siguiente ronda.` });

@@ -13,7 +13,7 @@
 import React, { useEffect, useState } from 'react';
 import { invoke } from '../utils/queryClient';
 import { extractKbText, KB_FILE_ACCEPT } from '../utils/docTextExtract';
-import { listPageAttachments, downloadAttachment, pageIdOfUrl } from '../utils/confluenceAttachments';
+import { listPageAttachments, downloadAttachment, pageIdOfUrl, withTimeout } from '../utils/confluenceAttachments';
 
 export default function ArexKnowledgeCard({ projectId, addNotification }) {
   const [data, setData] = useState(null);      // { knowledge, canManage }
@@ -81,7 +81,7 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
           setSyncing(`Leyendo ${att.title}…`);
           try {
             const file = await downloadAttachment(id, att);
-            const { text: t, sheets } = await extractKbText(file);
+            const { text: t, sheets } = await withTimeout(extractKbText(file), 90000, `Leer "${att.title}"`);
             const res = await invoke('saveArexKbFile', { projectId, text: t, filename: att.title, sheets });
             if (!res || res.error) throw new Error(res?.error || 'No se guardó.');
             latest = res.files || latest;

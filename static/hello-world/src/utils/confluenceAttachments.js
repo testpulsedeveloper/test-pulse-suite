@@ -8,6 +8,13 @@
  * Needs the app permission read:attachment:confluence.
  */
 import { requestConfluence } from '@forge/bridge';
+import { invoke } from './queryClient';
+
+/** v5.16.2: no step may stay "Leyendo…" forever: after `ms` it fails with a clear message. */
+export const withTimeout = (promise, ms, what) => Promise.race([
+  promise,
+  new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} tardó demasiado (más de ${Math.round(ms / 1000)} s). Inténtalo de nuevo o descarga el archivo y súbelo con "Cargar archivo".`)), ms))
+]);
 
 export const SUPPORTED_ATTACHMENT = /\.(xlsx|csv|docx|pdf|txt|md)$/i;
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -17,7 +24,7 @@ export const pageIdOfUrl = (url) => (String(url || '').match(/\/pages\/(\d+)/) |
 
 /** Attachments of a page: [{ id, title, mediaType, fileSize, downloadLink, supported }]. */
 export async function listPageAttachments(pageId) {
-  const res = await requestConfluence(`/wiki/api/v2/pages/${encodeURIComponent(pageId)}/attachments?limit=50`, { headers: { Accept: 'application/json' } });
+  const res = await withTimeout(requestConfluence(`/wiki/api/v2/pages/${encodeURIComponent(pageId)}/attachments?limit=50`, { headers: { Accept: 'application/json' } }), 30000, 'Buscar los adjuntos');
   if (!res.ok) throw new Error(res.status === 403 || res.status === 401 ? 'Test Pulse aún no tiene permiso para leer adjuntos de Confluence o no puedes ver esa página.' : `Confluence no listó los adjuntos (HTTP ${res.status}).`);
   const data = await res.json();
   return (data?.results || []).map(a => ({
@@ -26,19 +33,16 @@ export async function listPageAttachments(pageId) {
   }));
 }
 
-/** Downloads one attachment as a File (so the same text readers as an upload can be used). */
+/**
+ * Downloads one attachment as a File (so the same text readers as an upload can be used).
+ * v5.16.2: through Test Pulse's server — Confluence answers downloads with a redirect to its file
+ * service that the browser inside the app cannot follow (the request hung with no error).
+ */
 export async function downloadAttachment(pageId, att) {
-  const tries = [
-    `/wiki/rest/api/content/${encodeURIComponent(pageId)}/child/attachment/${encodeURIComponent(att.id)}/download`,
-    att.downloadLink ? `/wiki${att.downloadLink.startsWith('/') ? '' : '/'}${att.downloadLink}` : null
-  ].filter(Boolean);
-  let last = '';
-  for (const path of tries) {
-    try {
-      const res = await requestConfluence(path);
-      if (res.ok) return new File([await res.arrayBuffer()], att.title, { type: att.mediaType || 'application/octet-stream' });
-      last = `HTTP ${res.status}`;
-    } catch (e) { last = e?.message || String(e); }
-  }
-  throw new Error(`No se pudo descargar "${att.title}" (${last}).`);
+  const res = await withTimeout(invoke('downloadConfluenceAttachment', { pageId: String(pageId), attachmentId: String(att.id) }), 90000, `Descargar "${att.title}"`);
+  if (!res || res.error || !res.base64) throw new Error(res?.error || `No se pudo descargar "${att.title}".`);
+  const bin = atob(res.base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], res.filename || att.title, { type: res.mediaType || att.mediaType || 'application/octet-stream' });
 }
