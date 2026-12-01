@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.8.1'}`;
+const APP_VERSION = `v${packageJson.version || '5.8.2'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -9013,7 +9013,7 @@ Then el sistema valida la identidad.
   const renderLifecycleTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando ciclo de vida..." />}>
       {/* isActive (v4.30.2): the view is kept mounted, so it needs to know when it is shown again. */}
-      <LifecycleView ctx={{ newDesign, addNotification, isAdmin, selectedProjectId, isActive: activeTab === 'lifecycle', refreshSignal: lifecycleRefreshSignal }} />
+      <LifecycleView ctx={{ newDesign, openArexItem, addNotification, isAdmin, selectedProjectId, isActive: activeTab === 'lifecycle', refreshSignal: lifecycleRefreshSignal }} />
     </Suspense>
   );
 

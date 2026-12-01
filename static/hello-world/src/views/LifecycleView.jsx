@@ -28,6 +28,7 @@ import { designTotals, designState, reportDocumentName } from '../utils/designTo
 // Test Pulse 5.0 (v4.43.0): Go / No-Go recommendation in 05 Liberar.
 import GoNoGoCard from '../components/GoNoGoCard';
 import { summarizeInitiative } from '../utils/initiativeSummary';
+import { openArexChat, arexOpenNotice } from '../utils/arex';
 
 const PHASES = [
   { id: 'plan', number: '01', title: 'Planear', subtitle: 'Estrategia', deliverable: 'Plan de QA' },
@@ -515,6 +516,42 @@ const LifecycleView = ({ ctx }) => {
   // v4.25.0: groups the user closed in phases 02/03 ("initiative:phase:mode:group" → true).
   const [collapsedGroups, setCollapsedGroups] = useState({});
   // How phases 02 and 03 group their items: 'team', 'user' or 'none' (remembered in this browser).
+  // v5.8.2 — AREX 5.0 on the epics and stories of 03 Construir (5.0 design). In 5.0 there is no
+  // Trazabilidad menu, so this is where stories and epics live: ✨ Generar casos (stories),
+  // ✨ Refinar (both) and the proposals waiting for review.
+  const [arexPending, setArexPending] = useState([]);
+  const [arexTick, setArexTick] = useState(0);
+  useEffect(() => {
+    if (!ctx.newDesign || !isActive || !selectedProjectId) return undefined;
+    let cancelled = false;
+    invoke('getArexPending', { projectId: selectedProjectId })
+      .then(res => { if (!cancelled) setArexPending(Array.isArray(res?.items) ? res.items : []); })
+      .catch(() => { if (!cancelled) setArexPending([]); });
+    return () => { cancelled = true; };
+  }, [ctx.newDesign, isActive, selectedProjectId, arexTick]);
+  const askArex = async (prompt) => { const n = arexOpenNotice(await openArexChat(prompt)); if (n) addNotification(n); };
+  /** ✨ buttons of one epic / story row. */
+  const arexActions = (key, isEpic) => {
+    if (!ctx.newDesign || !key) return null;
+    const k = String(key).toUpperCase();
+    const pend = arexPending.filter(p => p.issueKey === k);
+    const batch = pend.find(p => p.kind === 'cases');
+    const sug = pend.find(p => p.kind !== 'cases');
+    const done = () => setArexTick(t => t + 1);
+    return (
+      <span className="tp5-arexrow" style={{ flex: '0 0 auto' }}>
+        {batch && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={() => ctx.openArexItem(k, 'cases', done)}>Ver {batch.count || ''} casos propuestos</button>}
+        {sug && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => ctx.openArexItem(k, sug.kind, done)}>Revisar sugerencia</button>}
+        {!isEpic && (
+          <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title="AREX 5.0 genera casos happy path, negativos y de borde / límite para esta historia; tú eliges cuáles crear y en qué carpeta"
+            onClick={() => askArex(`Genera los casos de prueba de la historia ${k}: happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto, sin duplicar los que ya tiene, y guarda la propuesta.`)}>✨ Generar casos</button>
+        )}
+        <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title={`AREX 5.0 refina la ${isEpic ? 'épica' : 'historia'} con la plantilla del proyecto`}
+          onClick={() => askArex(`Refina la ${isEpic ? 'épica' : 'historia'} ${k}: léela, conserva su contenido, ajústala a la plantilla del proyecto y guarda la sugerencia.`)}>✨ Refinar</button>
+      </span>
+    );
+  };
+
   const [groupMode, setGroupMode] = useState(() => {
     try { return localStorage.getItem('tp_lifecycle_group') || 'team'; } catch (e) { return 'team'; }
   });
@@ -1300,6 +1337,7 @@ const LifecycleView = ({ ctx }) => {
             : <span className="ads-lozenge" style={{ flex: '0 0 auto', fontSize: '10px', background: '#FFECEB', color: '#AE2A19' }}>{story.uatCases ? 'Sin casos QA' : 'Sin casos'}</span>}
           {story.uatCases > 0 && <span style={{ flex: '0 0 auto', ...styles.muted }}>{story.uatCases} UAT</span>}
           <StateTag runs={story.runs || noRuns} />
+          {arexActions(story.key, false)}
         </div>
       ));
     };
@@ -1330,6 +1368,7 @@ const LifecycleView = ({ ctx }) => {
         {!isEpic && !item.cases && <span className="ads-lozenge" style={{ flex: '0 0 auto', fontSize: '10px', background: '#FFECEB', color: '#AE2A19' }}>Sin casos</span>}
         {groupMode !== 'user' && item.reporter?.displayName && <span style={{ flex: '0 0 auto', ...styles.muted }}>Informador: {item.reporter.displayName}</span>}
         <StateTag runs={item.runs || noRuns} />
+        {arexActions(item.key, isEpic)}
         {canEdit && (
           <button type="button" style={{ ...styles.linkBtn, color: '#AE2A19' }} disabled={!!busy}
             onClick={() => handleRemoveKey(initiative, isEpic ? 'epicKeys' : 'storyKeys', item.key)}>Quitar</button>
