@@ -62,7 +62,8 @@ export default function ArexReview5({ issueKey, invoke, addNotification, onClose
   };
 
   return (
-    <div className="tp5-modal-backdrop" onClick={onClose}>
+    // v5.7.3: above the case / run panels (they sit at z-index 1000), so it never opens behind them.
+    <div className="tp5-modal-backdrop" style={{ zIndex: 3000 }} onClick={onClose}>
       <div className="tp5-modal tp5-arexreview" role="dialog" aria-modal="true" aria-label={`Sugerencia de AREX para ${issueKey}`} onClick={e => e.stopPropagation()}>
         <div className="tp5-modal__head">
           <span className="tp5-arexbadge" aria-hidden="true">✨</span>

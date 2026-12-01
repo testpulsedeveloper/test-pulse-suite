@@ -41,7 +41,7 @@ const s = (id, label, kind, required, hint = '') => ({ id, label, kind, required
  */
 export const DEFAULT_AREX_TEMPLATES = {
   case: {
-    guidance: 'Rol TL. Título (Summary): "[QA] - DOMINIO_MODULO_Accion_Condicion" (ej. [QA] - POS_VTA_Cancelacion_Abono_Mismo_Dia). Encabezado con Objetivo, Rol / Usuario, Nivel de Prueba, Tipo de Prueba, Tipo de Ejecución e Insumos. Formato: lógica de negocio / financiera / fiscal / API / backend → BDD; UI / navegación / hardware → Tradicional (acción | resultado esperado); en empate, si hay lógica de negocio va en BDD y la navegación como insumo o nota. BDD: Feature + Scenario (o Scenario Outline con Examples cuando hay variantes; la tabla lleva una columna Resultado_Esperado y mínimo 3 combinaciones: feliz, negativa y límite). Palabras clave Given / When / Then / And (o Dado / Cuando / Entonces / Y). Trazabilidad: HU/Épica o "Pendiente de asignación".',
+    guidance: 'Rol TL. Título (Summary): "[QA] - DOMINIO_MODULO_Accion_Condicion" (ej. [QA] - POS_VTA_Cancelacion_Abono_Mismo_Dia). Encabezado con Objetivo, Rol / Usuario, Nivel de Prueba, Tipo de Prueba, Tipo de Ejecución e Insumos. Formato: lógica de negocio / financiera / fiscal / API / backend → BDD; UI / navegación / hardware → Tradicional (acción | resultado esperado); en empate, si hay lógica de negocio va en BDD y la navegación como insumo o nota. BDD: Feature + Scenario (o Scenario Outline con Examples cuando hay variantes; la tabla lleva una columna Resultado_Esperado). Un caso tiene UN tipo de cobertura (happy path, negativo o borde/límite): sus variantes de datos son todas de ese mismo tipo. Palabras clave Given / When / Then / And (o Dado / Cuando / Entonces / Y). Trazabilidad: HU/Épica o "Pendiente de asignación".',
     requireOneOf: [['escenarios_bdd', 'pasos']],
     sections: [
       s('objetivo', 'Objetivo', 'field', true, 'Qué valida el caso, en una frase.'),
@@ -52,7 +52,7 @@ export const DEFAULT_AREX_TEMPLATES = {
       s('insumos', 'Insumos', 'field', true, 'Precondiciones físicas y lógicas: transacciones, credenciales, terminal, datos.'),
       s('escenarios_bdd', 'Escenarios (BDD)', 'feature', false, 'Feature / Scenario Outline / Given / When / Then / And / Examples con su tabla | col | col |.'),
       s('pasos', 'Pasos (Tradicional)', 'steps', false, 'Una línea por paso: acción | resultado esperado.'),
-      s('tabla_datos', 'Tabla de datos', 'table', false, 'Para formato Tradicional con variantes: encabezado y mínimo 3 filas, con columna Resultado_Esperado.'),
+      s('tabla_datos', 'Tabla de datos', 'table', false, 'Para formato Tradicional con variantes del MISMO tipo de cobertura del caso; columna Resultado_Esperado.'),
       s('etiquetas', 'Etiquetas de cobertura', 'list', false, '@happy_path @negative @edge_case @smoke @regression @data_driven'),
       s('trazabilidad', 'Trazabilidad', 'field', false, 'Clave de la HU / Épica o "Pendiente de asignación".')
     ]
@@ -389,4 +389,19 @@ export function lostContentErrors(template, before, after) {
     if (sec.kind === 'steps' && lines(a).length < lines(b).length) errors.push(`"${sec.label}": el caso tiene ${lines(b).length} paso(s) y la propuesta ${lines(a).length}. No elimines pasos existentes.`);
   });
   return errors;
+}
+
+// v5.7.3: refining keeps the case's coverage type. A happy path case only gets happy path
+// variants; negative and edge cases belong in their own cases (created from the story).
+const COVERAGE_TAGS = ['@happy_path', '@negative', '@edge_case'];
+const coverageTagsOf = (text) => COVERAGE_TAGS.filter(t => String(text || '').toLowerCase().includes(t));
+
+/** Errors when a refinement adds a coverage tag the case did not have (e.g. @negative to a happy path). */
+export function coverageChangeErrors(before, after) {
+  const was = new Set(Object.values(before || {}).flatMap(coverageTagsOf));
+  if (!was.size) return [];
+  const added = [...new Set(Object.values(after || {}).flatMap(coverageTagsOf))].filter(t => !was.has(t));
+  return added.length
+    ? [`El caso es de cobertura ${[...was].join(', ')} y la propuesta agrega ${added.join(', ')}. Al refinar se conserva el tipo de cobertura: las variantes nuevas deben ser del mismo tipo. Si falta otra cobertura, recomiéndala en tu respuesta (se crea como caso aparte desde la historia).`]
+    : [];
 }

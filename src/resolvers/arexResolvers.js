@@ -30,7 +30,7 @@ import { normalizeProjectRef, canAccessProject, canAdministerProject, Authorizat
 import {
   AREX_KINDS, AREX_KIND_LABELS, AREX_SUGGESTION_PROP, templatesOf, sanitizeTemplate,
   validateSections, sectionsToAdf, bugDraftOf, templateForAgent,
-  adfToAgentText, parseCurrentSections, lostContentErrors
+  adfToAgentText, parseCurrentSections, lostContentErrors, coverageChangeErrors
 } from '../utils/arexTemplates.js';
 
 // v5.7.2: what "refinar" means, sent with every read so the agent behaves the same every time.
@@ -39,7 +39,9 @@ const REFINE_RULES = [
   'Parte de currentSections (el contenido actual ya ordenado por Test Pulse en las secciones de la plantilla) y de unsorted (lo que no se pudo ubicar: acomódalo en la sección que corresponda).',
   'Conserva el formato actual del caso (si ya es BDD sigue en BDD; si es Tradicional, sigue Tradicional) salvo que esté vacío.',
   'Conserva TODOS los escenarios, pasos y filas de datos existentes y su orden; puedes corregir redacción, ortografía y claridad.',
-  'Solo agrega lo que falte para cumplir la plantilla (secciones obligatorias vacías, cobertura negativa o de límite). Lo nuevo va al final de su sección.',
+  'Conserva el TIPO DE COBERTURA del caso (happy path, negativo o borde/límite; se ve en sus etiquetas, título u objetivo). Si agregas variantes a la tabla o a Examples, que sean del MISMO tipo: un caso happy path solo recibe variantes happy path.',
+  'NO agregues escenarios ni filas de otro tipo de cobertura. Si notas que falta cobertura negativa o de límite, solo recomiéndala en tu respuesta: esos casos se crean aparte desde la historia.',
+  'Solo agrega lo que falte para cumplir la plantilla (secciones obligatorias vacías). Lo nuevo va al final de su sección.',
   'Si un dato no está en el caso ni en las historias ligadas, escribe "Pendiente de definición"; nunca lo inventes.',
   'Guarda la sugerencia directamente con "Guardar sugerencia de AREX" (no cambia nada hasta que la persona la revise en Test Pulse) y después responde SOLO con: lista breve de cambios y "Revísala en Test Pulse".'
 ];
@@ -196,7 +198,8 @@ export async function arexSaveSuggestion(payload, context) {
   const check = validateSections(template, payload?.sectionsJson);
   // v5.7.2: a refinement may add or reword, never drop existing scenarios, rows or steps.
   if (check.ok && kind !== 'bug') {
-    const lost = lostContentErrors(template, parseCurrentSections(template, issue.fields?.description).sections, check.sections);
+    const beforeSections = parseCurrentSections(template, issue.fields?.description).sections;
+    const lost = [...lostContentErrors(template, beforeSections, check.sections), ...(kind === 'case' ? coverageChangeErrors(beforeSections, check.sections) : [])];
     if (lost.length) { check.ok = false; check.errors.push(...lost); }
   }
   if (!check.ok) {

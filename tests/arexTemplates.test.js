@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adfToAgentText, parseCurrentSections, lostContentErrors, tableRows, DEFAULT_AREX_TEMPLATES, templatesOf, sanitizeTemplate, validateSections, sectionsToAdf, bugDraftOf, templateForAgent } from '../src/utils/arexTemplates.js';
+import { coverageChangeErrors, adfToAgentText, parseCurrentSections, lostContentErrors, tableRows, DEFAULT_AREX_TEMPLATES, templatesOf, sanitizeTemplate, validateSections, sectionsToAdf, bugDraftOf, templateForAgent } from '../src/utils/arexTemplates.js';
 
 const caseTpl = DEFAULT_AREX_TEMPLATES.case;
 // Header fields of a made-up case.
@@ -148,4 +148,10 @@ test('a refinement that drops scenarios or Examples rows is rejected', () => {
   assert.match(lostContentErrors(caseTpl, before, emptied).join(' '), /Insumos/);
   const more = { ...before, escenarios_bdd: `${before.escenarios_bdd}\n      | Puntos | Puntos |` };
   assert.deepEqual(lostContentErrors(caseTpl, before, more), []);
+});
+
+test('refining keeps the coverage type: a happy path case cannot gain negative variants', () => {
+  assert.match(coverageChangeErrors({ etiquetas: '@happy_path @regression' }, { etiquetas: '@happy_path @negative' }).join(' '), /@negative/);
+  assert.deepEqual(coverageChangeErrors({ etiquetas: '@happy_path' }, { etiquetas: '@happy_path @smoke' }), []);
+  assert.deepEqual(coverageChangeErrors({ objetivo: 'sin etiquetas' }, { etiquetas: '@negative' }), []);
 });
