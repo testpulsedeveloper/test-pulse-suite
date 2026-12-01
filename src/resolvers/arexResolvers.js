@@ -1,0 +1,311 @@
+/**
+ * arexResolvers.js — AREX 5.0, the Rovo agent of Test Pulse (v5.7.0).
+ *
+ * Two halves:
+ *
+ * 1. ROVO ACTIONS (called by the agent while it talks with someone in Rovo):
+ *      arexGetTemplate    — the project's template for a case / story / epic / bug, with the
+ *                           exact section ids the agent must fill;
+ *      arexGetIssue       — the content of an issue to refine (a test case, story or epic) or of a
+ *                           failed Test Run (result, comment, steps, its case and the acceptance
+ *                           criteria of the linked stories);
+ *      arexSaveSuggestion — saves the agent's proposal AS A SUGGESTION. It is validated against
+ *                           the template first; if it does not follow it, the errors go back to
+ *                           the agent so it fixes them. Nothing is written into the issue itself.
+ *
+ * 2. TEST PULSE RESOLVERS (the person reviews the suggestion inside Test Pulse):
+ *      getArexTemplates / saveArexTemplates — Configuración › AREX 5.0 (admins edit);
+ *      getArexPending   — suggestions waiting for review in the project;
+ *      getArexSuggestion / applyArexSuggestion / discardArexSuggestion.
+ *
+ * Authorization: every Jira call is `.asUser()`, so Jira itself decides what the person may read
+ * and edit. Saving a suggestion writes an issue property, which needs "Edit issues" on that issue.
+ * Inputs sent by the agent are treated as untrusted (they come from a language model): keys are
+ * validated, sizes are bounded, and nothing is trusted for permissions.
+ * Logs carry ids, kinds and counts only — never the text.
+ */
+import api, { route } from '@forge/api';
+import { kvs as storage } from '@forge/kvs';
+import { normalizeProjectRef, canAccessProject, canAdministerProject, AuthorizationError } from '../utils/authz.js';
+import { adfToPlainText } from '../utils/testCaseText.js';
+import {
+  AREX_KINDS, AREX_KIND_LABELS, AREX_SUGGESTION_PROP, templatesOf, sanitizeTemplate,
+  validateSections, sectionsToAdf, bugDraftOf, templateForAgent
+} from '../utils/arexTemplates.js';
+
+const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' };
+const KEY_RX = /^[A-Z][A-Z0-9_]*-\d+$/;
+const RUN_PROP = 'testpulse-run-data';
+const MAX_PENDING = 200;
+const MAX_TEXT = 12000;
+
+const templatesKey = (projectId) => `arexTemplates_${projectId}`;
+const pendingKey = (projectId) => `arexPending_${projectId}`;
+const plain = (adf) => adfToPlainText(adf).text.slice(0, MAX_TEXT);
+const cleanKey = (v) => String(v || '').trim().toUpperCase();
+
+/** Numeric project id of a key or id, read as the user (cached for this invocation). */
+const _projectIds = new Map();
+async function projectIdOf(ref) {
+  const r = normalizeProjectRef(ref);
+  if (!r) return null;
+  if (/^\d+$/.test(String(r))) return String(r);
+  if (_projectIds.has(r)) return _projectIds.get(r);
+  const res = await api.asUser().requestJira(route`/rest/api/3/project/${String(r)}`, { headers: { Accept: 'application/json' } });
+  const id = res.ok ? String((await res.json()).id || '') : null;
+  if (id) _projectIds.set(r, id);
+  return id;
+}
+
+async function projectTemplates(projectId) {
+  return templatesOf(await storage.get(templatesKey(projectId)));
+}
+
+/** What kind of item an issue is, for AREX: run, case, story, epic or bug. */
+function kindOf(issue) {
+  if (issue?.properties?.[RUN_PROP]) return 'run';
+  const t = issue?.fields?.issuetype || {};
+  const name = String(t.name || '').toLowerCase();
+  if (Number(t.hierarchyLevel) >= 1 || /epic|épica|epica/.test(name)) return 'epic';
+  if (/test ?run|ejecuci/.test(name)) return 'run';
+  if (/test|caso|prueba/.test(name)) return 'case';
+  if (/bug|defect|defecto|error|incidente/.test(name)) return 'bug';
+  if (/story|historia|hu\b/.test(name)) return 'story';
+  return 'story';
+}
+
+/** Text of long custom fields whose name looks like steps / preconditions / expected results. */
+function stepFieldsText(issue) {
+  const names = issue?.names || {};
+  const out = [];
+  Object.entries(issue?.fields || {}).forEach(([id, value]) => {
+    if (!/^customfield_/.test(id) || !value) return;
+    const name = String(names[id] || '');
+    if (!/(precondi|paso|step|resultado|expected|esperado)/i.test(name)) return;
+    const text = typeof value === 'object' ? plain(value) : String(value).slice(0, MAX_TEXT);
+    if (text.trim()) out.push({ field: name, text });
+  });
+  return out;
+}
+
+async function addPending(projectId, entry) {
+  const key = pendingKey(projectId);
+  const list = (await storage.get(key)) || [];
+  const next = [entry, ...(Array.isArray(list) ? list : []).filter(x => x.issueKey !== entry.issueKey)].slice(0, MAX_PENDING);
+  await storage.set(key, next);
+}
+async function removePending(projectId, issueKey) {
+  const key = pendingKey(projectId);
+  const list = (await storage.get(key)) || [];
+  await storage.set(key, (Array.isArray(list) ? list : []).filter(x => x.issueKey !== issueKey));
+}
+
+// ─────────────────────────────── Rovo actions ───────────────────────────────
+
+/** Issue key from the action inputs or, when the person is on an issue, from its context. */
+const keyFromPayload = (payload) => cleanKey(payload?.issueKey || payload?.context?.jira?.issueKey);
+
+export async function arexGetTemplate(payload) {
+  const kind = String(payload?.kind || '').toLowerCase();
+  if (!AREX_KINDS.includes(kind)) return { error: `kind debe ser uno de: ${AREX_KINDS.join(', ')}.` };
+  const issueKey = keyFromPayload(payload);
+  let projectId = null;
+  if (KEY_RX.test(issueKey)) {
+    const issue = await readIssueSafe(issueKey, ['project']);
+    projectId = issue?.fields?.project?.id ? String(issue.fields.project.id) : null;
+  }
+  const templates = projectId ? await projectTemplates(projectId) : templatesOf(null);
+  console.log(`[arex] template kind=${kind} project=${projectId || 'default'}`);
+  return templateForAgent(kind, templates[kind]);
+}
+
+export async function arexGetIssue(payload) {
+  const issueKey = keyFromPayload(payload);
+  if (!KEY_RX.test(issueKey)) return { error: 'Indica la clave de la incidencia, por ejemplo CUQ-123.' };
+  const issue = await readIssueSafe(issueKey, ['summary', 'description', 'issuetype', 'project', 'status', 'issuelinks', '*all'], [RUN_PROP], true);
+  if (!issue) return { error: `No encontré ${issueKey} o no tienes permiso para verla.` };
+  const kind = kindOf(issue);
+  const base = {
+    key: issue.key, kind, issueType: issue.fields?.issuetype?.name || '', project: issue.fields?.project?.key || '',
+    summary: issue.fields?.summary || '', status: issue.fields?.status?.name || '', description: plain(issue.fields?.description)
+  };
+  if (kind === 'case') base.stepFields = stepFieldsText(issue);
+  if (kind === 'run') {
+    const run = issue.properties?.[RUN_PROP] || {};
+    base.run = {
+      status: run.status || '', comment: String(run.comment || '').slice(0, 4000),
+      stepResults: (Array.isArray(run.stepResults) ? run.stepResults : []).slice(0, 100).map(r => ({ paso: r.i, estado: r.status, obtenido: String(r.actual || '').slice(0, 500) })),
+      testCaseKey: run.testCaseKey || ''
+    };
+    const caseKey = cleanKey(run.testCaseKey);
+    if (KEY_RX.test(caseKey)) {
+      const tc = await readIssueSafe(caseKey, ['summary', 'description', 'issuelinks', '*all'], [], true);
+      if (tc) {
+        base.testCase = { key: tc.key, summary: tc.fields?.summary || '', description: plain(tc.fields?.description), stepFields: stepFieldsText(tc) };
+        // Acceptance criteria live in the stories the case covers (first three links).
+        const storyKeys = (tc.fields?.issuelinks || []).map(l => (l.outwardIssue || l.inwardIssue)).filter(Boolean)
+          .filter(i => !/test|bug|defect/i.test(String(i.fields?.issuetype?.name || ''))).map(i => i.key).slice(0, 3);
+        base.linkedStories = [];
+        for (const k of storyKeys) {
+          const st = await readIssueSafe(k, ['summary', 'description']);
+          if (st) base.linkedStories.push({ key: st.key, summary: st.fields?.summary || '', description: plain(st.fields?.description) });
+        }
+      }
+    }
+    base.suggestedKind = 'bug';
+  } else {
+    base.suggestedKind = kind === 'bug' ? 'bug' : kind;
+  }
+  console.log(`[arex] read ${issue.key} kind=${kind}`);
+  return base;
+}
+
+export async function arexSaveSuggestion(payload, context) {
+  const issueKey = keyFromPayload(payload);
+  const kind = String(payload?.kind || '').toLowerCase();
+  if (!KEY_RX.test(issueKey)) return { ok: false, errors: ['issueKey inválido (ejemplo: CUQ-123).'] };
+  if (!AREX_KINDS.includes(kind)) return { ok: false, errors: [`kind debe ser uno de: ${AREX_KINDS.join(', ')}.`] };
+  const issue = await readIssueSafe(issueKey, ['project', 'issuetype', 'summary'], [RUN_PROP]);
+  if (!issue) return { ok: false, errors: [`No encontré ${issueKey} o no tienes permiso para verla.`] };
+  const actual = kindOf(issue);
+  if (kind === 'bug' && actual !== 'run') return { ok: false, errors: ['Los borradores de bug se guardan sobre el Test Run fallido (usa la clave del Run).'] };
+  if (kind !== 'bug' && actual === 'run') return { ok: false, errors: ['Esa clave es un Test Run: para refinar usa la clave del caso, la historia o la épica.'] };
+  const projectId = String(issue.fields?.project?.id || '');
+  const template = (await projectTemplates(projectId))[kind];
+  const check = validateSections(template, payload?.sectionsJson);
+  if (!check.ok) {
+    console.log(`[arex] rejected ${issueKey} kind=${kind} errors=${check.errors.length}`);
+    return { ok: false, errors: check.errors, howToFix: 'Corrige estos puntos y vuelve a llamar a "Guardar sugerencia de AREX". No cambies los ids de las secciones.' };
+  }
+  const summary = String(payload?.summary || '').trim().slice(0, 255);
+  const value = {
+    kind, sections: check.sections, summary, status: 'pending', agent: 'AREX 5.0',
+    createdAt: new Date().toISOString(), createdBy: context?.principal?.accountId || context?.accountId || null
+  };
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${AREX_SUGGESTION_PROP}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(value) });
+  if (!res.ok) return { ok: false, errors: [res.status === 403 ? `No tienes permiso para editar ${issueKey}.` : `Jira no guardó la sugerencia (HTTP ${res.status}).`] };
+  await addPending(projectId, { issueKey, kind, createdAt: value.createdAt });
+  console.log(`[arex] saved ${issueKey} kind=${kind} project=${projectId}`);
+  return {
+    ok: true,
+    message: kind === 'bug'
+      ? `Borrador de bug guardado en ${issueKey}. La persona lo abre en Test Pulse › Ejecución (panel del Run) con "Usar borrador de AREX" y crea el bug desde ahí.`
+      : `Sugerencia guardada en ${issueKey}. La persona la revisa en Test Pulse (Inicio › Sugerencias de AREX o en el propio ${AREX_KIND_LABELS[kind].toLowerCase()}) y decide si la aplica.`
+  };
+}
+
+/** readIssue that never throws (Rovo shows errors as text). `names` adds the field names. */
+async function readIssueSafe(issueKey, fields, properties = [], names = false) {
+  try {
+    const f = fields.join(',');
+    const p = properties.join(',');
+    const res = names
+      ? await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=${f}&properties=${p}&expand=names`, { headers: { Accept: 'application/json' } })
+      : await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=${f}&properties=${p}`, { headers: { Accept: 'application/json' } });
+    return res.ok ? await res.json() : null;
+  } catch (e) {
+    console.warn(`[arex] read failed ${issueKey}: ${e?.message}`);
+    return null;
+  }
+}
+
+// ─────────────────────────── Test Pulse resolvers ───────────────────────────
+
+export function registerArexResolvers(resolver) {
+  resolver.define('getArexTemplates', async ({ payload, context }) => {
+    const projectId = await projectIdOf(payload?.projectId);
+    if (!projectId || !(await canAccessProject(projectId, context))) throw new AuthorizationError('FORBIDDEN', 'No tienes acceso a este proyecto.');
+    const [templates, canManage] = await Promise.all([projectTemplates(projectId), canAdministerProject(projectId, context)]);
+    return { templates, canManage, labels: AREX_KIND_LABELS };
+  });
+
+  resolver.define('saveArexTemplates', async ({ payload, context }) => {
+    const projectId = await projectIdOf(payload?.projectId);
+    if (!projectId || !(await canAdministerProject(projectId, context))) throw new AuthorizationError('FORBIDDEN', 'Solo un administrador del proyecto puede cambiar las plantillas de AREX.');
+    const raw = payload?.templates && typeof payload.templates === 'object' ? payload.templates : {};
+    const out = {};
+    AREX_KINDS.forEach(k => { if (raw[k]) out[k] = sanitizeTemplate(k, raw[k]); });
+    await storage.set(templatesKey(projectId), out);
+    console.log(`[arex] templates saved project=${projectId} kinds=${Object.keys(out).join(',')} by=${context?.accountId || 'unknown'}`);
+    return { templates: templatesOf(out) };
+  });
+
+  // Pending suggestions of the project, with title and type read AS THE VIEWER (issues they
+  // cannot see are left out).
+  resolver.define('getArexPending', async ({ payload, context }) => {
+    const projectId = await projectIdOf(payload?.projectId);
+    if (!projectId || !(await canAccessProject(projectId, context))) throw new AuthorizationError('FORBIDDEN', 'No tienes acceso a este proyecto.');
+    const list = ((await storage.get(pendingKey(projectId))) || []).slice(0, 100);
+    if (!list.length) return { items: [] };
+    const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST', headers: JSON_HEADERS,
+      body: JSON.stringify({ jql: `key in (${list.map(i => i.issueKey).join(',')})`, fields: ['summary', 'issuetype'], maxResults: 100 })
+    });
+    if (!res.ok) return { items: [] };
+    const byKey = new Map(((await res.json()).issues || []).map(i => [i.key, i]));
+    return {
+      items: list.filter(i => byKey.has(i.issueKey)).map(i => ({ ...i, summary: byKey.get(i.issueKey).fields?.summary || '', issueType: byKey.get(i.issueKey).fields?.issuetype?.name || '' }))
+    };
+  });
+
+  // One suggestion with what is needed to review it: the current text, the proposed text (and
+  // its ADF preview) and, for a bug, the draft for "Reportar bug".
+  resolver.define('getArexSuggestion', async ({ payload }) => {
+    const issueKey = cleanKey(payload?.issueKey);
+    if (!KEY_RX.test(issueKey)) return { error: 'Clave inválida.' };
+    const issue = await readIssueSafe(issueKey, ['summary', 'description', 'project'], [AREX_SUGGESTION_PROP]);
+    if (!issue) return { error: 'No se encontró la incidencia o no tienes permiso para verla.' };
+    const sug = issue.properties?.[AREX_SUGGESTION_PROP];
+    if (!sug || sug.status !== 'pending') return { suggestion: null };
+    const template = (await projectTemplates(String(issue.fields?.project?.id || '')))[sug.kind];
+    return {
+      suggestion: {
+        ...sug,
+        labels: Object.fromEntries(template.sections.map(x => [x.id, x.label])),
+        order: template.sections.map(x => x.id),
+        adf: sectionsToAdf(template, sug.sections),
+        ...(sug.kind === 'bug' ? { bugDraft: { summary: sug.summary || '', ...bugDraftOf(sug.sections) } } : {})
+      },
+      current: { summary: issue.fields?.summary || '', description: plain(issue.fields?.description) }
+    };
+  });
+
+  // Applies a case / story / epic suggestion to the issue: replaces or appends to the
+  // description (and, if asked, takes the proposed summary). Done AS THE USER.
+  resolver.define('applyArexSuggestion', async ({ payload, context }) => {
+    const issueKey = cleanKey(payload?.issueKey);
+    if (!KEY_RX.test(issueKey)) return { error: 'Clave inválida.' };
+    const mode = payload?.mode === 'append' ? 'append' : 'replace';
+    const issue = await readIssueSafe(issueKey, ['summary', 'description', 'project'], [AREX_SUGGESTION_PROP]);
+    const sug = issue?.properties?.[AREX_SUGGESTION_PROP];
+    if (!sug || sug.status !== 'pending') return { error: 'La sugerencia ya no está disponible.' };
+    if (sug.kind === 'bug') return { error: 'Un borrador de bug se usa desde "Reportar bug" en Ejecución.' };
+    const projectId = String(issue.fields?.project?.id || '');
+    const template = (await projectTemplates(projectId))[sug.kind];
+    const proposed = sectionsToAdf(template, sug.sections);
+    const current = issue.fields?.description && issue.fields.description.type === 'doc' ? issue.fields.description : null;
+    const description = mode === 'append' && current
+      ? { type: 'doc', version: 1, content: [...(current.content || []), { type: 'rule' }, ...proposed.content] }
+      : proposed;
+    const fields = { description };
+    if (payload?.applySummary && sug.summary) fields.summary = String(sug.summary).slice(0, 255);
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ fields }) });
+    if (!res.ok) return { error: res.status === 403 ? 'No tienes permiso para editar esta incidencia.' : `Jira no guardó el cambio (HTTP ${res.status}).` };
+    await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${AREX_SUGGESTION_PROP}`, { method: 'DELETE' }).catch(() => null);
+    await removePending(projectId, issueKey).catch(() => null);
+    console.log(`[arex] applied ${issueKey} kind=${sug.kind} mode=${mode} summary=${fields.summary ? 'yes' : 'no'} by=${context?.accountId || 'unknown'}`);
+    return { success: true };
+  });
+
+  resolver.define('discardArexSuggestion', async ({ payload, context }) => {
+    const issueKey = cleanKey(payload?.issueKey);
+    if (!KEY_RX.test(issueKey)) return { error: 'Clave inválida.' };
+    const issue = await readIssueSafe(issueKey, ['project']);
+    if (!issue) return { error: 'No se encontró la incidencia o no tienes permiso para verla.' };
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${AREX_SUGGESTION_PROP}`, { method: 'DELETE' });
+    if (!res.ok && res.status !== 404) return { error: res.status === 403 ? 'No tienes permiso para editar esta incidencia.' : `No se pudo descartar (HTTP ${res.status}).` };
+    await removePending(String(issue.fields?.project?.id || ''), issueKey).catch(() => null);
+    console.log(`[arex] discarded ${issueKey} by=${context?.accountId || 'unknown'}`);
+    return { success: true };
+  });
+}

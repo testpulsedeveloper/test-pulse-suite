@@ -59,6 +59,9 @@ import { registerEnvDowntimeResolvers } from './resolvers/envDowntimeResolvers.j
 import { registerCycleClosureResolvers } from './resolvers/cycleClosureResolvers.js';
 import { registerBugSeverityResolvers } from './resolvers/bugSeverityResolvers.js';
 import { registerBugCreateResolvers } from './resolvers/bugCreateResolvers.js';
+import { registerArexResolvers } from './resolvers/arexResolvers.js';
+// v5.7.0: handlers of the AREX 5.0 Rovo actions (declared as functions in manifest.yml).
+export { arexGetTemplate, arexGetIssue, arexSaveSuggestion } from './resolvers/arexResolvers.js';
 import { mergeClosure } from './utils/cycleClosure.js';
 import { keepLinkedBug } from './utils/bugLinks.js';
 import { registerBugResolvers } from './resolvers/bugResolvers.js';
@@ -492,6 +495,7 @@ registerEnvDowntimeResolvers(resolver);
 registerCycleClosureResolvers(resolver);
 registerBugSeverityResolvers(resolver);
 registerBugCreateResolvers(resolver);
+registerArexResolvers(resolver);
 
 // v5.0.0 — who goes back to the classic view (or returns to 5.0) and from which screen, to know
 // what to polish before the classic view is retired on 14 Dec 2026. Writes only to the logs and

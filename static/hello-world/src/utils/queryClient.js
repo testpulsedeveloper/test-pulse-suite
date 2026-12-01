@@ -340,6 +340,8 @@ const TP_REPOSITORY_PRESERVED_ON_EXEC_MUTATION = new Set([
 
 // Explicit write/mutation resolvers that modify state and should invalidate cache
 const TP_MUTATION_RESOLVERS = new Set([
+  // v5.7.0: applying an AREX suggestion rewrites the issue description.
+  'applyArexSuggestion',
   'setConfig',
   'saveReportAutomationConfig',
   'saveBulkMapping',

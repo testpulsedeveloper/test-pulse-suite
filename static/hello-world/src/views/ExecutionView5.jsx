@@ -14,6 +14,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { router } from '@forge/bridge';
 import { invoke } from '../utils/queryClient';
+import { arexPrompts } from '../utils/arex';
 import { normalizeUiStatus } from '../utils/constants';
 import { adfToHtml, sanitizeHtml } from '../utils/adfUtils';
 import { CLOSURE_REASONS, closureOf } from '../utils/cycleClosure';
@@ -122,6 +123,19 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
   const stepSt = steps.map((_, idx) => resultOf(idx + 1).status);
   const suggested = stepSt.includes('Failed') ? 'Failed' : stepSt.includes('Blocked') ? 'Blocked' : (steps.length && stepSt.every(s => s === 'Passed') ? 'Passed' : null);
   const bugs = (test.linkedBugs || []).filter(b => b && b.key);
+  // v5.7.0 — AREX 5.0: bug draft waiting on this Test Run (written by the agent in Rovo).
+  const runKey = String(test.testRunKey || '');
+  const [arexDraft, setArexDraft] = useState(false);
+  const [arexTick, setArexTick] = useState(0);
+  useEffect(() => {
+    setArexDraft(false);
+    if (!runKey) return undefined;
+    let cancelled = false;
+    invoke('getArexSuggestion', { issueKey: runKey })
+      .then(res => { if (!cancelled && res?.suggestion?.kind === 'bug') setArexDraft(true); })
+      .catch(() => { /* no banner */ });
+    return () => { cancelled = true; };
+  }, [runKey, arexTick]);
   // v5.5.6: severity of linked bugs saved before it was stored with the link (or linked by
   // hand): read once from Jira with getBugsBatch (cached ~2 min by the query client).
   const [sevByKey, setSevByKey] = useState({});
@@ -272,15 +286,29 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
     </section>
   );
 
+  const failedRun = ['Failed', 'Blocked'].includes(normalizeUiStatus(test.status));
   const bugsBlock = (
     <section className={wide ? 'tp5-card tp5-sidecard' : 'tp5-casepanel__sec'}>
       <h3 className="tp5-sec-title">Defectos{bugs.length ? ` · ${bugs.length}` : ''}</h3>
+      {arexDraft && (
+        <div className="tp5-arexbanner" role="status">
+          <span className="tp5-arexbadge" aria-hidden="true">✨</span>
+          <span><strong>AREX 5.0 preparó un borrador de bug</strong> para este Run.</span>
+          <span className="tp5-btnrow">
+            <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={() => ctx.setArexReview && ctx.setArexReview({ issueKey: runKey, run: test, onApplied: () => setArexTick(t => t + 1) })}>Revisar borrador</button>
+          </span>
+        </div>
+      )}
       {/* v5.5.6: each defect shows its SEVERITY (not Jira's priority) and can be unlinked from
           the run (two clicks, like evidences). Unlinking never deletes the bug in Jira. */}
       {bugs.map(b => <BugRow5 key={b.key} bug={sevByKey[b.key] && (!b.severity || /^sin definir$/i.test(String(b.severity))) ? { ...b, severity: sevByKey[b.key] } : b} onOpen={() => setSelectedBug && setSelectedBug(b)}
         onUnlink={handleUnlinkBug && !cycleClosure ? () => handleUnlinkBug(test, b.key) : null} />)}
       <div className="tp5-btnrow">
         <button type="button" className="tp5-chip tp5-chip--danger" onClick={() => handleCreateBug(test)}>Reportar bug</button>
+        {failedRun && runKey && ctx.askArex && (
+          <button type="button" className="tp5-arexbtn" title="Abrir AREX 5.0 en Rovo para preparar el bug de este Run con la plantilla del proyecto"
+            onClick={() => ctx.askArex(arexPrompts.bugFromRun(runKey))}>✨ Bug con AREX</button>
+        )}
         {linking ? (
           <span className="tp5-chipadd">
             <input type="text" value={bugKey} autoFocus placeholder="CLAVE-123" aria-label="Clave del bug" onChange={e => setBugKey(e.target.value.toUpperCase())}

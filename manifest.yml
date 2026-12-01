@@ -17,6 +17,77 @@ modules:
       # v5.5.1: Test Pulse logo (pulse that ends in a check) next to the title in Jira menus.
       icon: resource:main;testpulse-icon.svg
       layout: blank
+  # v5.7.0: AREX 5.0, the Rovo agent of Test Pulse. It refines test cases, stories and epics
+  # with the project's templates and turns a failed Test Run into a bug draft. Everything it
+  # writes is a SUGGESTION that a person reviews and applies inside Test Pulse.
+  rovo:agent:
+    - key: arex-5
+      name: AREX 5.0
+      description: Agente de calidad de Test Pulse. Refina casos de prueba, historias y épicas con las plantillas del proyecto y prepara borradores de bug desde un Test Run fallido.
+      icon: resource:main;testpulse-icon.svg
+      prompt: resource:arex;arex-prompt.txt
+      conversationStarters:
+        - Refina el caso de prueba CUQ-123 con la plantilla del proyecto
+        - Revisa la historia CUQ-45 y propón reglas, NFRs y dependencias
+        - Prepara el borrador de bug del Test Run fallido CUQ-678
+      actions:
+        - arex-get-issue
+        - arex-get-template
+        - arex-save-suggestion
+  action:
+    - key: arex-get-issue
+      name: Leer incidencia para AREX
+      function: arexGetIssue
+      actionVerb: GET
+      description: Lee un caso de prueba, historia, épica o Test Run de Test Pulse (para un Run fallido incluye resultados por paso, el caso y los criterios de las historias ligadas). Úsala antes de proponer cualquier refinamiento o borrador de bug.
+      inputs:
+        issueKey:
+          title: Clave de la incidencia
+          type: string
+          required: true
+          description: Clave de Jira, por ejemplo CUQ-123.
+    - key: arex-get-template
+      name: Obtener plantilla de AREX
+      function: arexGetTemplate
+      actionVerb: GET
+      description: Devuelve la plantilla estandarizada del proyecto (secciones con id, formato y si son obligatorias) para un caso de prueba (case), historia (story), épica (epic) o bug. Úsala SIEMPRE antes de redactar.
+      inputs:
+        kind:
+          title: Tipo
+          type: string
+          required: true
+          description: Uno de case, story, epic, bug.
+        issueKey:
+          title: Clave de la incidencia
+          type: string
+          required: false
+          description: Clave de la incidencia para usar la plantilla de su proyecto.
+    - key: arex-save-suggestion
+      name: Guardar sugerencia de AREX
+      function: arexSaveSuggestion
+      actionVerb: UPDATE
+      description: Guarda la propuesta como SUGERENCIA para que la persona la revise en Test Pulse (no modifica la incidencia). Valida la propuesta contra la plantilla; si responde ok false, corrige los errores y vuelve a llamarla.
+      inputs:
+        issueKey:
+          title: Clave de la incidencia
+          type: string
+          required: true
+          description: Caso, historia o épica a refinar; para un borrador de bug, la clave del Test Run fallido.
+        kind:
+          title: Tipo
+          type: string
+          required: true
+          description: Uno de case, story, epic, bug.
+        sectionsJson:
+          title: Secciones (JSON)
+          type: string
+          required: true
+          description: 'Objeto JSON con los ids de la plantilla como claves y el texto de cada sección como valor, por ejemplo {"objetivo": "...", "pasos": "Abrir caja | Se muestra la venta"}.'
+        summary:
+          title: Título propuesto
+          type: string
+          required: false
+          description: Título sugerido (opcional).
   scheduledTrigger:
     - key: automated-report-trigger
       function: scheduledReportHandler
@@ -76,6 +147,12 @@ modules:
   function:
     - key: resolver
       handler: index.handler
+    - key: arexGetIssue
+      handler: index.arexGetIssue
+    - key: arexGetTemplate
+      handler: index.arexGetTemplate
+    - key: arexSaveSuggestion
+      handler: index.arexSaveSuggestion
     - key: scheduledReportHandler
       handler: index.scheduledReportHandler
     - key: mobileUploadHandler
@@ -90,6 +167,9 @@ modules:
 resources:
   - key: main
     path: static/hello-world/build
+  # v5.7.0: instructions (prompt) of the AREX 5.0 Rovo agent.
+  - key: arex
+    path: rovo
 permissions:
   scopes:
     - read:jira-work

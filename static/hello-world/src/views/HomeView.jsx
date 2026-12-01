@@ -65,8 +65,21 @@ const countIssues = async (jql) => {
 export default function HomeView({ ctx }) {
   const {
     testCycles, testPlans, projects, selectedProjectId, projectConfig,
-    onNavigate, onOpenCycle, isActive
+    onNavigate, onOpenCycle, isActive, onOpenArexReview
   } = ctx;
+
+  // v5.7.0 — suggestions of AREX 5.0 waiting for review in this project (read while Inicio is open).
+  const [arexItems, setArexItems] = useState([]);
+  const [arexTick, setArexTick] = useState(0);
+  useEffect(() => {
+    if (!isActive || !selectedProjectId) return undefined;
+    let cancelled = false;
+    invoke('getArexPending', { projectId: selectedProjectId })
+      .then(res => { if (!cancelled) setArexItems(Array.isArray(res?.items) ? res.items : []); })
+      .catch(() => { if (!cancelled) setArexItems([]); });
+    return () => { cancelled = true; };
+  }, [isActive, selectedProjectId, arexTick]);
+  const AREX_KIND = { case: 'Caso', story: 'Historia', epic: 'Épica', bug: 'Bug (Run)' };
 
   // Recomputed only when the cycle list changes (not on every App re-render).
   const summary = useMemo(() => buildHomeSummary(testCycles), [testCycles]);
@@ -275,6 +288,22 @@ export default function HomeView({ ctx }) {
                 </span>
               </button>
             ))}
+            {arexItems.length > 0 && (
+              <>
+                <span className="tp5-eyebrow" style={{ marginTop: 8 }}>✨ Sugerencias de AREX · {arexItems.length}</span>
+                {arexItems.slice(0, 6).map(it => (
+                  <button type="button" key={it.issueKey} className="tp5-todo"
+                    onClick={() => (it.kind === 'bug' ? onNavigate('execution') : onOpenArexReview && onOpenArexReview(it.issueKey, () => setArexTick(t => t + 1)))}
+                    title={it.kind === 'bug' ? 'Los borradores de bug se usan desde el Run en Ejecución' : 'Revisar y decidir si se aplica'}>
+                    <span className="tp5-tile tp5-tile--brand">{AREX_KIND[it.kind] ? AREX_KIND[it.kind].charAt(0) : '✨'}</span>
+                    <span className="tp5-todo__text">
+                      <span className="tp5-strong tp5-ellipsis">{it.issueKey} · {it.summary}</span>
+                      <span className="tp5-subtle tp5-small">{AREX_KIND[it.kind] || 'Sugerencia'}{it.kind === 'bug' ? ' · ábrelo desde el Run en Ejecución' : ' · revisar'}</span>
+                    </span>
+                  </button>
+                ))}
+              </>
+            )}
           </section>
         </div>
 

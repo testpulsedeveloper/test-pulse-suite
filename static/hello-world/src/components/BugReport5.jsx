@@ -64,7 +64,7 @@ function UserField({ value, onChange, invoke, projectId, label }) {
 const MAX_EXTRA = 8; // extra files per bug (each ≤ 10 MB)
 const readAsDataUrl = (file) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); });
 
-export default function BugReport5({ test: runArg, details, cycle, cycleTests = [], environments = [], projectId, projectConfig, findTc, invoke, addNotification, onClose, onCreated, onOpenJiraForm }) {
+export default function BugReport5({ test: runArg, details, cycle, cycleTests = [], environments = [], projectId, projectConfig, findTc, invoke, addNotification, onClose, onCreated, onOpenJiraForm, draft = null }) {
   const fromRun = Boolean(runArg);
   const test = runArg || {};
   // Kind of problem and, for environment incidents, which environment / component failed.
@@ -106,8 +106,13 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
     };
   }, [details, test, caseSummary, tc]);
 
-  const [summary, setSummary] = useState(prefill.summary);
-  const [tpl, setTpl] = useState({ actual: prefill.actual, expected: prefill.expected, precondition: prefill.precondition, steps: prefill.steps, testData: prefill.testData, frequency: 'Siempre' });
+  // v5.7.0: a bug draft written by AREX 5.0 wins over what is read from the run (the person still
+  // reviews every field before creating the bug).
+  const [summary, setSummary] = useState((draft && draft.summary) || prefill.summary);
+  const [tpl, setTpl] = useState(draft ? {
+    actual: draft.actual || prefill.actual, expected: draft.expected || prefill.expected, precondition: draft.precondition || prefill.precondition,
+    steps: draft.steps || prefill.steps, testData: draft.testData || prefill.testData, frequency: FREQUENCIES.find(f => String(draft.frequency || '').toLowerCase().startsWith(f.toLowerCase().slice(0, 5))) || 'Siempre'
+  } : { actual: prefill.actual, expected: prefill.expected, precondition: prefill.precondition, steps: prefill.steps, testData: prefill.testData, frequency: 'Siempre' });
   const evidences = useMemo(() => {
     const all = [...(test.evidences || []), ...(test.iterations || []).flatMap(it => it.evidences || [])].filter(e => e && typeof e === 'object' && e.id);
     const seen = new Set();

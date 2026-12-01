@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.6.1'}`;
+const APP_VERSION = `v${packageJson.version || '5.7.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -68,6 +68,8 @@ const HomeView = React.lazy(() => import('./views/HomeView'));
 import CaseHistory5 from './components/CaseHistory5';
 import EvidenceViewer5 from './components/EvidenceViewer5';
 import BugReport5 from './components/BugReport5';
+import ArexReview5 from './components/ArexReview5';
+import { openArexChat, arexPrompts, arexOpenNotice } from './utils/arex';
 // v4.23.0: form to create and edit Test Cases inside Design (replaces Jira's own screens).
 const TestCaseEditor = React.lazy(() => import('./components/TestCaseEditor'));
 const ReportAutomationModal = React.lazy(() => import('./components/ReportAutomationModal'));
@@ -3042,6 +3044,8 @@ Then el sistema valida la identidad.
             <span className={`tp5-loz ${isAuto ? 'tp5-loz--brand' : 'tp5-loz--neutral'}`}>{isAuto ? 'AUTO' : 'MANUAL'}</span>
             {isFloat && <span className="tp5-subtle tp5-small tp5-ellipsis">Arrastra para mover · esquina inferior para cambiar el tamaño</span>}
             <span className="tp5-casepanel__tools">
+              {/* v5.7.0: AREX 5.0 refines the case with the project's template (in Rovo). */}
+              <button type="button" className="tp5-arexbtn" title="Abrir AREX 5.0 en Rovo para refinar este caso con la plantilla del proyecto" onClick={() => askArex(arexPrompts.refineCase(selectedTestCase.key))}>✨ Refinar con AREX</button>
               <PanelDockSwitcher dockPosition={dockPosition} onChange={setDockPosition} />
               <button type="button" className="tp5-iconbtn" aria-label="Cerrar detalle" onClick={close}>
                 <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
@@ -3050,6 +3054,13 @@ Then el sistema valida la identidad.
           </div>
           <div className="tp5-casepanel__scroll">
             <div className="tp5-casepanel__title"><EditableCaseTitle edit={caseEdit} summary={selectedTestCase.summary} /></div>
+            {repoArexKey === String(selectedTestCase.key) && (
+              <div className="tp5-arexbanner" role="status">
+                <span className="tp5-arexbadge" aria-hidden="true">✨</span>
+                <span><strong>AREX 5.0 propuso una versión refinada</strong> de este caso con la plantilla del proyecto.</span>
+                <span className="tp5-btnrow"><button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={() => setArexReview({ issueKey: selectedTestCase.key, onApplied: () => { setRepoArexTick(t => t + 1); loadTestCaseDetails(selectedTestCase.id); } })}>Revisar sugerencia</button></span>
+              </div>
+            )}
             <div className="tp5-subtle tp5-small">
               {modalEpicReq?.reqKey && <>Historia <button type="button" className="tp5-link tp5-link--plain" onClick={() => openTraceabilityItemModal('requirement', modalEpicReq.reqKey)}>{modalEpicReq.reqKey}</button> · </>}
               {modalEpicReq?.epicKey && <>Épica <button type="button" className="tp5-link tp5-link--plain" onClick={() => openTraceabilityItemModal('epic', modalEpicReq.epicKey)}>{modalEpicReq.epicSummary || modalEpicReq.epicKey}</button> · </>}
@@ -7685,13 +7696,32 @@ Then el sistema valida la identidad.
   // v5.1.0: Test Pulse's own "Reportar bug" panel (BugReport5). null = closed; { test } = open,
   // where `test` is the run it comes from, or null when opened from Ejecución's header (v5.1.1).
   const [bugReport, setBugReport] = useState(null);
+  // v5.7.0 — AREX 5.0: the suggestion being reviewed ({ issueKey, run? }) and a helper for the ✨
+  // buttons (opens the agent in Rovo with the request written).
+  const [arexReview, setArexReview] = useState(null);
+  const askArex = async (prompt) => { const notice = arexOpenNotice(await openArexChat(prompt)); if (notice) addNotification(notice); };
+  // Pending AREX suggestion of the case open in Repositorio (one light read when it opens).
+  const [repoArexKey, setRepoArexKey] = useState('');
+  const [repoArexTick, setRepoArexTick] = useState(0);
+  useEffect(() => {
+    const key = newDesign && selectedTestCase?.key ? String(selectedTestCase.key) : '';
+    setRepoArexKey('');
+    if (!key) return undefined;
+    let cancelled = false;
+    invoke('getArexSuggestion', { issueKey: key })
+      .then(res => { if (!cancelled && res?.suggestion) setRepoArexKey(key); })
+      .catch(() => { /* no banner */ });
+    return () => { cancelled = true; };
+  }, [newDesign, selectedTestCase?.key, repoArexTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * "Reportar bug". 5.0 opens Test Pulse's own panel (the tester never leaves the app); the
    * classic view, and the panel's fallback for fields Test Pulse cannot fill, use Jira's dialog.
    */
-  const handleCreateBug = (test) => {
-    if (newDesign) { setBugReport({ test: test || null }); return; }
+  // v5.7.0: `draft` pre-fills the form with a bug draft written by AREX 5.0 (from `arexKey`, the
+  // failed Test Run that holds it); the draft is discarded once the bug exists.
+  const handleCreateBug = (test, draft = null, arexKey = '') => {
+    if (newDesign) { setBugReport({ test: test || null, draft, arexKey }); return; }
     openJiraBugModal(test);
   };
 
@@ -8916,7 +8946,7 @@ Then el sistema valida la identidad.
 
   const renderExecutionTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando módulo de Execution..." />}>
-      <ExecutionView ctx={{ newDesign, selectedProjectId, handleSaveRunFields, handleCreateIssue, folders, testCases, _uid, _uname, addNotification, availableEnvironments, bugKeyInput, calcScheduleDays, cycleScheduleForm, cycleTests, deferredExecutionSearch, doLinkBug, handleUnlinkBug, projectConfig, execFolderFilter, execTesterFilter, execTesterFilterSource, executionChecked, executionCurrentPage, executionPageSize, executionSearchQuery, executionSortBy, executionStatusFilter, executionTestDetails, expandedExecutionTest, filteredTestCycles, findTc, folderPaths, formatScenarioHtml, formatShortDateEs, getExecVal, getStatusColor, getStatusTextColor, groupByFolder, groupToolBtnStyle, handleAddIteration, handleCaptureScreen, handleCreateBug, handleCreateIssue, handleCycleSelect, handleDeleteEvidence, handleDeleteIteration, handleIterationChange, handleOpenQrCapture, handlePreviewEvidence, handleRenameEvidence, handleRunTest, handleStopExecution, handleToggleExecutionTest, handleUpdateTestStatus, handleUploadEvidence, isAdmin, isCycleInPlan, isFolderSidebarVisible, isLoadingCycleTests, isResizing, isTestMine, isTestUnassigned, linkingBugTestId, matchesFolder, matchesTester, mergeIterationsPreservingLocal, myAccountId, openAssignModal, perCycleCacheRef, planCyclesSummary, planScheduleForm, renderGroupToolbar, renderGroupedList, runningTests, selectedCycle, selectedPlanId, setActiveTab, setBugKeyInput, setCycleTests, setExecFolderFilter, setExecTesterFilter, setExecTesterFilterSource, setExecutionChecked, setExecutionCurrentPage, setExecutionPageSize, setExecutionSearchQuery, setExecutionSortBy, setExecutionStatusFilter, setExpandedExecutionTest, setIsResizing, setLinkingBugTestId, setRefreshTrigger, setSelectedBug, setSelectedCycle, setSelectedPlanId, sidebarWidth, testCycles, testPlans, toggleFolderSidebar }} />
+      <ExecutionView ctx={{ newDesign, selectedProjectId, handleSaveRunFields, handleCreateIssue, folders, testCases, _uid, _uname, addNotification, availableEnvironments, bugKeyInput, calcScheduleDays, cycleScheduleForm, cycleTests, deferredExecutionSearch, doLinkBug, handleUnlinkBug, projectConfig, askArex, setArexReview, execFolderFilter, execTesterFilter, execTesterFilterSource, executionChecked, executionCurrentPage, executionPageSize, executionSearchQuery, executionSortBy, executionStatusFilter, executionTestDetails, expandedExecutionTest, filteredTestCycles, findTc, folderPaths, formatScenarioHtml, formatShortDateEs, getExecVal, getStatusColor, getStatusTextColor, groupByFolder, groupToolBtnStyle, handleAddIteration, handleCaptureScreen, handleCreateBug, handleCreateIssue, handleCycleSelect, handleDeleteEvidence, handleDeleteIteration, handleIterationChange, handleOpenQrCapture, handlePreviewEvidence, handleRenameEvidence, handleRunTest, handleStopExecution, handleToggleExecutionTest, handleUpdateTestStatus, handleUploadEvidence, isAdmin, isCycleInPlan, isFolderSidebarVisible, isLoadingCycleTests, isResizing, isTestMine, isTestUnassigned, linkingBugTestId, matchesFolder, matchesTester, mergeIterationsPreservingLocal, myAccountId, openAssignModal, perCycleCacheRef, planCyclesSummary, planScheduleForm, renderGroupToolbar, renderGroupedList, runningTests, selectedCycle, selectedPlanId, setActiveTab, setBugKeyInput, setCycleTests, setExecFolderFilter, setExecTesterFilter, setExecTesterFilterSource, setExecutionChecked, setExecutionCurrentPage, setExecutionPageSize, setExecutionSearchQuery, setExecutionSortBy, setExecutionStatusFilter, setExpandedExecutionTest, setIsResizing, setLinkingBugTestId, setRefreshTrigger, setSelectedBug, setSelectedCycle, setSelectedPlanId, sidebarWidth, testCycles, testPlans, toggleFolderSidebar }} />
     </Suspense>
   );
 
@@ -8956,7 +8986,7 @@ Then el sistema valida la identidad.
 
   const renderHomeTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando Inicio..." />}>
-      <HomeView ctx={{ testCycles, testPlans, projects, selectedProjectId, projectConfig, isActive: activeTab === 'home', onNavigate: setActiveTab, onOpenCycle: openCycleFromHome }} />
+      <HomeView ctx={{ testCycles, testPlans, projects, selectedProjectId, projectConfig, isActive: activeTab === 'home', onNavigate: setActiveTab, onOpenCycle: openCycleFromHome, onOpenArexReview: (issueKey, onApplied) => setArexReview({ issueKey, onApplied }) }} />
     </Suspense>
   );
 
@@ -9205,12 +9235,24 @@ Then el sistema valida la identidad.
           invoke={invoke}
           addNotification={addNotification}
           onClose={() => setBugReport(null)}
+          draft={bugReport.draft || null}
           onCreated={async (key, run) => {
+            if (bugReport.arexKey) invoke('discardArexSuggestion', { issueKey: bugReport.arexKey }).catch(() => {});
             if (run) { await doLinkBug(run, key); return; }
             // No run chosen: link the bug to the cycle itself (an environment incident, for example).
             if (selectedCycle?.id) await invoke('linkBugToTest', { testCaseId: selectedCycle.id, bugKey: key, config: projectConfig }).catch(() => {});
           }}
           onOpenJiraForm={() => { const t = bugReport.test; setBugReport(null); openJiraBugModal(t || {}); }}
+        />
+      )}
+      {arexReview && newDesign && (
+        <ArexReview5
+          issueKey={arexReview.issueKey}
+          invoke={invoke}
+          addNotification={addNotification}
+          onClose={() => setArexReview(null)}
+          onApplied={() => { setArexReview(null); if (arexReview.onApplied) arexReview.onApplied(); }}
+          onUseBugDraft={arexReview.run ? (draft) => handleCreateBug(arexReview.run, draft, arexReview.issueKey) : null}
         />
       )}
       {previewModalData && newDesign && (

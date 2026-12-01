@@ -1,0 +1,239 @@
+/**
+ * arexTemplates.js — standard templates of AREX 5.0, the Rovo agent of Test Pulse (v5.7.0).
+ *
+ * Problem this solves: when people asked an AI chat to write a test case, a story or a bug, the
+ * answer came out with a different structure every time. AREX 5.0 cannot do that: it must fill
+ * the SECTIONS of the project's template, and Test Pulse rejects anything that does not follow
+ * them (missing required section, unknown section, steps without expected result, acceptance
+ * criteria without Dado / Cuando / Entonces…). The template lives in Test Pulse (Configuración ›
+ * AREX 5.0), per project, so the standard is in one place and everybody gets the same format.
+ *
+ * Section kinds:
+ *   text    — free paragraph(s)
+ *   list    — one item per line
+ *   steps   — one step per line: "acción | resultado esperado" (both parts required)
+ *   field   — short "Etiqueta: valor" line (header data of a case: Objetivo, Rol, Nivel…)
+ *   gherkin — one line per clause starting with Dado / Cuando / Entonces / Y (Given/When/Then/And),
+ *             shown as paragraphs with the keyword in bold (story acceptance criteria)
+ *   feature — same rules, shown as a Gherkin CODE BLOCK (Feature / Scenario Outline / Examples)
+ *
+ * No imports and no network: unit tested with `node --test` (tests/arexTemplates.test.js).
+ */
+
+export const AREX_KINDS = ['case', 'story', 'epic', 'bug'];
+export const AREX_KIND_LABELS = { case: 'Caso de prueba', story: 'Historia de usuario', epic: 'Épica', bug: 'Bug (desde un Run fallido)' };
+export const AREX_SECTION_KINDS = ['field', 'text', 'list', 'steps', 'gherkin', 'feature'];
+export const AREX_SUGGESTION_PROP = 'testpulse-arex-suggestion';
+export const MAX_SECTION_CHARS = 8000;
+const MAX_SECTIONS = 15;
+
+const s = (id, label, kind, required, hint = '') => ({ id, label, kind, required, hint });
+
+/**
+ * Templates used until a project administrator edits them. They follow the structures the team
+ * already agreed on for its Rovo agent (the original AREX): mandatory sections of Épica and
+ * Historia (PO / FUNC roles), the Test Lead flow for test cases (BDD for business / financial /
+ * API logic, Traditional for UI / hardware, coverage tags, data tables) and the bug template
+ * of Test Pulse (Resultado actual / esperado / Precondición / Pasos / Evidencia).
+ * Missing information is written as "Pendiente de definición", never invented.
+ */
+export const DEFAULT_AREX_TEMPLATES = {
+  case: {
+    guidance: 'Rol TL. Título (Summary): "[QA] - DOMINIO_MODULO_Accion_Condicion" (ej. [QA] - POS_VTA_Cancelacion_Abono_Mismo_Dia). Encabezado con Objetivo, Rol / Usuario, Nivel de Prueba, Tipo de Prueba, Tipo de Ejecución e Insumos. Formato: lógica de negocio / financiera / fiscal / API / backend → BDD; UI / navegación / hardware → Tradicional (acción | resultado esperado); en empate, si hay lógica de negocio va en BDD y la navegación como insumo o nota. BDD: Feature + Scenario (o Scenario Outline con Examples cuando hay variantes; la tabla lleva una columna Resultado_Esperado y mínimo 3 combinaciones: feliz, negativa y límite). Palabras clave Given / When / Then / And (o Dado / Cuando / Entonces / Y). Trazabilidad: HU/Épica o "Pendiente de asignación".',
+    requireOneOf: [['escenarios_bdd', 'pasos']],
+    sections: [
+      s('objetivo', 'Objetivo', 'field', true, 'Qué valida el caso, en una frase.'),
+      s('rol', 'Rol / Usuario', 'field', true, 'Ej. Cajero / Jefe de Tienda.'),
+      s('nivel', 'Nivel de Prueba', 'field', true, 'Componente, Integración, Sistema, E2E o UAT.'),
+      s('tipo_prueba', 'Tipo de Prueba', 'field', true, 'Funcional, Regresión, No funcional…'),
+      s('tipo_ejecucion', 'Tipo de Ejecución', 'field', true, 'Manual o Automatizado.'),
+      s('insumos', 'Insumos', 'field', true, 'Precondiciones físicas y lógicas: transacciones, credenciales, terminal, datos.'),
+      s('escenarios_bdd', 'Escenarios (BDD)', 'feature', false, 'Feature / Scenario Outline / Given / When / Then / And / Examples con su tabla | col | col |.'),
+      s('pasos', 'Pasos (Tradicional)', 'steps', false, 'Una línea por paso: acción | resultado esperado.'),
+      s('etiquetas', 'Etiquetas de cobertura', 'list', false, '@happy_path @negative @edge_case @smoke @regression @data_driven'),
+      s('trazabilidad', 'Trazabilidad', 'field', false, 'Clave de la HU / Épica o "Pendiente de asignación".')
+    ]
+  },
+  story: {
+    guidance: 'Rol FUNC. Título (Summary): Verbo/Acción + Componente/Módulo + Beneficio. Descripción en Como / Quiero / Para. Reglas de negocio numeradas "RN-01: Título" seguidas de su detalle (viñetas o frases). Criterios de aceptación como escenarios numerados "Escenario 1. Título" con Dado / Y / Cuando / Entonces: primero los casos elegibles o felices y después los negativos (uno por cada regla que pueda incumplirse). No inventes reglas: lo que falte va como "Pendiente de definición".',
+    sections: [
+      s('como', 'Como', 'text', true, 'Rol del usuario.'),
+      s('quiero', 'Quiero', 'text', true, 'Lo que necesita que haga el sistema.'),
+      s('para', 'Para', 'text', true, 'Beneficio o valor.'),
+      s('reglas', 'Reglas de negocio', 'list', true, '"RN-01: Título" y debajo su detalle; una regla por bloque, numeradas.'),
+      s('criterios', 'Criterios de aceptación', 'gherkin', true, '"Escenario 1. Título" y luego Dado / Y / Cuando / Entonces; un escenario negativo por cada regla.'),
+      s('nfrs', 'Requisitos No Funcionales (NFRs)', 'list', false, 'Rendimiento, seguridad, disponibilidad, auditoría…'),
+      s('dependencias', 'Dependencias', 'list', false, 'Sistemas, equipos o historias de las que depende.')
+    ]
+  },
+  epic: {
+    guidance: 'Rol PO. Título (Summary): "EP-01: Nombre de la épica". Resumen Ejecutivo en un párrafo (qué cambia y qué cubre). Valor de Negocio concreto. Métricas de Éxito medibles (porcentajes, conteos, cero incidencias…). Alcance y Fuera de Alcance en viñetas. Criterios de Aceptación de la Épica numerados "AC-01: …". No inventes cifras: si no las hay, "Pendiente de definición".',
+    sections: [
+      s('resumen', 'Resumen Ejecutivo', 'text', true, ''),
+      s('valor', 'Valor de Negocio', 'text', true, ''),
+      s('metricas', 'Métricas de Éxito', 'list', true, 'Medibles (KPIs/OKRs).'),
+      s('alcance', 'Alcance', 'list', true, 'Qué incluye.'),
+      s('fuera_alcance', 'Fuera de Alcance', 'list', true, ''),
+      s('criterios', 'Criterios de Aceptación de la Épica', 'list', true, 'Numerados "AC-01: …", uno por línea.'),
+      s('dependencias', 'Dependencias de la Épica', 'list', false, ''),
+      s('desglose', 'Desglose Inicial (Child Issues)', 'list', false, 'Historias hijas propuestas.')
+    ]
+  },
+  bug: {
+    guidance: 'Rol TL. Resultado actual y esperado concretos y comparables. Pasos mínimos para reproducir, numerados. Separa regla funcional, restricción técnica, configuración, dato de prueba u operación manual. Si la evidencia está en el Run, menciónala; no inventes datos.',
+    sections: [
+      s('actual', 'Resultado actual', 'text', true, ''),
+      s('esperado', 'Resultado esperado', 'text', true, ''),
+      s('precondicion', 'Precondición', 'text', true, ''),
+      s('pasos', 'Pasos para reproducir el error', 'list', true, 'Uno por línea.'),
+      s('datos', 'Datos de prueba', 'list', false, ''),
+      s('frecuencia', 'Frecuencia', 'text', false, 'Siempre / Intermitente / Una vez.')
+    ]
+  }
+};
+
+const clean = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
+const idOf = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+
+/** Cleans one template sent by the browser (Configuración). Falls back to the default. */
+export function sanitizeTemplate(kind, raw) {
+  const base = DEFAULT_AREX_TEMPLATES[kind];
+  if (!base || !raw || typeof raw !== 'object') return base;
+  const seen = new Set();
+  const sections = (Array.isArray(raw.sections) ? raw.sections : []).slice(0, MAX_SECTIONS).map(x => {
+    const label = clean(x?.label, 80);
+    const id = idOf(x?.id || label);
+    if (!label || !id || seen.has(id)) return null;
+    seen.add(id);
+    return { id, label, kind: AREX_SECTION_KINDS.includes(x?.kind) ? x.kind : 'text', required: Boolean(x?.required), hint: clean(x?.hint, 200) };
+  }).filter(Boolean);
+  if (!sections.length) return base;
+  // "At least one of these sections" rules survive only while their sections still exist.
+  const ids = new Set(sections.map(x => x.id));
+  const requireOneOf = (Array.isArray(raw.requireOneOf) ? raw.requireOneOf : (base.requireOneOf || []))
+    .map(g => (Array.isArray(g) ? g.map(String).filter(id => ids.has(id)) : [])).filter(g => g.length > 1);
+  return { guidance: clean(raw.guidance, 1500), sections, ...(requireOneOf.length ? { requireOneOf } : {}) };
+}
+
+/** The four templates of a project (stored ones over the defaults). */
+export function templatesOf(stored) {
+  const out = {};
+  AREX_KINDS.forEach(k => { out[k] = stored && stored[k] ? sanitizeTemplate(k, stored[k]) : DEFAULT_AREX_TEMPLATES[k]; });
+  return out;
+}
+
+const lines = (t) => String(t || '').split('\n').map(l => l.trim()).filter(Boolean);
+// Gherkin lines: clauses, scenario titles, outlines, examples tables (|…|) and tags (@…).
+const GHERKIN_RX = /^(dado|cuando|entonces|y|pero|given|when|then|and|but|escenario|esquema|ejemplos|antecedentes|caracter[ií]stica|scenario|examples|background|feature|\||@)/i;
+
+/**
+ * Checks what AREX wants to save against the template. Returns { ok, errors[], sections } where
+ * `sections` is the cleaned { id: text } map. The errors are written for the agent, so it can
+ * fix the answer and try again.
+ */
+export function validateSections(template, rawSections) {
+  const errors = [];
+  let obj = rawSections;
+  if (typeof obj === 'string') {
+    try { obj = JSON.parse(obj); } catch (_) { return { ok: false, errors: ['sectionsJson no es un JSON válido. Envía un objeto {"idDeSeccion": "texto"}.'], sections: {} }; }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, errors: ['sectionsJson debe ser un objeto {"idDeSeccion": "texto"}.'], sections: {} };
+  const known = new Map(template.sections.map(x => [x.id, x]));
+  const unknown = Object.keys(obj).filter(k => !known.has(k));
+  if (unknown.length) errors.push(`Secciones que no existen en la plantilla: ${unknown.join(', ')}. Usa solo: ${[...known.keys()].join(', ')}.`);
+  const sections = {};
+  template.sections.forEach(sec => {
+    const text = clean(Array.isArray(obj[sec.id]) ? obj[sec.id].join('\n') : obj[sec.id], MAX_SECTION_CHARS);
+    if (!text) { if (sec.required) errors.push(`Falta la sección obligatoria "${sec.label}" (${sec.id}).`); return; }
+    if (sec.kind === 'steps') {
+      const bad = lines(text).map((l, i) => ({ l, i })).filter(({ l }) => { const p = l.split('|'); return p.length < 2 || !p[0].trim() || !p.slice(1).join('|').trim(); });
+      if (bad.length) errors.push(`"${sec.label}": cada paso debe ser "acción | resultado esperado" (revisa la(s) línea(s) ${bad.map(b => b.i + 1).join(', ')}).`);
+    }
+    if (sec.kind === 'gherkin' || sec.kind === 'feature') {
+      const ls = lines(text);
+      const bad = ls.map((l, i) => ({ l, i })).filter(({ l }) => !GHERKIN_RX.test(l));
+      if (bad.length) errors.push(`"${sec.label}": cada línea debe empezar con Dado, Cuando, Entonces o Y (línea(s) ${bad.map(b => b.i + 1).join(', ')}).`);
+      // Each scenario ("Escenario 1. …") must have its own Dado, Cuando and Entonces; without
+      // scenario titles the whole section counts as one scenario.
+      const blocks = [];
+      ls.forEach(l => { if (/^(escenario|esquema|scenario)/i.test(l) || !blocks.length) blocks.push({ title: l, lines: [] }); blocks[blocks.length - 1].lines.push(l); });
+      // Blocks with no clause at all (only tags or a feature title) are not scenarios.
+      const incomplete = blocks.filter(bk => bk.lines.some(l => /^(dado|cuando|entonces|y|pero|given|when|then|and|but)\b/i.test(l))).filter(bk => {
+        const has = (rx) => bk.lines.some(l => rx.test(l));
+        return !has(/^(dado|given)\b/i) || !has(/^(cuando|when)\b/i) || !has(/^(entonces|then)\b/i);
+      });
+      if (!ls.some(l => /^(dado|given)\b/i.test(l))) errors.push(`"${sec.label}": no hay ningún escenario con Dado / Cuando / Entonces.`);
+      else if (incomplete.length) errors.push(`"${sec.label}": cada escenario necesita al menos un Dado, un Cuando y un Entonces (revisa: ${incomplete.map(bk => bk.title.slice(0, 40)).join(' · ')}).`);
+    }
+    sections[sec.id] = text;
+  });
+  (template.requireOneOf || []).forEach(group => {
+    if (!group.some(id => sections[id])) {
+      const labels = group.map(id => known.get(id)?.label || id);
+      errors.push(`Llena al menos una de estas secciones: ${labels.join(' o ')}.`);
+    }
+  });
+  return { ok: errors.length === 0, errors, sections };
+}
+
+// ── ADF (Jira's rich text) ──
+const txt = (t, marks) => ({ type: 'text', text: t, ...(marks ? { marks } : {}) });
+const para = (t) => ({ type: 'paragraph', content: t ? [txt(t)] : [] });
+const heading = (t) => ({ type: 'heading', attrs: { level: 3 }, content: [txt(t)] });
+const cell = (tag, t) => ({ type: tag, content: [para(t)] });
+
+/** Builds the Jira description (ADF) of a validated suggestion, section by section. */
+export function sectionsToAdf(template, sections) {
+  const content = [];
+  template.sections.forEach(sec => {
+    const text = sections[sec.id];
+    if (!text) return;
+    if (sec.kind === 'field') {
+      const [first, ...rest] = lines(text);
+      content.push({ type: 'paragraph', content: [txt(`${sec.label}: `, [{ type: 'strong' }]), txt(first || '')] });
+      rest.forEach(l => content.push(para(l)));
+      return;
+    }
+    content.push(heading(sec.label));
+    const ls = lines(text);
+    if (sec.kind === 'text') ls.forEach(l => content.push(para(l)));
+    if (sec.kind === 'feature') content.push({ type: 'codeBlock', attrs: { language: 'gherkin' }, content: [txt(String(text).replace(/\n{3,}/g, '\n\n'))] });
+    if (sec.kind === 'list') content.push({ type: 'bulletList', content: ls.map(l => ({ type: 'listItem', content: [para(l.replace(/^[-*•]\s*|^\d+[.)]\s*/, ''))] })) });
+    if (sec.kind === 'gherkin') ls.forEach(l => {
+      // Examples tables and tags stay as plain lines; clauses get their keyword in bold.
+      if (/^[|@]/.test(l)) { content.push(para(l)); return; }
+      const m = l.match(/^(\S+)\s*(.*)$/);
+      content.push({ type: 'paragraph', content: [txt(`${m[1]} `, [{ type: 'strong' }]), ...(m[2] ? [txt(m[2])] : [])] });
+    });
+    if (sec.kind === 'steps') {
+      const rows = ls.map((l, i) => { const [a, ...rest] = l.split('|'); return { type: 'tableRow', content: [cell('tableCell', String(i + 1)), cell('tableCell', a.trim().replace(/^\d+[.)]\s*/, '')), cell('tableCell', rest.join('|').trim())] }; });
+      content.push({ type: 'table', attrs: { isNumberColumnEnabled: false, layout: 'default' }, content: [{ type: 'tableRow', content: [cell('tableHeader', '#'), cell('tableHeader', 'Acción'), cell('tableHeader', 'Resultado esperado')] }, ...rows] });
+    }
+  });
+  return { type: 'doc', version: 1, content: content.length ? content : [para('')] };
+}
+
+/** Bug draft for the "Reportar bug" form of Test Pulse, from validated bug sections. */
+export function bugDraftOf(sections) {
+  return {
+    actual: sections.actual || '', expected: sections.esperado || '', precondition: sections.precondicion || '',
+    steps: lines(sections.pasos).map((l, i) => `${i + 1}. ${l.replace(/^\d+[.)]\s*/, '')}`).join('\n'),
+    testData: sections.datos || '', frequency: sections.frecuencia || ''
+  };
+}
+
+/** Plain-text view of a template, given to the agent so it knows the exact sections. */
+export function templateForAgent(kind, template) {
+  const KIND_HELP = {
+    field: 'una línea corta (solo el valor, sin repetir la etiqueta)', text: 'texto libre', list: 'una viñeta por línea',
+    steps: 'una línea por paso con el formato "acción | resultado esperado"',
+    gherkin: 'una línea por cláusula empezando con Dado / Cuando / Entonces / Y; escenarios numerados "Escenario 1. Título"',
+    feature: 'bloque Gherkin: Feature / Scenario (o Scenario Outline) / Given / When / Then / And y, si hay variantes, Examples con su tabla | col | col | (incluye Resultado_Esperado y mínimo 3 filas)'
+  };
+  return {
+    kind, title: AREX_KIND_LABELS[kind], guidance: template.guidance,
+    sections: template.sections.map(x => ({ id: x.id, label: x.label, required: x.required, format: KIND_HELP[x.kind], hint: x.hint })),
+    ...(template.requireOneOf ? { atLeastOneOf: template.requireOneOf } : {}),
+    howToSave: 'Llama a la acción "Guardar sugerencia de AREX" con issueKey, kind y sectionsJson = objeto JSON {"<id>": "<texto>"} usando EXACTAMENTE los ids de arriba. Si Test Pulse responde con errores, corrígelos y vuelve a guardar.'
+  };
+}
