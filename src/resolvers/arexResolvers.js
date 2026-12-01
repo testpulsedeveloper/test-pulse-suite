@@ -390,6 +390,18 @@ export function registerArexResolvers(resolver) {
     return { success: true };
   });
 
+  // v5.8.3 — light check used while Test Pulse waits for AREX (after a ✨ button): reads only
+  // the app's own pending list (no Jira search), so polling it every few seconds is cheap.
+  // Returns the pending entries of `issueKey` saved after `since` (ISO date).
+  resolver.define('getArexPendingSince', async ({ payload, context }) => {
+    const projectId = await projectIdOf(payload?.projectId);
+    if (!projectId || !(await canAccessProject(projectId, context))) throw new AuthorizationError('FORBIDDEN', 'No tienes acceso a este proyecto.');
+    const key = cleanKey(payload?.issueKey);
+    const since = Date.parse(payload?.since || '') || 0;
+    const list = (await storage.get(pendingKey(projectId))) || [];
+    return { items: (Array.isArray(list) ? list : []).filter(i => (!key || i.issueKey === key) && Date.parse(i.createdAt || '') >= since) };
+  });
+
   // v5.8.0 — the batch of generated cases of a story, with a preview (ADF) of each case.
   resolver.define('getArexCaseBatch', async ({ payload }) => {
     const storyKey = cleanKey(payload?.storyKey);

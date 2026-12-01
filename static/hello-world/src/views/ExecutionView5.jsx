@@ -135,7 +135,7 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
       .then(res => { if (!cancelled && res?.suggestion?.kind === 'bug') setArexDraft(true); })
       .catch(() => { /* no banner */ });
     return () => { cancelled = true; };
-  }, [runKey, arexTick]);
+  }, [runKey, arexTick, ctx.arexSignal]);
   // v5.5.6: severity of linked bugs saved before it was stored with the link (or linked by
   // hand): read once from Jira with getBugsBatch (cached ~2 min by the query client).
   const [sevByKey, setSevByKey] = useState({});
@@ -307,7 +307,7 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
         <button type="button" className="tp5-chip tp5-chip--danger" onClick={() => handleCreateBug(test)}>Reportar bug</button>
         {failedRun && runKey && ctx.askArex && (
           <button type="button" className="tp5-arexbtn" title="Abrir AREX 5.0 en Rovo para preparar el bug de este Run con la plantilla del proyecto"
-            onClick={() => ctx.askArex(arexPrompts.bugFromRun(runKey))}>✨ Bug con AREX</button>
+            onClick={() => ctx.askArex(arexPrompts.bugFromRun(runKey), runKey)}>✨ Bug con AREX</button>
         )}
         {linking ? (
           <span className="tp5-chipadd">

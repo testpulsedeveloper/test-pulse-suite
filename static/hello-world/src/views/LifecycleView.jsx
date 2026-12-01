@@ -528,8 +528,13 @@ const LifecycleView = ({ ctx }) => {
       .then(res => { if (!cancelled) setArexPending(Array.isArray(res?.items) ? res.items : []); })
       .catch(() => { if (!cancelled) setArexPending([]); });
     return () => { cancelled = true; };
-  }, [ctx.newDesign, isActive, selectedProjectId, arexTick]);
-  const askArex = async (prompt) => { const n = arexOpenNotice(await openArexChat(prompt)); if (n) addNotification(n); };
+  }, [ctx.newDesign, isActive, selectedProjectId, arexTick, ctx.arexSignal]);
+  // App's askArex also waits for AREX's answer (v5.8.3); the local one is only a fallback.
+  const askArex = async (prompt, key) => {
+    if (ctx.askArex) return ctx.askArex(prompt, key);
+    const n = arexOpenNotice(await openArexChat(prompt)); if (n) addNotification(n);
+    return undefined;
+  };
   /** ✨ buttons of one epic / story row. */
   const arexActions = (key, isEpic) => {
     if (!ctx.newDesign || !key) return null;
@@ -544,10 +549,10 @@ const LifecycleView = ({ ctx }) => {
         {sug && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => ctx.openArexItem(k, sug.kind, done)}>Revisar sugerencia</button>}
         {!isEpic && (
           <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title="AREX 5.0 genera casos happy path, negativos y de borde / límite para esta historia; tú eliges cuáles crear y en qué carpeta"
-            onClick={() => askArex(`Genera los casos de prueba de la historia ${k}: happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto, sin duplicar los que ya tiene, y guarda la propuesta.`)}>✨ Generar casos</button>
+            onClick={() => askArex(`Genera los casos de prueba de la historia ${k}: happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto, sin duplicar los que ya tiene, y guarda la propuesta.`, k)}>✨ Generar casos</button>
         )}
         <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title={`AREX 5.0 refina la ${isEpic ? 'épica' : 'historia'} con la plantilla del proyecto`}
-          onClick={() => askArex(`Refina la ${isEpic ? 'épica' : 'historia'} ${k}: léela, conserva su contenido, ajústala a la plantilla del proyecto y guarda la sugerencia.`)}>✨ Refinar</button>
+          onClick={() => askArex(`Refina la ${isEpic ? 'épica' : 'historia'} ${k}: léela, conserva su contenido, ajústala a la plantilla del proyecto y guarda la sugerencia.`, k)}>✨ Refinar</button>
       </span>
     );
   };

@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.8.2'}`;
+const APP_VERSION = `v${packageJson.version || '5.8.3'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -3046,7 +3046,7 @@ Then el sistema valida la identidad.
             {isFloat && <span className="tp5-subtle tp5-small tp5-ellipsis">Arrastra para mover · esquina inferior para cambiar el tamaño</span>}
             <span className="tp5-casepanel__tools">
               {/* v5.7.0: AREX 5.0 refines the case with the project's template (in Rovo). */}
-              <button type="button" className="tp5-arexbtn" title="Abrir AREX 5.0 en Rovo para refinar este caso con la plantilla del proyecto" onClick={() => askArex(arexPrompts.refineCase(selectedTestCase.key))}>✨ Refinar con AREX</button>
+              <button type="button" className="tp5-arexbtn" title="Abrir AREX 5.0 en Rovo para refinar este caso con la plantilla del proyecto" onClick={() => askArex(arexPrompts.refineCase(selectedTestCase.key), selectedTestCase.key)}>✨ Refinar con AREX</button>
               <PanelDockSwitcher dockPosition={dockPosition} onChange={setDockPosition} />
               <button type="button" className="tp5-iconbtn" aria-label="Cerrar detalle" onClick={close}>
                 <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
@@ -7719,7 +7719,45 @@ Then el sistema valida la identidad.
     if (kind === 'cases') setArexCases({ storyKey: issueKey, onDone: done });
     else setArexReview({ issueKey, onApplied: done });
   };
-  const askArex = async (prompt) => { const notice = arexOpenNotice(await openArexChat(prompt)); if (notice) addNotification(notice); };
+  // v5.8.3: after a ✨ button, Test Pulse WAITS for AREX's answer: it checks every 8 seconds (for
+  // up to 6 minutes, only the app's own pending list — no Jira search) whether AREX saved a
+  // suggestion / proposal for that issue. When it arrives: a notice, and every view that shows
+  // AREX buttons refreshes (`arexSignal`) — no need to reload Test Pulse.
+  const [arexSignal, setArexSignal] = useState(0);
+  const arexWatchers = useRef(new Map());
+  useEffect(() => () => { arexWatchers.current.forEach(id => clearInterval(id)); arexWatchers.current.clear(); }, []);
+  const watchArex = (issueKey) => {
+    const key = String(issueKey || '').toUpperCase();
+    if (!key || !selectedProjectId) return;
+    if (arexWatchers.current.has(key)) clearInterval(arexWatchers.current.get(key));
+    const since = new Date(Date.now() - 60 * 1000).toISOString(); // margin for clock differences
+    const startedAt = Date.now();
+    const id = setInterval(async () => {
+      if (Date.now() - startedAt > 6 * 60 * 1000) { clearInterval(id); arexWatchers.current.delete(key); return; }
+      if (document.hidden) return;
+      try {
+        const res = await invoke('getArexPendingSince', { projectId: selectedProjectId, issueKey: key, since });
+        const item = (res?.items || [])[0];
+        if (!item) return;
+        clearInterval(id); arexWatchers.current.delete(key);
+        setArexSignal(n => n + 1);
+        setArexPendingTick(n => n + 1);
+        setRepoArexTick(n => n + 1);
+        addNotification({
+          type: 'success',
+          title: item.kind === 'cases' ? `AREX 5.0 propuso ${item.count || ''} casos para ${key}` : item.kind === 'bug' ? `AREX 5.0 preparó el borrador de bug de ${key}` : `AREX 5.0 dejó una sugerencia para ${key}`,
+          description: item.kind === 'cases' ? 'Ábrela con "Ver casos propuestos" para elegir cuáles crear y la carpeta.' : 'Ábrela con "Revisar sugerencia" para decidir si se aplica.'
+        });
+      } catch (_) { /* keeps waiting until the time is up */ }
+    }, 8000);
+    arexWatchers.current.set(key, id);
+  };
+  const askArex = async (prompt, watchKey) => {
+    const result = await openArexChat(prompt);
+    const notice = arexOpenNotice(result);
+    if (notice) addNotification(notice);
+    if (watchKey && result !== 'failed') watchArex(watchKey);
+  };
   // Pending AREX suggestion of the case open in Repositorio (one light read when it opens).
   const [repoArexKey, setRepoArexKey] = useState('');
   const [repoArexTick, setRepoArexTick] = useState(0);
@@ -8966,7 +9004,7 @@ Then el sistema valida la identidad.
 
   const renderExecutionTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando módulo de Execution..." />}>
-      <ExecutionView ctx={{ newDesign, selectedProjectId, handleSaveRunFields, handleCreateIssue, folders, testCases, _uid, _uname, addNotification, availableEnvironments, bugKeyInput, calcScheduleDays, cycleScheduleForm, cycleTests, deferredExecutionSearch, doLinkBug, handleUnlinkBug, projectConfig, askArex, setArexReview, execFolderFilter, execTesterFilter, execTesterFilterSource, executionChecked, executionCurrentPage, executionPageSize, executionSearchQuery, executionSortBy, executionStatusFilter, executionTestDetails, expandedExecutionTest, filteredTestCycles, findTc, folderPaths, formatScenarioHtml, formatShortDateEs, getExecVal, getStatusColor, getStatusTextColor, groupByFolder, groupToolBtnStyle, handleAddIteration, handleCaptureScreen, handleCreateBug, handleCreateIssue, handleCycleSelect, handleDeleteEvidence, handleDeleteIteration, handleIterationChange, handleOpenQrCapture, handlePreviewEvidence, handleRenameEvidence, handleRunTest, handleStopExecution, handleToggleExecutionTest, handleUpdateTestStatus, handleUploadEvidence, isAdmin, isCycleInPlan, isFolderSidebarVisible, isLoadingCycleTests, isResizing, isTestMine, isTestUnassigned, linkingBugTestId, matchesFolder, matchesTester, mergeIterationsPreservingLocal, myAccountId, openAssignModal, perCycleCacheRef, planCyclesSummary, planScheduleForm, renderGroupToolbar, renderGroupedList, runningTests, selectedCycle, selectedPlanId, setActiveTab, setBugKeyInput, setCycleTests, setExecFolderFilter, setExecTesterFilter, setExecTesterFilterSource, setExecutionChecked, setExecutionCurrentPage, setExecutionPageSize, setExecutionSearchQuery, setExecutionSortBy, setExecutionStatusFilter, setExpandedExecutionTest, setIsResizing, setLinkingBugTestId, setRefreshTrigger, setSelectedBug, setSelectedCycle, setSelectedPlanId, sidebarWidth, testCycles, testPlans, toggleFolderSidebar }} />
+      <ExecutionView ctx={{ newDesign, selectedProjectId, handleSaveRunFields, handleCreateIssue, folders, testCases, _uid, _uname, addNotification, availableEnvironments, bugKeyInput, calcScheduleDays, cycleScheduleForm, cycleTests, deferredExecutionSearch, doLinkBug, handleUnlinkBug, projectConfig, askArex, arexSignal, setArexReview, execFolderFilter, execTesterFilter, execTesterFilterSource, executionChecked, executionCurrentPage, executionPageSize, executionSearchQuery, executionSortBy, executionStatusFilter, executionTestDetails, expandedExecutionTest, filteredTestCycles, findTc, folderPaths, formatScenarioHtml, formatShortDateEs, getExecVal, getStatusColor, getStatusTextColor, groupByFolder, groupToolBtnStyle, handleAddIteration, handleCaptureScreen, handleCreateBug, handleCreateIssue, handleCycleSelect, handleDeleteEvidence, handleDeleteIteration, handleIterationChange, handleOpenQrCapture, handlePreviewEvidence, handleRenameEvidence, handleRunTest, handleStopExecution, handleToggleExecutionTest, handleUpdateTestStatus, handleUploadEvidence, isAdmin, isCycleInPlan, isFolderSidebarVisible, isLoadingCycleTests, isResizing, isTestMine, isTestUnassigned, linkingBugTestId, matchesFolder, matchesTester, mergeIterationsPreservingLocal, myAccountId, openAssignModal, perCycleCacheRef, planCyclesSummary, planScheduleForm, renderGroupToolbar, renderGroupedList, runningTests, selectedCycle, selectedPlanId, setActiveTab, setBugKeyInput, setCycleTests, setExecFolderFilter, setExecTesterFilter, setExecTesterFilterSource, setExecutionChecked, setExecutionCurrentPage, setExecutionPageSize, setExecutionSearchQuery, setExecutionSortBy, setExecutionStatusFilter, setExpandedExecutionTest, setIsResizing, setLinkingBugTestId, setRefreshTrigger, setSelectedBug, setSelectedCycle, setSelectedPlanId, sidebarWidth, testCycles, testPlans, toggleFolderSidebar }} />
     </Suspense>
   );
 
@@ -9006,14 +9044,14 @@ Then el sistema valida la identidad.
 
   const renderHomeTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando Inicio..." />}>
-      <HomeView ctx={{ testCycles, testPlans, projects, selectedProjectId, projectConfig, isActive: activeTab === 'home', onNavigate: setActiveTab, onOpenCycle: openCycleFromHome, onOpenArexReview: (issueKey, onApplied, kind) => openArexItem(issueKey, kind, onApplied) }} />
+      <HomeView ctx={{ testCycles, testPlans, projects, selectedProjectId, projectConfig, isActive: activeTab === 'home', onNavigate: setActiveTab, onOpenCycle: openCycleFromHome, onOpenArexReview: (issueKey, onApplied, kind) => openArexItem(issueKey, kind, onApplied), arexSignal }} />
     </Suspense>
   );
 
   const renderLifecycleTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando ciclo de vida..." />}>
       {/* isActive (v4.30.2): the view is kept mounted, so it needs to know when it is shown again. */}
-      <LifecycleView ctx={{ newDesign, openArexItem, addNotification, isAdmin, selectedProjectId, isActive: activeTab === 'lifecycle', refreshSignal: lifecycleRefreshSignal }} />
+      <LifecycleView ctx={{ newDesign, openArexItem, askArex, arexSignal, addNotification, isAdmin, selectedProjectId, isActive: activeTab === 'lifecycle', refreshSignal: lifecycleRefreshSignal }} />
     </Suspense>
   );
 
@@ -9276,6 +9314,9 @@ Then el sistema valida la identidad.
           onClose={() => setArexCases(null)}
           onCreated={(created) => {
             if (arexCases.onDone) arexCases.onDone();
+            // v5.8.3: Ciclo de vida re-reads its figures (cases per story) and AREX buttons.
+            if (created && created.length) setLifecycleRefreshSignal(n => n + 1);
+            setArexSignal(n => n + 1);
             // New cases appear in the Repositorio right away.
             if (created && created.length) {
               clearPersistentCache();

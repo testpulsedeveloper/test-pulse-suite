@@ -65,7 +65,7 @@ const countIssues = async (jql) => {
 export default function HomeView({ ctx }) {
   const {
     testCycles, testPlans, projects, selectedProjectId, projectConfig,
-    onNavigate, onOpenCycle, isActive, onOpenArexReview
+    onNavigate, onOpenCycle, isActive, onOpenArexReview, arexSignal = 0
   } = ctx;
 
   // v5.7.0 — suggestions of AREX 5.0 waiting for review in this project (read while Inicio is open).
@@ -78,7 +78,7 @@ export default function HomeView({ ctx }) {
       .then(res => { if (!cancelled) setArexItems(Array.isArray(res?.items) ? res.items : []); })
       .catch(() => { if (!cancelled) setArexItems([]); });
     return () => { cancelled = true; };
-  }, [isActive, selectedProjectId, arexTick]);
+  }, [isActive, selectedProjectId, arexTick, arexSignal]);
   const AREX_KIND = { case: 'Caso', story: 'Historia', epic: 'Épica', bug: 'Bug (Run)', cases: 'Casos generados' };
 
   // Recomputed only when the cycle list changes (not on every App re-render).
