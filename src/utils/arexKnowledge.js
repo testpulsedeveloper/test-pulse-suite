@@ -213,9 +213,10 @@ const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 export function reportTables(findings) {
   const list = (findings || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
   const detailHead = ['ID', 'Tipo de hallazgo', 'Sección', 'Descripción', 'Impacto', 'Recomendación', 'Responsable'];
-  const detailRows = list.map(f => [f.id, f.tipo, f.seccion, `${f.descripcion}${f.evidencia && f.evidencia !== '(falta)' ? ` (Evidencia: "${f.evidencia}")` : ''}`, f.impacto, f.recomendacion, f.area]);
+  const ax = (id) => `AX-${String(id || '').replace(/\D/g, '').padStart(2, '0')}`;
+  const detailRows = list.map(f => [ax(f.id), f.tipo, f.seccion, `${f.descripcion}${f.evidencia && f.evidencia !== '(falta)' ? ` (Evidencia: "${f.evidencia}")` : ''}`, f.impacto, f.recomendacion, f.area]);
   const stateHead = ['ID', 'Estado', 'Respuesta funcional', 'Ajuste requerido en documento'];
-  const stateRows = list.map(f => [f.id, f.status === 'resuelto' ? 'Cerrado' : 'Abierto', '', f.status === 'resuelto' ? 'No' : 'Sí']);
+  const stateRows = list.map(f => [ax(f.id), f.status === 'resuelto' ? 'Cerrado' : 'Abierto', '', f.status === 'resuelto' ? 'No' : 'Sí']);
   const htmlTable = (head, rows) => `<table><tbody><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   const textTable = (head, rows) => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map(r => `| ${r.map(c => String(c ?? '').replace(/\|/g, '/').replace(/\n/g, ' ')).join(' | ')} |`)].join('\n');
   return {

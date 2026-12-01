@@ -432,8 +432,8 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
             </select>
           </div>
         )}
-        {!isConstruction && <div style={{ gridColumn: 'span 2' }}>
-          <label style={styles.label}>{isFindings ? 'Enlace al reporte de hallazgos en Confluence *' : 'Enlace al documento'}</label>
+        {<div style={{ gridColumn: 'span 2' }}>
+          <label style={styles.label}>{isConstruction ? 'Enlace a la página del reporte de hallazgos (opcional: AREX la actualiza)' : isFindings ? 'Enlace al reporte de hallazgos en Confluence *' : 'Enlace al documento'}</label>
           <input style={styles.input} value={form.url} onChange={set('url')} maxLength={1000} placeholder="https://liverpooldigital.atlassian.net/wiki/spaces/…/pages/…" />
           {!urlLooksValid && <div style={{ ...styles.muted, color: '#AE2A19' }}>El enlace debe empezar con https://</div>}
         </div>}

@@ -305,6 +305,9 @@ permissions:
     # Ciclo de vida (v4.17.0): read-only access to Confluence pages, used to read the Shift-Left
     # findings reports. Requires the app to be installed in Confluence as well.
     - read:page:confluence
+    # v5.12.0: AREX 5.0 writes its findings into the findings report page (only its two report
+    # tables), as the user and only on pages they can edit. Each update is a page version.
+    - write:page:confluence
 app:
   runtime:
     name: nodejs24.x

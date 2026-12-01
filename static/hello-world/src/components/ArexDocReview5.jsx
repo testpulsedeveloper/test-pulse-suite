@@ -23,10 +23,12 @@ const STATE = { building: ['EN CONSTRUCCIÓN', 'neutral'], ready: ['LISTO PARA R
 function reportTables(findings) {
   const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const list = (findings || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  // AREX ids go to Confluence as AX-01… so they never collide with the team's H-01… (v5.12.0).
+  const ax = (id) => `AX-${String(id || '').replace(/\D/g, '').padStart(2, '0')}`;
   const detail = [['ID', 'Tipo de hallazgo', 'Sección', 'Descripción', 'Impacto', 'Recomendación', 'Responsable'],
-    ...list.map(f => [f.id, f.tipo, f.seccion, `${f.descripcion}${f.evidencia && f.evidencia !== '(falta)' ? ` (Evidencia: "${f.evidencia}")` : ''}`, f.impacto, f.recomendacion, f.area])];
+    ...list.map(f => [ax(f.id), f.tipo, f.seccion, `${f.descripcion}${f.evidencia && f.evidencia !== '(falta)' ? ` (Evidencia: "${f.evidencia}")` : ''}`, f.impacto, f.recomendacion, f.area])];
   const state = [['ID', 'Estado', 'Respuesta funcional', 'Ajuste requerido en documento'],
-    ...list.map(f => [f.id, f.status === 'resuelto' ? 'Cerrado' : 'Abierto', '', f.status === 'resuelto' ? 'No' : 'Sí'])];
+    ...list.map(f => [ax(f.id), f.status === 'resuelto' ? 'Cerrado' : 'Abierto', '', f.status === 'resuelto' ? 'No' : 'Sí'])];
   const html = (rows) => `<table><tbody>${rows.map((r, i) => `<tr>${r.map(c => (i === 0 ? `<th>${esc(c)}</th>` : `<td>${esc(c)}</td>`)).join('')}</tr>`).join('')}</tbody></table>`;
   const text = (rows) => rows.map((r, i) => `| ${r.map(c => String(c ?? '').replace(/\|/g, '/').replace(/\n/g, ' ')).join(' | ')} |${i === 0 ? `\n|${r.map(() => '---').join('|')}|` : ''}`).join('\n');
   return {
@@ -72,6 +74,19 @@ export default function ArexDocReview5({ docRef, invoke, addNotification, onClos
       } else await navigator.clipboard.writeText(t.text);
       addNotification({ type: 'success', title: 'Reporte copiado', description: 'Pégalo en la página del reporte de hallazgos en Confluence (las dos tablas que Test Pulse lee).' });
     } catch (_) { addNotification({ type: 'error', title: 'No se pudo copiar' }); }
+  };
+
+  // v5.12.0: writes the findings straight into the findings report page in Confluence.
+  const updateReport = async () => {
+    setBusy('confluence');
+    try {
+      const res = await invoke('updateConfluenceReport', { docRef });
+      if (!res || res.error) throw new Error(res?.error || 'No se pudo actualizar el reporte.');
+      addNotification({ type: 'success', title: `Reporte actualizado en Confluence${res.version ? ` (versión ${res.version})` : ''}`, description: res.addedTables ? 'La página no tenía las tablas de hallazgos: se agregaron al final.' : 'Se actualizaron las tablas de hallazgos; lo escrito a mano se conservó. Usa "Volver a leer" para ver los números.' });
+      onChanged && onChanged();
+    } catch (err) {
+      addNotification({ type: 'error', title: 'No se actualizó el reporte', description: err?.message || String(err) });
+    } finally { setBusy(''); }
   };
 
   const doc = data?.document;
@@ -152,7 +167,8 @@ export default function ArexDocReview5({ docRef, invoke, addNotification, onClos
             {data.canSetState && doc.state === 'building' && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => setState('ready')}>Listo para revisión</button>}
             {data.canSetState && doc.state === 'ready' && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => setState('building')}>Volver a construcción</button>}
             {data.canReview && doc.state && doc.state !== 'reviewed' && last && last.open === 0 && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => setState('reviewed')}>Marcar revisado</button>}
-            {(data.findings || []).length > 0 && <button type="button" className="tp5-btn tp5-btn--secondary" onClick={copy}>Copiar reporte para Confluence</button>}
+            {(data.findings || []).length > 0 && data.canReview && data.reportUrl && <button type="button" className="tp5-btn tp5-btn--primary" disabled={!!busy} onClick={updateReport} title="Escribe los hallazgos de AREX (AX-01…) en las tablas del reporte; conserva lo escrito a mano y queda como una versión de la página">{busy === 'confluence' ? 'Actualizando…' : 'Actualizar reporte en Confluence'}</button>}
+            {(data.findings || []).length > 0 && <button type="button" className="tp5-btn tp5-btn--secondary" onClick={copy}>Copiar reporte</button>}
             <span style={{ marginLeft: 'auto' }} />
             {doc.state !== 'reviewed' && onAnalyze && <button type="button" className="tp5-arexbtn" onClick={() => { onAnalyze(); onClose(); }}>✨ Analizar avance</button>}
           </div>

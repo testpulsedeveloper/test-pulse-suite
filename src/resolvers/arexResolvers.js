@@ -37,6 +37,7 @@ import {
 import { canEditLifecycle, initiativeKey } from './lifecycleResolvers.js';
 import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC_RESULT_LABELS, validateDocReview, mergeRound, DOC_AREAS } from '../utils/arexKnowledge.js';
 import { lifecycleTeamsKey } from '../utils/lifecycleEditors.js';
+import { mergeReportStorage } from '../utils/confluenceReportWriter.js';
 
 // v5.8.0: what "generar casos desde una historia" means (sent with the story read).
 const GENERATE_RULES = [
@@ -800,9 +801,42 @@ export function registerArexResolvers(resolver) {
     if (payload?.markSeen) await removePending(await projectIdOf(doc.ref), `DOC-${String(doc.deliverableId).toUpperCase()}`).catch(() => null);
     return {
       document: { name: doc.deliverable.name, sourceUrl: doc.deliverable.sourceUrl || '', state: doc.deliverable.kind === 'construction' ? (doc.deliverable.docState || 'building') : null, areas: doc.deliverable.areas || [], sourceKind: sourceKind(doc.deliverable.sourceUrl) },
-      rounds: record.rounds, findings: record.findings,
+      rounds: record.rounds, findings: record.findings, reportUrl: doc.deliverable.url || '',
       canSetState: await canSetDocState(doc.ref, context), canReview: await canEditLifecycle(doc.ref, context)
     };
+  });
+
+  // v5.12.0 — writes the AREX findings into the findings report page in Confluence (only its two
+  // report tables; everything else of the page, and what the team typed, is kept). AS THE USER, so
+  // Confluence checks they may edit the page; each update is a new page version (reversible).
+  resolver.define('updateConfluenceReport', async ({ payload, context }) => {
+    const doc = await documentOf(payload?.docRef, context);
+    if (doc.error) return { error: doc.error };
+    if (!(await canEditLifecycle(doc.ref, context))) return { error: 'Solo los editores de Ciclo de vida pueden actualizar el reporte en Confluence.' };
+    const pageId = pageIdOf(doc.deliverable.url || '');
+    if (!pageId) return { error: 'Liga la página del reporte de hallazgos en Confluence (Editar › enlace al reporte, el completo …/pages/123456/…).' };
+    const record = await storage.get(docReviewKey(doc.ref, doc.initiativeId, doc.deliverableId));
+    if (!record?.rounds?.length) return { error: 'Aún no hay rondas de AREX que escribir.' };
+    const getRes = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`, { headers: { Accept: 'application/json' } });
+    if (!getRes.ok) return { error: getRes.status === 404 ? 'La página del reporte no existe o no tienes permiso para verla.' : `Confluence no permitió leer la página (HTTP ${getRes.status}).` };
+    const page = await getRes.json();
+    const merged = mergeReportStorage(page?.body?.storage?.value || '', record.findings || []);
+    const round = record.rounds[record.rounds.length - 1];
+    const putRes = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}`, {
+      method: 'PUT', headers: JSON_HEADERS,
+      body: JSON.stringify({
+        id: String(pageId), status: 'current', title: page.title,
+        body: { representation: 'storage', value: merged.value },
+        version: { number: Number(page?.version?.number || 0) + 1, message: `Test Pulse · AREX 5.0: hallazgos de la ronda ${round.n}` }
+      })
+    });
+    if (!putRes.ok) {
+      const msg = putRes.status === 403 ? 'No tienes permiso para editar esa página en Confluence.' : putRes.status === 409 ? 'Alguien editó la página al mismo tiempo; vuelve a intentarlo.' : `Confluence no guardó el cambio (HTTP ${putRes.status}).`;
+      return { error: msg };
+    }
+    const saved = await putRes.json().catch(() => ({}));
+    console.log(`[arex] confluence report updated doc=${doc.deliverableId} page=${pageId} round=${round.n} findings=${(record.findings || []).length} by=${context?.accountId || 'unknown'}`);
+    return { success: true, version: saved?.version?.number || null, addedTables: !merged.detailFound || !merged.attentionFound };
   });
 
   // Summary of every document in construction of an initiative (state, rounds, open findings).

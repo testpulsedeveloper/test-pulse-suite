@@ -94,5 +94,5 @@ test('report tables use the columns Test Pulse reads from Confluence', () => {
   const t = reportTables(r1.findings);
   assert.match(t.html, /<th>Tipo de hallazgo<\/th>/);
   assert.match(t.html, /Estado de atención de hallazgos/);
-  assert.match(t.text, /\| H-01 \| Abierto \|/);
+  assert.match(t.text, /\| AX-01 \| Abierto \|/);
 });
