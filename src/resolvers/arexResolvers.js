@@ -31,7 +31,7 @@ import {
   AREX_KINDS, AREX_KIND_LABELS, AREX_SUGGESTION_PROP, templatesOf, sanitizeTemplate,
   validateSections, sectionsToAdf, bugDraftOf, templateForAgent,
   adfToAgentText, parseCurrentSections, lostContentErrors, coverageChangeErrors,
-  validateCaseBatch, AREX_CASES_PROP, COVERAGES
+  validateCaseBatch, AREX_CASES_PROP, COVERAGES, dataRowCount
 } from '../utils/arexTemplates.js';
 
 // v5.8.0: what "generar casos desde una historia" means (sent with the story read).
@@ -52,7 +52,9 @@ const REFINE_RULES = [
   'Conserva TODOS los escenarios, pasos y filas de datos existentes y su orden; puedes corregir redacción, ortografía y claridad.',
   'Conserva el TIPO DE COBERTURA del caso (happy path, negativo o borde/límite; se ve en sus etiquetas, título u objetivo). Si agregas variantes a la tabla o a Examples, que sean del MISMO tipo: un caso happy path solo recibe variantes happy path.',
   'NO agregues escenarios ni filas de otro tipo de cobertura. Si notas que falta cobertura negativa o de límite, solo recomiéndala en tu respuesta: esos casos se crean aparte desde la historia.',
-  'Solo agrega lo que falte para cumplir la plantilla (secciones obligatorias vacías). Lo nuevo va al final de su sección.',
+  'ENRIQUECE LOS DATOS DE PRUEBA de ese mismo tipo: agrega a la tabla de datos o a los Examples nuevas variantes válidas del tipo del caso (para happy path: otros medios de pago, tipos de tarjeta, canales, montos o estatus que las reglas de linkedStories permiten). Propón al menos 2 variantes nuevas cuando las reglas lo permitan, al final de la tabla, con su Resultado_Esperado. Si el caso no tiene tabla y hay variantes, conviértelo en Scenario Outline + Examples (BDD) o agrega la Tabla de datos (Tradicional).',
+  'Las variantes salen de las reglas de la historia ligada (linkedStories) o del propio caso; no inventes valores que las reglas no mencionen. Si no hay de dónde sacar variantes, dilo en tu respuesta.',
+  'Completa también lo que falte de la plantilla (secciones obligatorias vacías). Lo nuevo va al final de su sección.',
   'Si un dato no está en el caso ni en las historias ligadas, escribe "Pendiente de definición"; nunca lo inventes.',
   'Guarda la sugerencia directamente con "Guardar sugerencia de AREX" (no cambia nada hasta que la persona la revise en Test Pulse) y después responde SOLO con: lista breve de cambios y "Revísala en Test Pulse".'
 ];
@@ -153,7 +155,11 @@ export async function arexGetIssue(payload) {
     key: issue.key, kind, issueType: issue.fields?.issuetype?.name || '', project: issue.fields?.project?.key || '',
     summary: issue.fields?.summary || '', status: issue.fields?.status?.name || '', description: plain(issue.fields?.description)
   };
-  if (kind === 'case') base.stepFields = stepFieldsText(issue);
+  if (kind === 'case') {
+    base.stepFields = stepFieldsText(issue);
+    // v5.8.1: the rules of the story the case covers, to propose more data variants of its type.
+    base.linkedStories = await linkedStoriesOf(issue);
+  }
   if (kind === 'story') {
     // Cases the story already has (so generated ones are not duplicates) and the generation rules.
     base.existingCases = (issue.fields?.issuelinks || []).map(l => l.outwardIssue || l.inwardIssue).filter(Boolean)
@@ -184,13 +190,7 @@ export async function arexGetIssue(payload) {
       if (tc) {
         base.testCase = { key: tc.key, summary: tc.fields?.summary || '', description: plain(tc.fields?.description), stepFields: stepFieldsText(tc) };
         // Acceptance criteria live in the stories the case covers (first three links).
-        const storyKeys = (tc.fields?.issuelinks || []).map(l => (l.outwardIssue || l.inwardIssue)).filter(Boolean)
-          .filter(i => !/test|bug|defect/i.test(String(i.fields?.issuetype?.name || ''))).map(i => i.key).slice(0, 3);
-        base.linkedStories = [];
-        for (const k of storyKeys) {
-          const st = await readIssueSafe(k, ['summary', 'description']);
-          if (st) base.linkedStories.push({ key: st.key, summary: st.fields?.summary || '', description: plain(st.fields?.description) });
-        }
+        base.linkedStories = await linkedStoriesOf(tc);
       }
     }
     base.suggestedKind = 'bug';
@@ -215,8 +215,13 @@ export async function arexSaveSuggestion(payload, context) {
   const template = (await projectTemplates(projectId))[kind];
   const check = validateSections(template, payload?.sectionsJson);
   // v5.7.2: a refinement may add or reword, never drop existing scenarios, rows or steps.
+  let variantsNote = '';
   if (check.ok && kind !== 'bug') {
     const beforeSections = parseCurrentSections(template, issue.fields?.description).sections;
+    if (kind === 'case') {
+      const added = dataRowCount(template, check.sections) - dataRowCount(template, beforeSections);
+      variantsNote = added > 0 ? ` Variantes de datos agregadas: ${added}.` : ' No agregaste variantes de datos: si las reglas de la historia permiten más variantes del mismo tipo, agrégalas y vuelve a guardar; si no, explícalo en tu respuesta.';
+    }
     const lost = [...lostContentErrors(template, beforeSections, check.sections), ...(kind === 'case' ? coverageChangeErrors(beforeSections, check.sections) : [])];
     if (lost.length) { check.ok = false; check.errors.push(...lost); }
   }
@@ -237,7 +242,7 @@ export async function arexSaveSuggestion(payload, context) {
     ok: true,
     message: kind === 'bug'
       ? `Borrador de bug guardado en ${issueKey}. La persona lo abre en Test Pulse › Ejecución (panel del Run) con "Usar borrador de AREX" y crea el bug desde ahí.`
-      : `Sugerencia guardada en ${issueKey}. La persona la revisa en Test Pulse (Inicio › Sugerencias de AREX o en el propio ${AREX_KIND_LABELS[kind].toLowerCase()}) y decide si la aplica.`
+      : `Sugerencia guardada en ${issueKey}. La persona la revisa en Test Pulse (Inicio › Sugerencias de AREX o en el propio ${AREX_KIND_LABELS[kind].toLowerCase()}) y decide si la aplica.${variantsNote}`
   };
 }
 
@@ -267,6 +272,19 @@ export async function arexSaveCaseBatch(payload, context) {
   const by = Object.keys(COVERAGES).map(k => `${check.cases.filter(c => c.coverage === k).length} ${COVERAGES[k].label}`).join(', ');
   console.log(`[arex] batch saved ${storyKey} cases=${check.cases.length} project=${projectId}`);
   return { ok: true, message: `Propuesta de ${check.cases.length} casos guardada en ${storyKey} (${by}). La persona elige cuáles crear y en qué carpeta desde Test Pulse (Inicio › Sugerencias de AREX o en la historia).` };
+}
+
+/** Stories (and epics) linked to an issue, with their description: the business rules the
+ *  agent needs to propose valid data variants. First three links, read as the user. */
+async function linkedStoriesOf(issue) {
+  const keys = (issue?.fields?.issuelinks || []).map(l => (l.outwardIssue || l.inwardIssue)).filter(Boolean)
+    .filter(i => !/test|bug|defect|run|ejecuci/i.test(String(i.fields?.issuetype?.name || ''))).map(i => i.key).slice(0, 3);
+  const out = [];
+  for (const k of keys) {
+    const st = await readIssueSafe(k, ['summary', 'description']);
+    if (st) out.push({ key: st.key, summary: st.fields?.summary || '', description: plain(st.fields?.description) });
+  }
+  return out;
 }
 
 /** readIssue that never throws (Rovo shows errors as text). `names` adds the field names. */

@@ -457,3 +457,8 @@ export function validateCaseBatch(template, raw, existing = []) {
   if (missing.length) errors.push(`La propuesta debe cubrir los tres tipos: falta ${missing.join(' y ')}. Happy path por escenario, un negativo por cada regla que pueda incumplirse y borde / límite por cada límite (montos, fechas, cantidades).`);
   return { ok: errors.length === 0, errors, cases };
 }
+
+/** v5.8.1 — data rows (tables + Examples) of a set of sections: to tell how many variants a refinement added. */
+export function dataRowCount(template, sections) {
+  return template.sections.filter(x => ['table', 'feature', 'gherkin'].includes(x.kind)).reduce((n, x) => n + countDataRows(sections?.[x.id]), 0);
+}
