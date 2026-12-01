@@ -21,8 +21,9 @@ export async function openArexChat(prompt) {
 
 /** Ready-made requests for each ✨ button. */
 export const arexPrompts = {
-  refineCase: (key) => `Refina el caso de prueba ${key} con la plantilla del proyecto y guárdalo como sugerencia.`,
-  refineIssue: (key, kindLabel) => `Refina la ${kindLabel} ${key} con la plantilla del proyecto y guárdala como sugerencia.`,
+  // v5.7.2: the same explicit request every time (read → refine keeping content → save).
+  refineCase: (key) => `Refina el caso de prueba ${key}: léelo, conserva su contenido y formato, ajústalo a la plantilla del proyecto y guarda la sugerencia.`,
+  refineIssue: (key, kindLabel) => `Refina la ${kindLabel} ${key}: léela, conserva su contenido, ajústala a la plantilla del proyecto y guarda la sugerencia.`,
   bugFromRun: (key) => `Prepara el borrador de bug del Test Run fallido ${key} con la plantilla de bug del proyecto y guárdalo como sugerencia.`
 };
 

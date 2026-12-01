@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tableRows, DEFAULT_AREX_TEMPLATES, templatesOf, sanitizeTemplate, validateSections, sectionsToAdf, bugDraftOf, templateForAgent } from '../src/utils/arexTemplates.js';
+import { adfToAgentText, parseCurrentSections, lostContentErrors, tableRows, DEFAULT_AREX_TEMPLATES, templatesOf, sanitizeTemplate, validateSections, sectionsToAdf, bugDraftOf, templateForAgent } from '../src/utils/arexTemplates.js';
 
 const caseTpl = DEFAULT_AREX_TEMPLATES.case;
 // Header fields of a made-up case.
@@ -116,4 +116,36 @@ test('tables: header + rows, same width, markdown separators skipped, real ADF t
   assert.equal(tables.length, 2); // steps + data table
   assert.equal(tables[1].content[0].content[2].content[0].content[0].text, 'Resultado_Esperado');
   assert.equal(tables[1].content.length, 4);
+});
+
+// A made-up case written like the team's real ones: "Label: value" lines + a Gherkin code block.
+const P = (label, value) => ({ type: 'paragraph', content: [{ type: 'text', text: `${label}: `, marks: [{ type: 'strong' }] }, { type: 'text', text: value }] });
+const GHERKIN = 'Feature: Devoluciones\n  Scenario Outline: Devolución con ticket\n    Given una venta con <Medio>\n    When se cancela\n    Then se reembolsa\n    Examples:\n      | Medio | Resultado_Esperado |\n      | Débito | Reembolso |\n      | Efectivo | Efectivo |';
+const CASE_ADF = { type: 'doc', version: 1, content: [P('Objetivo', 'Validar devoluciones'), P('Rol / Usuario', 'Cajero'), P('Nivel de Prueba', 'Componente'), P('Insumos', 'Venta del día'), { type: 'codeBlock', attrs: { language: 'gherkin' }, content: [{ type: 'text', text: GHERKIN }] }, { type: 'paragraph', content: [{ type: 'text', text: 'Nota suelta' }] }] };
+
+test('the agent text keeps the Gherkin code block (it used to be dropped)', () => {
+  const t = adfToAgentText(CASE_ADF);
+  assert.match(t, /```gherkin\nFeature: Devoluciones/);
+  assert.match(t, /\| Débito \| Reembolso \|/);
+});
+
+test('parseCurrentSections sorts the case into the template, always the same way', () => {
+  const a = parseCurrentSections(caseTpl, CASE_ADF);
+  const b = parseCurrentSections(caseTpl, CASE_ADF);
+  assert.deepEqual(a, b);
+  assert.equal(a.sections.objetivo, 'Validar devoluciones');
+  assert.equal(a.sections.rol, 'Cajero');
+  assert.equal(a.sections.insumos, 'Venta del día');
+  assert.match(a.sections.escenarios_bdd, /Scenario Outline/);
+  assert.equal(a.unsorted, 'Nota suelta');
+});
+
+test('a refinement that drops scenarios or Examples rows is rejected', () => {
+  const before = parseCurrentSections(caseTpl, CASE_ADF).sections;
+  const fewer = { ...before, escenarios_bdd: 'Feature: Devoluciones\nScenario Outline: Devolución\nGiven x\nWhen y\nThen z\nExamples:\n| Medio | Resultado_Esperado |\n| Débito | Reembolso |' };
+  assert.match(lostContentErrors(caseTpl, before, fewer).join(' '), /fila/);
+  const emptied = { ...before, insumos: '' };
+  assert.match(lostContentErrors(caseTpl, before, emptied).join(' '), /Insumos/);
+  const more = { ...before, escenarios_bdd: `${before.escenarios_bdd}\n      | Puntos | Puntos |` };
+  assert.deepEqual(lostContentErrors(caseTpl, before, more), []);
 });

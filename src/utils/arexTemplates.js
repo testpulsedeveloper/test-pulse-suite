@@ -265,3 +265,128 @@ export function templateForAgent(kind, template) {
     howToSave: 'Llama a la acción "Guardar sugerencia de AREX" con issueKey, kind y sectionsJson = objeto JSON {"<id>": "<texto>"} usando EXACTAMENTE los ids de arriba. Si Test Pulse responde con errores, corrígelos y vuelve a guardar.'
   };
 }
+
+// ───────────── v5.7.2: what AREX reads, always the same way ─────────────
+// Before, the agent read the case through a text converter that dropped code blocks, so it never
+// saw the Gherkin (Feature / Scenario Outline / Examples) and wrote new scenarios every time.
+// Now the description is read with code blocks and tables intact, and Test Pulse itself sorts
+// the current content into the template sections (deterministic), so the agent REFINES what is
+// there instead of starting over.
+
+const inlineText = (nodes) => (Array.isArray(nodes) ? nodes : []).map(n => {
+  if (!n) return '';
+  if (n.type === 'text') return n.text || '';
+  if (n.type === 'hardBreak') return '\n';
+  if (n.type === 'mention') return n.attrs?.text || '@usuario';
+  if (n.type === 'emoji') return n.attrs?.text || n.attrs?.shortName || '';
+  if (n.type === 'inlineCard') return n.attrs?.url || '';
+  if (n.type === 'status') return n.attrs?.text || '';
+  return inlineText(n.content);
+}).join('');
+
+const rowsOfTable = (node) => (node.content || []).map(row => (row.content || []).map(c => blockText(c).replace(/\n+/g, ' ').trim()));
+const tableText = (rows) => rows.map(r => `| ${r.join(' | ')} |`).join('\n');
+
+/** Plain text of any ADF node, keeping code blocks and tables readable. */
+function blockText(node) {
+  if (!node) return '';
+  switch (node.type) {
+    case 'paragraph': case 'heading': return inlineText(node.content);
+    case 'codeBlock': return inlineText(node.content);
+    case 'table': return tableText(rowsOfTable(node));
+    case 'bulletList': return (node.content || []).map(i => `- ${blockText(i)}`).join('\n');
+    case 'orderedList': return (node.content || []).map((i, k) => `${k + 1}. ${blockText(i)}`).join('\n');
+    case 'rule': return '---';
+    default: return (node.content || []).map(blockText).filter(Boolean).join('\n');
+  }
+}
+
+/** Full description for the agent: code blocks fenced as ```gherkin, tables as | rows |. */
+export function adfToAgentText(adf) {
+  if (!adf) return '';
+  if (typeof adf === 'string') return adf;
+  return (adf.content || []).map(n => (n.type === 'codeBlock' ? `\`\`\`${n.attrs?.language || ''}\n${inlineText(n.content)}\n\`\`\`` : blockText(n)))
+    .filter(t => t !== '').join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 20000);
+}
+
+const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Sorts the current description into the template sections. Recognises "Etiqueta: valor"
+ * paragraphs, headings named like a section (the blocks under them go to that section), the
+ * Gherkin code block, a steps table (# | Acción | Resultado) and data tables.
+ * Returns { sections: { id: text }, unsorted: string } — the same input always gives the same output.
+ */
+export function parseCurrentSections(template, adf) {
+  const out = {};
+  const unsorted = [];
+  if (!adf || typeof adf !== 'object') return { sections: out, unsorted: typeof adf === 'string' ? adf : '' };
+  const byLabel = (label) => {
+    const n = norm(label);
+    if (!n) return null;
+    return template.sections.find(x => norm(x.label) === n || norm(x.id) === n || norm(x.label).split(' ')[0] === n.split(' ')[0] && n.split(' ').length <= 3 && norm(x.label).startsWith(n)) || null;
+  };
+  const put = (sec, text) => { if (!sec || !String(text).trim()) return; out[sec.id] = out[sec.id] ? `${out[sec.id]}\n${text}` : String(text).trim(); };
+  let current = null; // section opened by a heading
+  for (const node of adf.content || []) {
+    if (node.type === 'heading') { current = byLabel(inlineText(node.content)); if (!current) unsorted.push(inlineText(node.content)); continue; }
+    if (node.type === 'codeBlock') {
+      const sec = template.sections.find(x => x.kind === 'feature' && !out[x.id]) || (current && current.kind === 'feature' ? current : null);
+      if (sec) put(sec, inlineText(node.content)); else unsorted.push(inlineText(node.content));
+      current = null;
+      continue;
+    }
+    if (node.type === 'table') {
+      const rows = rowsOfTable(node);
+      const head = (rows[0] || []).map(norm);
+      const stepsSec = template.sections.find(x => x.kind === 'steps');
+      const looksSteps = head.length >= 2 && head.some(h => /accion|paso|step/.test(h)) && head.some(h => /resultado|esperado|expected/.test(h));
+      if (looksSteps && stepsSec) {
+        const ia = head.findIndex(h => /accion|paso|step/.test(h));
+        const ir = head.findIndex(h => /resultado|esperado|expected/.test(h));
+        put(stepsSec, rows.slice(1).map(r => `${r[ia] || ''} | ${r[ir] || ''}`).join('\n'));
+      } else {
+        const sec = (current && current.kind === 'table' ? current : null) || template.sections.find(x => x.kind === 'table' && !out[x.id]);
+        if (sec) put(sec, tableText(rows)); else unsorted.push(tableText(rows));
+      }
+      current = null;
+      continue;
+    }
+    if (node.type === 'paragraph') {
+      const text = inlineText(node.content);
+      const m = text.match(/^\s*([^:\n]{2,45}):\s*([\s\S]*)$/);
+      const sec = m ? byLabel(m[1]) : null;
+      // A short "Etiqueta: valor" field ends there; a text / list label keeps collecting below.
+      if (sec) { current = sec.kind === 'field' ? null : sec; put(sec, m[2]); continue; }
+    }
+    const text = blockText(node);
+    if (current && !['feature', 'table'].includes(current.kind)) put(current, node.type === 'bulletList' || node.type === 'orderedList' ? text.replace(/^(- |\d+\. )/gm, '') : text);
+    else if (text.trim()) unsorted.push(text);
+  }
+  return { sections: out, unsorted: unsorted.join('\n').trim().slice(0, 8000) };
+}
+
+/** Number of scenarios of a Gherkin text and of data rows of a table / Examples. */
+const countScenarios = (t) => lines(t).filter(l => /^(escenario|esquema|scenario)/i.test(l)).length;
+const countDataRows = (t) => Math.max(0, lines(t).filter(l => l.startsWith('|') && !/^[|\s:-]+$/.test(l)).length - 1);
+
+/**
+ * A refinement must not lose what the case already had: fewer scenarios or fewer data rows than
+ * today is rejected (the agent may add, reword or fix, not drop).
+ */
+export function lostContentErrors(template, before, after) {
+  const errors = [];
+  template.sections.forEach(sec => {
+    const b = before[sec.id];
+    if (!b) return;
+    const a = after[sec.id] || '';
+    if (!a.trim()) { errors.push(`La sección "${sec.label}" ya tenía contenido en el caso: no la dejes vacía (mejórala o conserva lo que hay).`); return; }
+    if (sec.kind === 'feature' || sec.kind === 'gherkin') {
+      if (countScenarios(a) < countScenarios(b)) errors.push(`"${sec.label}": el caso tiene ${countScenarios(b)} escenario(s) y la propuesta ${countScenarios(a)}. No elimines escenarios existentes.`);
+      if (countDataRows(a) < countDataRows(b)) errors.push(`"${sec.label}": los Examples tenían ${countDataRows(b)} fila(s) de datos y la propuesta ${countDataRows(a)}. Conserva las filas existentes.`);
+    }
+    if (sec.kind === 'table' && countDataRows(a) < countDataRows(b)) errors.push(`"${sec.label}": la tabla tenía ${countDataRows(b)} fila(s) de datos y la propuesta ${countDataRows(a)}. Conserva las filas existentes.`);
+    if (sec.kind === 'steps' && lines(a).length < lines(b).length) errors.push(`"${sec.label}": el caso tiene ${lines(b).length} paso(s) y la propuesta ${lines(a).length}. No elimines pasos existentes.`);
+  });
+  return errors;
+}

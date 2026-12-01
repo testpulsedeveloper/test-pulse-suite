@@ -27,11 +27,22 @@
 import api, { route } from '@forge/api';
 import { kvs as storage } from '@forge/kvs';
 import { normalizeProjectRef, canAccessProject, canAdministerProject, AuthorizationError } from '../utils/authz.js';
-import { adfToPlainText } from '../utils/testCaseText.js';
 import {
   AREX_KINDS, AREX_KIND_LABELS, AREX_SUGGESTION_PROP, templatesOf, sanitizeTemplate,
-  validateSections, sectionsToAdf, bugDraftOf, templateForAgent
+  validateSections, sectionsToAdf, bugDraftOf, templateForAgent,
+  adfToAgentText, parseCurrentSections, lostContentErrors
 } from '../utils/arexTemplates.js';
+
+// v5.7.2: what "refinar" means, sent with every read so the agent behaves the same every time.
+const REFINE_RULES = [
+  'Refinar = conservar y mejorar, NO reescribir desde cero.',
+  'Parte de currentSections (el contenido actual ya ordenado por Test Pulse en las secciones de la plantilla) y de unsorted (lo que no se pudo ubicar: acomódalo en la sección que corresponda).',
+  'Conserva el formato actual del caso (si ya es BDD sigue en BDD; si es Tradicional, sigue Tradicional) salvo que esté vacío.',
+  'Conserva TODOS los escenarios, pasos y filas de datos existentes y su orden; puedes corregir redacción, ortografía y claridad.',
+  'Solo agrega lo que falte para cumplir la plantilla (secciones obligatorias vacías, cobertura negativa o de límite). Lo nuevo va al final de su sección.',
+  'Si un dato no está en el caso ni en las historias ligadas, escribe "Pendiente de definición"; nunca lo inventes.',
+  'Guarda la sugerencia directamente con "Guardar sugerencia de AREX" (no cambia nada hasta que la persona la revise en Test Pulse) y después responde SOLO con: lista breve de cambios y "Revísala en Test Pulse".'
+];
 
 const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' };
 const KEY_RX = /^[A-Z][A-Z0-9_]*-\d+$/;
@@ -41,7 +52,7 @@ const MAX_TEXT = 12000;
 
 const templatesKey = (projectId) => `arexTemplates_${projectId}`;
 const pendingKey = (projectId) => `arexPending_${projectId}`;
-const plain = (adf) => adfToPlainText(adf).text.slice(0, MAX_TEXT);
+const plain = (adf) => adfToAgentText(adf).slice(0, MAX_TEXT);
 const cleanKey = (v) => String(v || '').trim().toUpperCase();
 
 /** Numeric project id of a key or id, read as the user (cached for this invocation). */
@@ -130,6 +141,16 @@ export async function arexGetIssue(payload) {
     summary: issue.fields?.summary || '', status: issue.fields?.status?.name || '', description: plain(issue.fields?.description)
   };
   if (kind === 'case') base.stepFields = stepFieldsText(issue);
+  // v5.7.2: for a refinement the agent gets, in ONE read, the template and the current content
+  // already sorted into its sections, plus the rules of what refining means.
+  if (['case', 'story', 'epic'].includes(kind)) {
+    const template = (await projectTemplates(String(issue.fields?.project?.id || '')))[kind];
+    const parsed = parseCurrentSections(template, issue.fields?.description);
+    base.template = templateForAgent(kind, template);
+    base.currentSections = parsed.sections;
+    base.unsorted = parsed.unsorted;
+    base.refineRules = REFINE_RULES;
+  }
   if (kind === 'run') {
     const run = issue.properties?.[RUN_PROP] || {};
     base.run = {
@@ -165,7 +186,7 @@ export async function arexSaveSuggestion(payload, context) {
   const kind = String(payload?.kind || '').toLowerCase();
   if (!KEY_RX.test(issueKey)) return { ok: false, errors: ['issueKey inválido (ejemplo: CUQ-123).'] };
   if (!AREX_KINDS.includes(kind)) return { ok: false, errors: [`kind debe ser uno de: ${AREX_KINDS.join(', ')}.`] };
-  const issue = await readIssueSafe(issueKey, ['project', 'issuetype', 'summary'], [RUN_PROP]);
+  const issue = await readIssueSafe(issueKey, ['project', 'issuetype', 'summary', 'description'], [RUN_PROP]);
   if (!issue) return { ok: false, errors: [`No encontré ${issueKey} o no tienes permiso para verla.`] };
   const actual = kindOf(issue);
   if (kind === 'bug' && actual !== 'run') return { ok: false, errors: ['Los borradores de bug se guardan sobre el Test Run fallido (usa la clave del Run).'] };
@@ -173,6 +194,11 @@ export async function arexSaveSuggestion(payload, context) {
   const projectId = String(issue.fields?.project?.id || '');
   const template = (await projectTemplates(projectId))[kind];
   const check = validateSections(template, payload?.sectionsJson);
+  // v5.7.2: a refinement may add or reword, never drop existing scenarios, rows or steps.
+  if (check.ok && kind !== 'bug') {
+    const lost = lostContentErrors(template, parseCurrentSections(template, issue.fields?.description).sections, check.sections);
+    if (lost.length) { check.ok = false; check.errors.push(...lost); }
+  }
   if (!check.ok) {
     console.log(`[arex] rejected ${issueKey} kind=${kind} errors=${check.errors.length}`);
     return { ok: false, errors: check.errors, howToFix: 'Corrige estos puntos y vuelve a llamar a "Guardar sugerencia de AREX". No cambies los ids de las secciones.' };
