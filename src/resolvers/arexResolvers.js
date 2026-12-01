@@ -322,8 +322,8 @@ export async function arexSaveDocReview(payload, context) {
   const doc = await documentOf(payload?.docRef, context);
   if (doc.error) return { ok: false, errors: [doc.error] };
   const d = doc.deliverable;
-  if (d.kind !== 'construction') return { ok: false, errors: ['Ese documento no está en construcción: para generar backlog usa la acción de backlog.'] };
-  if (d.docState === 'reviewed') return { ok: false, errors: ['El documento ya está marcado como Revisado.'] };
+  if (!['construction', 'findings'].includes(d.kind)) return { ok: false, errors: ['Ese entregable no es un documento revisado ni en construcción.'] };
+  if (d.kind === 'construction' && d.docState === 'reviewed') return { ok: false, errors: ['El documento ya está marcado como Revisado.'] };
   const kind = sourceKind(d.sourceUrl);
   if (!kind) return { ok: false, errors: ['El documento no tiene un enlace de Confluence o Google Drive.'] };
   let docText = null;
@@ -377,18 +377,20 @@ export async function arexGetDocument(payload, context) {
   const doc = await documentOf(payload?.docRef, context);
   if (doc.error) return { error: doc.error };
   const { deliverable, generated, ref, initiative } = doc;
-  if (deliverable.kind === 'construction') {
+  // v5.11.1: rounds also work on an existing reviewed document (purpose 'review'), not only on
+  // documents registered as 'en construcción'.
+  if (deliverable.kind === 'construction' || payload?.purpose === 'review') {
     // Static review in rounds (v5.11.0) instead of backlog generation.
     const kind = sourceKind(deliverable.sourceUrl);
     const record = (await storage.get(docReviewKey(ref, doc.initiativeId, doc.deliverableId))) || { rounds: [], findings: [] };
     const out = {
       mode: 'review', document: deliverable.name, docType: deliverable.docType || '', initiative: initiative.name,
-      state: deliverable.docState || 'building', areas: deliverable.areas || [], sourceUrl: deliverable.sourceUrl || '', sourceKind: kind,
+      state: deliverable.kind === 'construction' ? (deliverable.docState || 'building') : 'reviewing', areas: deliverable.areas || [], sourceUrl: deliverable.sourceUrl || '', sourceKind: kind,
       round: record.rounds.length + 1,
       previousOpenFindings: record.findings.filter(f => f.status !== 'resuelto').map(f => ({ id: f.id, tipo: f.tipo, impacto: f.impacto, area: f.area, seccion: f.seccion, evidencia: f.evidencia })),
       rules: DOC_REVIEW_RULES, allowedAreas: DOC_AREAS
     };
-    if (deliverable.docState === 'reviewed') out.stop = 'El documento ya está marcado como Revisado: no hace falta otra ronda.';
+    if (deliverable.kind === 'construction' && deliverable.docState === 'reviewed') out.stop = 'El documento ya está marcado como Revisado: no hace falta otra ronda.';
     else if (!kind) out.stop = 'El documento no tiene un enlace de Confluence o Google Drive.';
     else if (kind === 'confluence') out.content = await readConfluenceText(deliverable.sourceUrl);
     else out.content = { note: 'Documento de Google Drive: léelo con tu conector de Google Drive usando sourceUrl. Test Pulse no puede verificar las evidencias: cópialas con mucho cuidado.' };
@@ -797,7 +799,7 @@ export function registerArexResolvers(resolver) {
     const record = (await storage.get(docReviewKey(doc.ref, doc.initiativeId, doc.deliverableId))) || { rounds: [], findings: [] };
     if (payload?.markSeen) await removePending(await projectIdOf(doc.ref), `DOC-${String(doc.deliverableId).toUpperCase()}`).catch(() => null);
     return {
-      document: { name: doc.deliverable.name, sourceUrl: doc.deliverable.sourceUrl || '', state: doc.deliverable.docState || 'building', areas: doc.deliverable.areas || [], sourceKind: sourceKind(doc.deliverable.sourceUrl) },
+      document: { name: doc.deliverable.name, sourceUrl: doc.deliverable.sourceUrl || '', state: doc.deliverable.kind === 'construction' ? (doc.deliverable.docState || 'building') : null, areas: doc.deliverable.areas || [], sourceKind: sourceKind(doc.deliverable.sourceUrl) },
       rounds: record.rounds, findings: record.findings,
       canSetState: await canSetDocState(doc.ref, context), canReview: await canEditLifecycle(doc.ref, context)
     };

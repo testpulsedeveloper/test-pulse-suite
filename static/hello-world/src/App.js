@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.11.0'}`;
+const APP_VERSION = `v${packageJson.version || '5.11.1'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -7728,7 +7728,7 @@ Then el sistema valida la identidad.
     else if (kind === 'docreview' || kind === 'docready') {
       // Rounds of a document in construction; "Analizar avance" opens AREX with the reference.
       const id = String(issueKey).split(':').pop();
-      setArexDoc({ docRef: issueKey, onDone: done, onAnalyze: onAnalyze || (() => askArex(`Analiza el avance del documento en construcción ${issueKey}: léelo, consulta la base de conocimiento, revisa los hallazgos abiertos de la ronda anterior y guarda la nueva ronda.`, `DOC-${id.toUpperCase()}`)) });
+      setArexDoc({ docRef: issueKey, onDone: done, onAnalyze: onAnalyze || (() => askArex(`Analiza el avance del documento ${issueKey} (purpose review): léelo, consulta la base de conocimiento, revisa los hallazgos abiertos de la ronda anterior y guarda la nueva ronda.`, `DOC-${id.toUpperCase()}`)) });
     }
     else setArexReview({ issueKey, onApplied: done });
   };

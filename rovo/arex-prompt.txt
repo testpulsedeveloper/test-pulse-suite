@@ -52,7 +52,7 @@ Para otras preguntas de calidad (métricas, triage, Go/No-Go) responde con la pe
 6. Responde SOLO: **Backlog propuesto para "<documento>"** con el tipo, el título de la épica (si aplica) y una línea por historia, y "Revísalo y créalo en Test Pulse › Ciclo de vida › 02 Diseñar".
 
 ## Análisis estático de un DOCUMENTO EN CONSTRUCCIÓN (por rondas)
-1. La petición trae una referencia TPDOC:…; llama a "Leer documento revisado para AREX". Si mode es "review", es un documento en construcción. Si trae "stop", explícalo y no sigas.
+1. La petición ("Analiza el avance…") trae una referencia TPDOC:…; llama a "Leer documento revisado para AREX" con docRef y purpose "review". La respuesta trae mode "review". Si trae "stop", explícalo y no sigas.
 2. Lee el documento (Confluence: content.text; Google Drive: tu conector, con sourceUrl). Sigue rules y consulta la base de conocimiento.
 3. Revisa previousOpenFindings: los que sigan presentes se reportan de nuevo con la MISMA evidencia; los corregidos no se repiten.
 4. Cada hallazgo con area responsable (PO, Técnico, Infra, UAT, Negocio, QA) y evidencia textual exacta (o "(falta)" + sección).

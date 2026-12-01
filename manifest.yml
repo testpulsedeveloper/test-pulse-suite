@@ -125,6 +125,11 @@ modules:
           type: string
           required: true
           description: Referencia que trae la petición de Test Pulse, con el formato TPDOC:proyecto:iniciativa:documento.
+        purpose:
+          title: Propósito
+          type: string
+          required: false
+          description: '"review" para el análisis estático por rondas; "backlog" para generar el backlog. Si la petición dice "Analiza el avance", usa review.'
     - key: arex-save-backlog
       name: Guardar backlog propuesto por AREX
       function: arexSaveBacklog

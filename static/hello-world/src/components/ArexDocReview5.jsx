@@ -86,10 +86,10 @@ export default function ArexDocReview5({ docRef, invoke, addNotification, onClos
         <div className="tp5-modal__head">
           <span className="tp5-arexbadge" aria-hidden="true">✨</span>
           <div style={{ minWidth: 0 }}>
-            <span className="tp5-eyebrow">AREX 5.0 · Documento en construcción</span>
+            <span className="tp5-eyebrow">AREX 5.0 · {doc && !doc.state ? 'Análisis del documento revisado' : 'Documento en construcción'}</span>
             <h2 className="tp5-h2 tp5-ellipsis" style={{ margin: 0 }}>{doc?.name || 'Documento'}</h2>
           </div>
-          {doc && <span className={`tp5-loz tp5-loz--${STATE[doc.state]?.[1] || 'neutral'}`} style={{ marginLeft: 12 }}>{STATE[doc.state]?.[0]}</span>}
+          {doc && doc.state && <span className={`tp5-loz tp5-loz--${STATE[doc.state]?.[1] || 'neutral'}`} style={{ marginLeft: 12 }}>{STATE[doc.state]?.[0]}</span>}
           <button type="button" className="tp5-iconbtn" style={{ marginLeft: 'auto' }} aria-label="Cerrar" disabled={!!busy} onClick={onClose}>✕</button>
         </div>
         <div className="tp5-modal__body">
@@ -151,7 +151,7 @@ export default function ArexDocReview5({ docRef, invoke, addNotification, onClos
           <div className="tp5-modal__foot">
             {data.canSetState && doc.state === 'building' && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => setState('ready')}>Listo para revisión</button>}
             {data.canSetState && doc.state === 'ready' && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => setState('building')}>Volver a construcción</button>}
-            {data.canReview && doc.state !== 'reviewed' && last && last.open === 0 && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => setState('reviewed')}>Marcar revisado</button>}
+            {data.canReview && doc.state && doc.state !== 'reviewed' && last && last.open === 0 && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => setState('reviewed')}>Marcar revisado</button>}
             {(data.findings || []).length > 0 && <button type="button" className="tp5-btn tp5-btn--secondary" onClick={copy}>Copiar reporte para Confluence</button>}
             <span style={{ marginLeft: 'auto' }} />
             {doc.state !== 'reviewed' && onAnalyze && <button type="button" className="tp5-arexbtn" onClick={() => { onAnalyze(); onClose(); }}>✨ Analizar avance</button>}

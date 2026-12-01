@@ -579,7 +579,8 @@ const LifecycleView = ({ ctx }) => {
       for (const ini of initiatives) {
         const list = ini?.phases?.design?.deliverables || [];
         const ids = list.filter(d => d.kind === 'findings' && d.sourceUrl).map(d => d.id);
-        const building = list.filter(d => d.kind === 'construction').map(d => d.id);
+        // Documents in construction AND existing reviewed documents with a source link (v5.11.1).
+        const building = list.filter(d => d.kind === 'construction' || (d.kind === 'findings' && d.sourceUrl)).map(d => d.id);
         try {
           if (ids.length) {
             const res = await invoke('getArexBacklogStatus', { projectId: selectedProjectId, initiativeId: ini.id, deliverableIds: ids });
@@ -597,6 +598,8 @@ const LifecycleView = ({ ctx }) => {
     return () => { cancelled = true; };
   }, [ctx.newDesign, isActive, selectedProjectId, initiatives, arexTick, ctx.arexSignal]); // eslint-disable-line react-hooks/exhaustive-deps
   const docRefOf = (initiative, d) => `TPDOC:${String(selectedProjectId)}:${initiative.id}:${d.id}`;
+  // v5.11.1: same request for documents in construction and existing reviewed documents.
+  const arexAnalyzePrompt = (ref) => `Analiza el avance del documento ${ref} (purpose review): léelo, consulta la base de conocimiento, revisa los hallazgos abiertos de la ronda anterior y guarda la nueva ronda.`;
 
   // App's askArex also waits for AREX's answer (v5.8.3); the local one is only a fallback.
   const askArex = async (prompt, key) => {
@@ -1948,7 +1951,7 @@ const LifecycleView = ({ ctx }) => {
         const STATE = { building: ['En construcción', 'neutral'], ready: ['Listo para revisión', 'brand'], reviewed: ['Revisado', 'success'] };
         const stt = STATE[d.docState] || STATE.building;
         const ref = docRefOf(initiative, d);
-        const analyze = () => askArex(`Analiza el avance del documento en construcción ${ref}: léelo, consulta la base de conocimiento, revisa los hallazgos abiertos de la ronda anterior y guarda la nueva ronda.`, `DOC-${String(d.id).toUpperCase()}`);
+        const analyze = () => askArex(arexAnalyzePrompt(ref), `DOC-${String(d.id).toUpperCase()}`);
         return (
           <div key={d.id} className={`tp5-docrow${open ? ' is-open' : ''}`}>
             <button type="button" className="tp5-docrow__main" aria-expanded={open} onClick={() => toggleRow(initiative.id, `doc:${d.id}`)}>
@@ -2000,6 +2003,19 @@ const LifecycleView = ({ ctx }) => {
               <div className="tp5-docrow__actions">
                 {d.url && <button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => openLink(d.url)}>Abrir en Confluence ↗</button>}
                 {ctx.newDesign && (() => {
+                  // v5.11.1: static review in rounds also for an existing reviewed document.
+                  if (!d.sourceUrl) return <span className="tp5-subtle tp5-small">Para analizarlo con AREX, agrega el enlace al documento revisado (Editar).</span>;
+                  const ref = docRefOf(initiative, d);
+                  const r = roundsById[`${initiative.id}:${d.id}`];
+                  const analyze = () => askArex(arexAnalyzePrompt(ref), `DOC-${String(d.id).toUpperCase()}`);
+                  return (
+                    <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}>✨ Analizar avance</button>
+                      {r && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
+                    </span>
+                  );
+                })()}
+                {ctx.newDesign && (() => {
                   // v5.9.0: ✨ Generar backlog (épica + historias, o una historia) from the reviewed document.
                   const st = backlogById[`${initiative.id}:${d.id}`];
                   if (st?.status === 'created') return <span className="tp5-subtle tp5-small">Backlog generado: <strong>{(st.keys || []).join(', ')}</strong></span>;
@@ -2012,7 +2028,7 @@ const LifecycleView = ({ ctx }) => {
                       style={gate.ok ? undefined : { opacity: 0.5, cursor: 'not-allowed' }}
                       onClick={() => askArex(`Genera el backlog del documento revisado ${docRefOf(initiative, d)}: léelo, decide si corresponde una épica con sus historias o una sola historia, usa las plantillas del proyecto y guarda la propuesta.`, `DOC-${String(d.id).toUpperCase()}`)}>✨ Generar backlog</button>
                     {/* Disabled buttons do not show tooltips everywhere, so the reason is written. */}
-                    {!gate.ok && <span className="tp5-subtle tp5-small">{gate.reasons[0]}</span>}
+                    {!gate.ok && <span className="tp5-subtle tp5-small">{gate.reasons.join(' ')}</span>}
                     </span>
                   );
                 })()}
