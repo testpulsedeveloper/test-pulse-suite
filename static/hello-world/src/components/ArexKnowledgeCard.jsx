@@ -25,6 +25,8 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
   const [test, setTest] = useState(null);
   const [files, setFiles] = useState([]);      // v5.14.0: uploaded knowledge files
   const [uploading, setUploading] = useState('');
+  // v5.16.1: every hook goes BEFORE the early returns below (React error #310 otherwise).
+  const [syncing, setSyncing] = useState('');
 
   useEffect(() => {
     if (!projectId) return undefined;
@@ -65,7 +67,6 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
     } finally { setUploading(''); }
   };
   // v5.16.0: pages whose content is an ATTACHMENT (e.g. an Excel): its text joins the base.
-  const [syncing, setSyncing] = useState('');
   const syncAttachments = async () => {
     const ids = [...new Set(text.split('\n').map(pageIdOfUrl).filter(Boolean))];
     if (!ids.length) { addNotification && addNotification({ type: 'info', title: 'No hay páginas configuradas' }); return; }
