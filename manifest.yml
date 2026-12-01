@@ -130,6 +130,11 @@ modules:
           type: string
           required: false
           description: '"review" para el análisis estático por rondas; "backlog" para generar el backlog. Si la petición dice "Analiza el avance", usa review.'
+        part:
+          title: Parte
+          type: integer
+          required: false
+          description: Parte del documento a leer (1, 2, 3…). Los documentos largos se leen por partes; la respuesta indica cuántas hay.
     - key: arex-save-backlog
       name: Guardar backlog propuesto por AREX
       function: arexSaveBacklog

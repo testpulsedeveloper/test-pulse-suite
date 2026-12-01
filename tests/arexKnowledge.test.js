@@ -96,3 +96,17 @@ test('report tables use the columns Test Pulse reads from Confluence', () => {
   assert.match(t.html, /Estado de atención de hallazgos/);
   assert.match(t.text, /\| AX-01 \| Abierto \|/);
 });
+
+// ── v5.15.0: long documents in parts ──
+import { splitParts } from '../src/utils/arexKnowledge.js';
+test('long documents are split into parts at paragraph breaks, always the same way', () => {
+  const para = (n) => `Párrafo ${n}. ` + 'texto '.repeat(30).trim();
+  const text = Array.from({ length: 60 }, (_, i) => para(i + 1)).join('\n\n');
+  const a = splitParts(text, 2000);
+  assert.deepEqual(a, splitParts(text, 2000));
+  assert.ok(a.length > 1);
+  assert.ok(a.every(p => p.length <= 2000));
+  assert.ok(a.every(p => p.startsWith('Párrafo')));           // never cut in the middle of a paragraph
+  assert.equal(a.join('\n\n').replace(/\s+/g, ' '), text.replace(/\s+/g, ' ')); // nothing lost
+  assert.deepEqual(splitParts('corto', 2000), ['corto']);
+});

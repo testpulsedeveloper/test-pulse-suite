@@ -35,7 +35,7 @@ import {
   backlogGate, validateBacklogProposal, sourceKind, storageToText, DRAFT_LABEL, GENERATED_LABEL
 } from '../utils/arexTemplates.js';
 import { canEditLifecycle, initiativeKey } from './lifecycleResolvers.js';
-import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC_RESULT_LABELS, validateDocReview, mergeRound, DOC_AREAS } from '../utils/arexKnowledge.js';
+import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC_RESULT_LABELS, validateDocReview, mergeRound, DOC_AREAS, splitParts } from '../utils/arexKnowledge.js';
 import { lifecycleTeamsKey } from '../utils/lifecycleEditors.js';
 import { mergeReportStorage, newReportStorage, refreshReportHeader } from '../utils/confluenceReportWriter.js';
 
@@ -441,7 +441,8 @@ async function readConfluenceText(url) {
     const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${id}?body-format=storage`, { headers: { Accept: 'application/json' } });
     if (!res.ok) return { error: `Confluence no permitió leer la página (HTTP ${res.status}).` };
     const page = await res.json();
-    return { title: String(page?.title || ''), version: page?.version?.number || null, text: storageToText(page?.body?.storage?.value || '').slice(0, 60000) };
+    // v5.15.0: the whole document (up to 300 000 characters); the agent reads it in parts.
+    return { title: String(page?.title || ''), version: page?.version?.number || null, text: storageToText(page?.body?.storage?.value || '').slice(0, 300000) };
   } catch (e) { return { error: 'No se pudo consultar Confluence.' }; }
 }
 
@@ -454,6 +455,23 @@ const DOC_REVIEW_RULES = [
   'Consulta la base de conocimiento antes de afirmar reglas de negocio. No inventes requisitos: lo que no esté se reporta como faltante o duda.',
   'Guarda la ronda con "Guardar ronda de análisis del documento" (docRef y findingsJson). Si responde ok:false, corrige y vuelve a guardar.'
 ];
+
+/**
+ * v5.15.0 — one part of a long document for the agent. A document longer than ~35 000 characters
+ * is read in parts (part 1 of N, 2 of N…); the agent must read all of them before saving.
+ */
+function documentPart(text, partInput, mode) {
+  const parts = splitParts(text);
+  const total = parts.length || 1;
+  const part = Math.min(total, Math.max(1, parseInt(partInput, 10) || 1));
+  const out = { text: parts[part - 1] || '', part, parts: total };
+  if (total > 1) {
+    out.readingInstruction = part < total
+      ? `Este documento tiene ${total} partes y estás leyendo la ${part}. Antes de ${mode === 'review' ? 'guardar la ronda' : 'guardar la propuesta'}, vuelve a llamar a "Leer documento revisado para AREX" con el mismo docRef${mode === 'review' ? ', purpose "review"' : ''} y part ${part + 1}, hasta leer la parte ${total}. Luego guarda UNA sola ${mode === 'review' ? 'ronda con los hallazgos de todo el documento' : 'propuesta con todo el documento'}.`
+      : `Esta es la última parte (${part} de ${total}). Ya puedes ${mode === 'review' ? 'guardar UNA sola ronda con los hallazgos de todo el documento' : 'guardar la propuesta'}.`;
+  }
+  return out;
+}
 
 export async function arexGetDocument(payload, context) {
   const doc = await documentOf(payload?.docRef, context);
@@ -474,7 +492,9 @@ export async function arexGetDocument(payload, context) {
     };
     const src = await sourceTextOf(doc);
     if (deliverable.kind === 'construction' && deliverable.docState === 'reviewed') out.stop = 'El documento ya está marcado como Revisado: no hace falta otra ronda.';
-    else if (src?.text) out.content = { text: src.text.slice(0, 60000), from: src.from === 'file' ? `archivo cargado en Test Pulse: ${src.filename}` : 'Confluence' };
+    else if (src?.text) out.content = { ...documentPart(src.text, payload?.part, 'review'), from: src.from === 'file' ? `archivo cargado en Test Pulse: ${src.filename}` : 'Confluence' };
+    // The previous findings are needed only once (with part 1).
+    if (out.content?.part > 1) delete out.previousOpenFindings;
     else if (src?.error) out.content = { error: src.error };
     else if (kind === 'drive') out.content = { note: 'Documento de Google Drive: léelo con tu conector de Google Drive usando sourceUrl. Test Pulse no puede verificar las evidencias: cópialas con mucho cuidado. (Si no puedes abrirlo, pide que carguen el archivo en Test Pulse.)' };
     else out.stop = 'El documento no tiene enlace ni archivo cargado: liga su enlace o carga el archivo (.docx, .pdf) en Test Pulse.';
@@ -494,8 +514,11 @@ export async function arexGetDocument(payload, context) {
     rules: BACKLOG_RULES
   };
   if (!gate.ok) out.stop = 'No generes el backlog: el documento no cumple las reglas (gate.reasons). Explícale al usuario qué falta.';
-  else if (kind === 'confluence') out.content = await readConfluenceText(deliverable.sourceUrl);
-  else if (file) out.content = { text: file.text.slice(0, 60000), from: `archivo cargado en Test Pulse: ${file.filename}` };
+  else if (kind === 'confluence') {
+    const page = await readConfluenceText(deliverable.sourceUrl);
+    out.content = page.error ? page : { title: page.title, ...documentPart(page.text, payload?.part, 'backlog') };
+  }
+  else if (file) out.content = { ...documentPart(file.text, payload?.part, 'backlog'), from: `archivo cargado en Test Pulse: ${file.filename}` };
   else if (kind === 'drive') out.content = { note: 'Documento de Google Drive: léelo con tu conector de Google Drive usando sourceUrl (Test Pulse no lo lee directamente).' };
   console.log(`[arex] document read init=${doc.initiativeId} doc=${doc.deliverableId} gate=${gate.ok} source=${kind || 'none'}`);
   return out;

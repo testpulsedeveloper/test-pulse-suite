@@ -227,3 +227,30 @@ export function reportTables(findings) {
     text: `Detalle de hallazgos\n${textTable(detailHead, detailRows)}\n\nEstado de atención de hallazgos\n${textTable(stateHead, stateRows)}`
   };
 }
+
+// ───────────── v5.15.0: long documents are read in PARTS ─────────────
+// The agent gets one part at a time (≈35 000 characters), cut at a paragraph break so no sentence
+// is split. The same text always gives the same parts. Evidence is still verified against the
+// WHOLE document, so a quote from any part is accepted.
+export const DOC_PART_CHARS = 35000;
+
+/** Splits a text into parts of at most `size` characters, cutting at paragraph / line breaks. */
+export function splitParts(text, size = DOC_PART_CHARS) {
+  const src = String(text || '');
+  if (src.length <= size) return src ? [src] : [];
+  const parts = [];
+  let start = 0;
+  while (start < src.length) {
+    let end = Math.min(src.length, start + size);
+    if (end < src.length) {
+      const window = src.slice(start, end);
+      // Prefer a blank line, then a line break, then a sentence end, in the last 30 % of the part.
+      const min = Math.floor(size * 0.7);
+      const cut = [window.lastIndexOf('\n\n'), window.lastIndexOf('\n'), window.lastIndexOf('. ')].find(i => i >= min);
+      if (cut !== undefined && cut > 0) end = start + cut + 1;
+    }
+    parts.push(src.slice(start, end).trim());
+    start = end;
+  }
+  return parts.filter(Boolean);
+}
