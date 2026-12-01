@@ -69,7 +69,11 @@ export default function TraceabilitySlidePanel({ ctx }) {
     testCases,
     testCycles,
     testPlans,
-    traceabilityHierarchy
+    traceabilityHierarchy,
+    // v5.8.0 — AREX 5.0 (5.0 design only): open the agent / review its proposals.
+    askArex,
+    arexPending,
+    openArexItem
   } = ctx;
 
     if (!selectedTraceabilityItem) return null;
@@ -555,6 +559,23 @@ export default function TraceabilitySlidePanel({ ctx }) {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {askArex && itemKey && (() => {
+                const pend = (arexPending || []).filter(p => p.issueKey === itemKeyUpper);
+                const batch = pend.find(p => p.kind === 'cases');
+                const sug = pend.find(p => p.kind !== 'cases');
+                return (
+                  <span className="tp5" style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+                    {batch && <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={() => openArexItem(itemKeyUpper, 'cases')}>Ver {batch.count || ''} casos propuestos</button>}
+                    {sug && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => openArexItem(itemKeyUpper, sug.kind)}>Revisar sugerencia</button>}
+                    {!isEpic && (
+                      <button type="button" className="tp5-arexbtn" title="AREX 5.0 genera casos happy path, negativos y de borde / límite para esta historia; tú eliges cuáles crear y en qué carpeta"
+                        onClick={() => askArex(`Genera los casos de prueba de la historia ${itemKeyUpper}: happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto, sin duplicar los que ya tiene, y guarda la propuesta.`)}>✨ Generar casos</button>
+                    )}
+                    <button type="button" className="tp5-arexbtn" title={`AREX 5.0 refina la ${isEpic ? 'épica' : 'historia'} con la plantilla del proyecto`}
+                      onClick={() => askArex(`Refina la ${isEpic ? 'épica' : 'historia'} ${itemKeyUpper}: léela, conserva su contenido, ajústala a la plantilla del proyecto y guarda la sugerencia.`)}>✨ Refinar</button>
+                  </span>
+                );
+              })()}
               <PanelDockSwitcher dockPosition={dockPosition} onChange={setDockPosition} />
               <button
                 className="btn-icon"

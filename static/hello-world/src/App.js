@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.7.3'}`;
+const APP_VERSION = `v${packageJson.version || '5.8.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -69,6 +69,7 @@ import CaseHistory5 from './components/CaseHistory5';
 import EvidenceViewer5 from './components/EvidenceViewer5';
 import BugReport5 from './components/BugReport5';
 import ArexReview5 from './components/ArexReview5';
+import ArexCasesReview5 from './components/ArexCasesReview5';
 import { openArexChat, arexPrompts, arexOpenNotice } from './utils/arex';
 // v4.23.0: form to create and edit Test Cases inside Design (replaces Jira's own screens).
 const TestCaseEditor = React.lazy(() => import('./components/TestCaseEditor'));
@@ -7699,6 +7700,25 @@ Then el sistema valida la identidad.
   // v5.7.0 — AREX 5.0: the suggestion being reviewed ({ issueKey, run? }) and a helper for the ✨
   // buttons (opens the agent in Rovo with the request written).
   const [arexReview, setArexReview] = useState(null);
+  // v5.8.0: generated test cases of a story being reviewed ({ storyKey, onDone }), the project's
+  // pending AREX proposals (for the buttons of the story / epic panel) and one opener for both.
+  const [arexCases, setArexCases] = useState(null);
+  const [arexPending, setArexPending] = useState([]);
+  const [arexPendingTick, setArexPendingTick] = useState(0);
+  // Pending proposals are read when a story / epic panel opens (one light call).
+  useEffect(() => {
+    if (!newDesign || !selectedTraceabilityItem || !selectedProjectId) return undefined;
+    let cancelled = false;
+    invoke('getArexPending', { projectId: selectedProjectId })
+      .then(res => { if (!cancelled) setArexPending(Array.isArray(res?.items) ? res.items : []); })
+      .catch(() => { if (!cancelled) setArexPending([]); });
+    return () => { cancelled = true; };
+  }, [newDesign, selectedTraceabilityItem?.key, selectedProjectId, arexPendingTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openArexItem = (issueKey, kind, onDone) => {
+    const done = () => { setArexPendingTick(t => t + 1); if (onDone) onDone(); };
+    if (kind === 'cases') setArexCases({ storyKey: issueKey, onDone: done });
+    else setArexReview({ issueKey, onApplied: done });
+  };
   const askArex = async (prompt) => { const notice = arexOpenNotice(await openArexChat(prompt)); if (notice) addNotification(notice); };
   // Pending AREX suggestion of the case open in Repositorio (one light read when it opens).
   const [repoArexKey, setRepoArexKey] = useState('');
@@ -8933,7 +8953,7 @@ Then el sistema valida la identidad.
     if (!selectedTraceabilityItem) return null;
     return (
       <Suspense fallback={null}>
-        <TraceabilitySlidePanel ctx={{ formatFileSize, handlePreviewEvidence, inlineAttachmentUrls, loadTestCaseDetails, openTraceabilityItemModal, projectConfig, reportData, requirementsMap, selectedTraceabilityDetails, selectedTraceabilityItem, selectedTraceabilityLoading, setModalDetailTab, setSelectedBug, setSelectedTestCase, setSelectedTraceabilityItem, testCases, testCycles, testPlans }} />
+        <TraceabilitySlidePanel ctx={{ askArex: newDesign ? askArex : null, arexPending, openArexItem, formatFileSize, handlePreviewEvidence, inlineAttachmentUrls, loadTestCaseDetails, openTraceabilityItemModal, projectConfig, reportData, requirementsMap, selectedTraceabilityDetails, selectedTraceabilityItem, selectedTraceabilityLoading, setModalDetailTab, setSelectedBug, setSelectedTestCase, setSelectedTraceabilityItem, testCases, testCycles, testPlans }} />
       </Suspense>
     );
   };
@@ -8986,7 +9006,7 @@ Then el sistema valida la identidad.
 
   const renderHomeTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando Inicio..." />}>
-      <HomeView ctx={{ testCycles, testPlans, projects, selectedProjectId, projectConfig, isActive: activeTab === 'home', onNavigate: setActiveTab, onOpenCycle: openCycleFromHome, onOpenArexReview: (issueKey, onApplied) => setArexReview({ issueKey, onApplied }) }} />
+      <HomeView ctx={{ testCycles, testPlans, projects, selectedProjectId, projectConfig, isActive: activeTab === 'home', onNavigate: setActiveTab, onOpenCycle: openCycleFromHome, onOpenArexReview: (issueKey, onApplied, kind) => openArexItem(issueKey, kind, onApplied) }} />
     </Suspense>
   );
 
@@ -9243,6 +9263,27 @@ Then el sistema valida la identidad.
             if (selectedCycle?.id) await invoke('linkBugToTest', { testCaseId: selectedCycle.id, bugKey: key, config: projectConfig }).catch(() => {});
           }}
           onOpenJiraForm={() => { const t = bugReport.test; setBugReport(null); openJiraBugModal(t || {}); }}
+        />
+      )}
+      {arexCases && newDesign && (
+        <ArexCasesReview5
+          storyKey={arexCases.storyKey}
+          projectId={selectedProjectId}
+          projectConfig={projectConfig}
+          folderPaths={folderPaths}
+          invoke={invoke}
+          addNotification={addNotification}
+          onClose={() => setArexCases(null)}
+          onCreated={(created) => {
+            if (arexCases.onDone) arexCases.onDone();
+            // New cases appear in the Repositorio right away.
+            if (created && created.length) {
+              clearPersistentCache();
+              fetchAllTestCases({ folderId: null, projectId: selectedProjectId, config: projectConfig })
+                .then(list => { if (Array.isArray(list)) setTestCases(list); })
+                .catch(() => { /* the next refresh shows them */ });
+            }
+          }}
         />
       )}
       {arexReview && newDesign && (

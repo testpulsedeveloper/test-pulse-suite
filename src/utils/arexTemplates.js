@@ -405,3 +405,55 @@ export function coverageChangeErrors(before, after) {
     ? [`El caso es de cobertura ${[...was].join(', ')} y la propuesta agrega ${added.join(', ')}. Al refinar se conserva el tipo de cobertura: las variantes nuevas deben ser del mismo tipo. Si falta otra cobertura, recomiéndala en tu respuesta (se crea como caso aparte desde la historia).`]
     : [];
 }
+
+// ───────────── v5.8.0: generate test cases from a story (a batch) ─────────────
+// Here — and only here — the coverage is mixed: AREX proposes happy path, negative and edge /
+// limit cases for a story, EACH AS ITS OWN CASE with one coverage type. Test Pulse checks the
+// batch before keeping it, and a person picks which ones to create and in which folder.
+
+export const AREX_CASES_PROP = 'testpulse-arex-cases';
+export const COVERAGES = { happy: { label: 'Happy path', tag: '@happy_path' }, negative: { label: 'Negativo', tag: '@negative' }, edge: { label: 'Borde / límite', tag: '@edge_case' } };
+const MAX_BATCH = 20;
+const COVERAGE_ALIASES = { happy: 'happy', happy_path: 'happy', feliz: 'happy', positivo: 'happy', negative: 'negative', negativo: 'negative', test_to_fail: 'negative', edge: 'edge', edge_case: 'edge', borde: 'edge', limite: 'edge', boundary: 'edge' };
+const coverageOf = (v) => COVERAGE_ALIASES[norm(v).replace(/ /g, '_')] || null;
+
+/**
+ * Validates a batch of proposed cases. `raw` is the JSON (string or array) sent by the agent:
+ * [{ summary, coverage, sections: { id: text } }]. `existing` are the titles of the cases the story
+ * already has. Returns { ok, errors, cases } with cleaned cases (coverage tag added to "etiquetas").
+ */
+export function validateCaseBatch(template, raw, existing = []) {
+  let list = raw;
+  if (typeof list === 'string') {
+    try { list = JSON.parse(list); } catch (_) { return { ok: false, errors: ['casesJson no es un JSON válido. Envía un arreglo [{"summary": "...", "coverage": "happy|negative|edge", "sections": {"id": "texto"}}].'], cases: [] }; }
+  }
+  if (!Array.isArray(list) || list.length === 0) return { ok: false, errors: ['casesJson debe ser un arreglo con al menos un caso.'], cases: [] };
+  if (list.length > MAX_BATCH) return { ok: false, errors: [`Máximo ${MAX_BATCH} casos por propuesta; divide la historia o prioriza.`], cases: [] };
+  const errors = [];
+  const seen = new Set((existing || []).map(norm));
+  const cases = [];
+  list.forEach((c, i) => {
+    const name = `Caso ${i + 1}${c?.summary ? ` (${String(c.summary).slice(0, 50)})` : ''}`;
+    const summary = clean(c?.summary, 255);
+    if (!summary) { errors.push(`${name}: falta el título (summary).`); return; }
+    if (seen.has(norm(summary))) errors.push(`${name}: ya existe un caso con ese título en la historia o en esta propuesta. No dupliques casos.`);
+    seen.add(norm(summary));
+    const coverage = coverageOf(c?.coverage);
+    if (!coverage) { errors.push(`${name}: coverage debe ser happy, negative o edge.`); return; }
+    const sections = { ...(c?.sections && typeof c.sections === 'object' ? c.sections : {}) };
+    // The coverage tag is set by Test Pulse, so the case always says what it covers.
+    const tagSec = template.sections.find(x => x.id === 'etiquetas');
+    if (tagSec) {
+      const others = coverageTagsOf(sections.etiquetas).filter(t => t !== COVERAGES[coverage].tag);
+      if (others.length) errors.push(`${name}: es de cobertura ${COVERAGES[coverage].label} pero sus etiquetas incluyen ${others.join(', ')}. Un caso tiene un solo tipo de cobertura.`);
+      if (!coverageTagsOf(sections.etiquetas).includes(COVERAGES[coverage].tag)) sections.etiquetas = [COVERAGES[coverage].tag, sections.etiquetas].filter(Boolean).join('\n');
+    }
+    const check = validateSections(template, sections);
+    check.errors.forEach(e => errors.push(`${name}: ${e}`));
+    cases.push({ summary, coverage, sections: check.sections });
+  });
+  const kinds = new Set(cases.map(c => c.coverage));
+  const missing = Object.keys(COVERAGES).filter(k => !kinds.has(k)).map(k => COVERAGES[k].label);
+  if (missing.length) errors.push(`La propuesta debe cubrir los tres tipos: falta ${missing.join(' y ')}. Happy path por escenario, un negativo por cada regla que pueda incumplirse y borde / límite por cada límite (montos, fechas, cantidades).`);
+  return { ok: errors.length === 0, errors, cases };
+}

@@ -30,10 +30,12 @@ modules:
         - Refina el caso de prueba CUQ-123 con la plantilla del proyecto
         - Revisa la historia CUQ-45 y propón reglas, NFRs y dependencias
         - Prepara el borrador de bug del Test Run fallido CUQ-678
+        - Genera los casos de prueba de la historia CUQ-45 (happy path, negativos y borde)
       actions:
         - arex-get-issue
         - arex-get-template
         - arex-save-suggestion
+        - arex-save-case-batch
   action:
     - key: arex-get-issue
       name: Leer incidencia para AREX
@@ -88,6 +90,23 @@ modules:
           type: string
           required: false
           description: Título sugerido (opcional).
+    # v5.8.0: test cases generated from a story, saved as ONE proposal on the story.
+    - key: arex-save-case-batch
+      name: Guardar casos generados por AREX
+      function: arexSaveCaseBatch
+      actionVerb: UPDATE
+      description: Guarda como propuesta los casos nuevos generados desde una historia (no crea nada en Jira). Valida plantilla, un tipo de cobertura por caso, happy+negative+edge y sin duplicados; si responde ok false, corrige y vuelve a llamarla.
+      inputs:
+        storyKey:
+          title: Clave de la historia
+          type: string
+          required: true
+          description: Historia de usuario de la que salen los casos, por ejemplo CUQ-45.
+        casesJson:
+          title: Casos (JSON)
+          type: string
+          required: true
+          description: 'Arreglo JSON de casos, cada uno {"summary": "título", "coverage": "happy|negative|edge", "sections": {"<id de la plantilla de caso>": "texto"}}.'
   scheduledTrigger:
     - key: automated-report-trigger
       function: scheduledReportHandler
@@ -153,6 +172,8 @@ modules:
       handler: index.arexGetTemplate
     - key: arexSaveSuggestion
       handler: index.arexSaveSuggestion
+    - key: arexSaveCaseBatch
+      handler: index.arexSaveCaseBatch
     - key: scheduledReportHandler
       handler: index.scheduledReportHandler
     - key: mobileUploadHandler

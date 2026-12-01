@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coverageChangeErrors, adfToAgentText, parseCurrentSections, lostContentErrors, tableRows, DEFAULT_AREX_TEMPLATES, templatesOf, sanitizeTemplate, validateSections, sectionsToAdf, bugDraftOf, templateForAgent } from '../src/utils/arexTemplates.js';
+import { validateCaseBatch, coverageChangeErrors, adfToAgentText, parseCurrentSections, lostContentErrors, tableRows, DEFAULT_AREX_TEMPLATES, templatesOf, sanitizeTemplate, validateSections, sectionsToAdf, bugDraftOf, templateForAgent } from '../src/utils/arexTemplates.js';
 
 const caseTpl = DEFAULT_AREX_TEMPLATES.case;
 // Header fields of a made-up case.
@@ -154,4 +154,24 @@ test('refining keeps the coverage type: a happy path case cannot gain negative v
   assert.match(coverageChangeErrors({ etiquetas: '@happy_path @regression' }, { etiquetas: '@happy_path @negative' }).join(' '), /@negative/);
   assert.deepEqual(coverageChangeErrors({ etiquetas: '@happy_path' }, { etiquetas: '@happy_path @smoke' }), []);
   assert.deepEqual(coverageChangeErrors({ objetivo: 'sin etiquetas' }, { etiquetas: '@negative' }), []);
+});
+
+const mkCase = (summary, coverage, extra = {}) => ({ summary, coverage, sections: { ...HEAD, pasos: 'Cobrar | Se aprueba', ...extra } });
+
+test('a generated batch must cover happy, negative and edge, one coverage per case', () => {
+  const ok = validateCaseBatch(caseTpl, JSON.stringify([mkCase('Pago válido', 'happy'), mkCase('Tarjeta bloqueada', 'negativo'), mkCase('Monto máximo', 'borde')]));
+  assert.equal(ok.ok, true, ok.errors.join(' | '));
+  assert.deepEqual(ok.cases.map(c => c.coverage), ['happy', 'negative', 'edge']);
+  assert.match(ok.cases[1].sections.etiquetas, /@negative/); // tag added by Test Pulse
+  const missing = validateCaseBatch(caseTpl, [mkCase('Pago válido', 'happy')]);
+  assert.match(missing.errors.join(' '), /Negativo y Borde/);
+  const mixed = validateCaseBatch(caseTpl, [mkCase('Pago', 'happy', { etiquetas: '@happy_path @negative' }), mkCase('B', 'negative'), mkCase('C', 'edge')]);
+  assert.match(mixed.errors.join(' '), /un solo tipo de cobertura/);
+});
+
+test('a generated batch rejects duplicates of existing cases and of itself', () => {
+  const r = validateCaseBatch(caseTpl, [mkCase('Pago válido', 'happy'), mkCase('pago valido', 'negative'), mkCase('C', 'edge')], ['Otro caso']);
+  assert.match(r.errors.join(' '), /ya existe/);
+  const r2 = validateCaseBatch(caseTpl, [mkCase('Otro caso', 'happy'), mkCase('B', 'negative'), mkCase('C', 'edge')], ['Otro caso']);
+  assert.equal(r2.ok, false);
 });

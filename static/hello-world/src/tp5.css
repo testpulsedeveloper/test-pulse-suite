@@ -1115,3 +1115,15 @@ html[data-color-mode='dark'] .tp5 .tp5-btn--primary, html[data-color-mode='dark'
 .tp5 .tp5-tile--brand { background: linear-gradient(135deg, #0C66E4, #8247E5); color: #fff; }
 .tp5 .tp5-ctree__folder.is-empty { color: var(--tp5-text-subtlest); }
 .tp5 .tp5-ctree__folder.is-empty svg { opacity: .6; }
+
+/* v5.8.0 — AREX: test cases generated from a story. */
+.tp5 .tp5-arexcases { display: flex; flex-direction: column; gap: 12px; }
+.tp5 .tp5-arexcases__bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tp5 .tp5-arexcases__defaults { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 10px 12px; border-radius: 8px; background: var(--tp5-warning-bg); border: 1px solid var(--tp5-warning-border); }
+.tp5 .tp5-arexcases__list { display: flex; flex-direction: column; gap: 6px; }
+.tp5 .tp5-arexcases__item { border: 1px solid var(--tp5-border); border-radius: 8px; background: var(--tp5-surface); }
+.tp5 .tp5-arexcases__item.is-on { border-color: var(--tp5-primary-border); }
+.tp5 .tp5-arexcases__row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-width: 0; }
+.tp5 .tp5-arexcases__row .tp5-loz { flex-shrink: 0; }
+.tp5 .tp5-arexcases__title { flex: 1; min-width: 0; border: 0; background: none; padding: 0; font: 600 13.5px var(--tp5-font); color: var(--tp5-text); text-align: left; cursor: pointer; }
+.tp5 .tp5-arexcases__detail { display: flex; flex-direction: column; gap: 8px; padding: 4px 12px 12px 40px; border-top: 1px solid var(--tp5-divider); }

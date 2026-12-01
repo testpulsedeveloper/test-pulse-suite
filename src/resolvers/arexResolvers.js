@@ -30,8 +30,19 @@ import { normalizeProjectRef, canAccessProject, canAdministerProject, Authorizat
 import {
   AREX_KINDS, AREX_KIND_LABELS, AREX_SUGGESTION_PROP, templatesOf, sanitizeTemplate,
   validateSections, sectionsToAdf, bugDraftOf, templateForAgent,
-  adfToAgentText, parseCurrentSections, lostContentErrors, coverageChangeErrors
+  adfToAgentText, parseCurrentSections, lostContentErrors, coverageChangeErrors,
+  validateCaseBatch, AREX_CASES_PROP, COVERAGES
 } from '../utils/arexTemplates.js';
+
+// v5.8.0: what "generar casos desde una historia" means (sent with the story read).
+const GENERATE_RULES = [
+  'Genera casos NUEVOS a partir de la historia: cada caso con UN solo tipo de cobertura (happy, negative o edge).',
+  'Happy path: uno por cada escenario elegible / feliz de los criterios de aceptación (si hay variantes de datos del mismo tipo, usa Scenario Outline + Examples o la Tabla de datos).',
+  'Negativo: uno por cada regla de negocio (RN) que pueda incumplirse.',
+  'Borde / límite: uno por cada límite (montos, fechas, cantidades, estatus frontera).',
+  'No dupliques lo que ya existe en existingCases. Cada caso sigue la plantilla de caso del proyecto (pídela con "Obtener plantilla de AREX" kind case) y su título el formato de la plantilla.',
+  'Guarda TODO el lote con "Guardar casos generados por AREX" (storyKey y casesJson = arreglo [{"summary", "coverage", "sections": {"id": "texto"}}]). Si responde ok:false, corrige y vuelve a guardar.'
+];
 
 // v5.7.2: what "refinar" means, sent with every read so the agent behaves the same every time.
 const REFINE_RULES = [
@@ -143,6 +154,13 @@ export async function arexGetIssue(payload) {
     summary: issue.fields?.summary || '', status: issue.fields?.status?.name || '', description: plain(issue.fields?.description)
   };
   if (kind === 'case') base.stepFields = stepFieldsText(issue);
+  if (kind === 'story') {
+    // Cases the story already has (so generated ones are not duplicates) and the generation rules.
+    base.existingCases = (issue.fields?.issuelinks || []).map(l => l.outwardIssue || l.inwardIssue).filter(Boolean)
+      .filter(i => /test|caso|prueba/i.test(String(i.fields?.issuetype?.name || '')) && !/run|ejecuci/i.test(String(i.fields?.issuetype?.name || '')))
+      .map(i => ({ key: i.key, summary: i.fields?.summary || '' })).slice(0, 100);
+    base.generateRules = GENERATE_RULES;
+  }
   // v5.7.2: for a refinement the agent gets, in ONE read, the template and the current content
   // already sorted into its sections, plus the rules of what refining means.
   if (['case', 'story', 'epic'].includes(kind)) {
@@ -221,6 +239,34 @@ export async function arexSaveSuggestion(payload, context) {
       ? `Borrador de bug guardado en ${issueKey}. La persona lo abre en Test Pulse › Ejecución (panel del Run) con "Usar borrador de AREX" y crea el bug desde ahí.`
       : `Sugerencia guardada en ${issueKey}. La persona la revisa en Test Pulse (Inicio › Sugerencias de AREX o en el propio ${AREX_KIND_LABELS[kind].toLowerCase()}) y decide si la aplica.`
   };
+}
+
+/**
+ * v5.8.0 — saves the cases AREX generated for a story as ONE proposal on the story (property),
+ * after checking the batch: template of each case, one coverage per case, the three coverages
+ * present and no duplicates of the story's existing cases. Nothing is created in Jira here.
+ */
+export async function arexSaveCaseBatch(payload, context) {
+  const storyKey = cleanKey(payload?.storyKey || payload?.context?.jira?.issueKey);
+  if (!KEY_RX.test(storyKey)) return { ok: false, errors: ['storyKey inválido (ejemplo: CUQ-45).'] };
+  const story = await readIssueSafe(storyKey, ['project', 'issuetype', 'summary', 'issuelinks'], [RUN_PROP]);
+  if (!story) return { ok: false, errors: [`No encontré ${storyKey} o no tienes permiso para verla.`] };
+  if (kindOf(story) !== 'story') return { ok: false, errors: [`${storyKey} no es una historia de usuario: los casos se generan desde una historia.`] };
+  const projectId = String(story.fields?.project?.id || '');
+  const template = (await projectTemplates(projectId)).case;
+  const existing = (story.fields?.issuelinks || []).map(l => (l.outwardIssue || l.inwardIssue)?.fields?.summary).filter(Boolean);
+  const check = validateCaseBatch(template, payload?.casesJson, existing);
+  if (!check.ok) {
+    console.log(`[arex] batch rejected ${storyKey} cases=${check.cases.length} errors=${check.errors.length}`);
+    return { ok: false, errors: check.errors.slice(0, 25), howToFix: 'Corrige estos puntos y vuelve a llamar a "Guardar casos generados por AREX" con el lote completo.' };
+  }
+  const value = { status: 'pending', cases: check.cases, agent: 'AREX 5.0', createdAt: new Date().toISOString(), createdBy: context?.principal?.accountId || context?.accountId || null };
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${storyKey}/properties/${AREX_CASES_PROP}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(value) });
+  if (!res.ok) return { ok: false, errors: [res.status === 403 ? `No tienes permiso para editar ${storyKey}.` : `Jira no guardó la propuesta (HTTP ${res.status}).`] };
+  await addPending(projectId, { issueKey: storyKey, kind: 'cases', count: check.cases.length, createdAt: value.createdAt });
+  const by = Object.keys(COVERAGES).map(k => `${check.cases.filter(c => c.coverage === k).length} ${COVERAGES[k].label}`).join(', ');
+  console.log(`[arex] batch saved ${storyKey} cases=${check.cases.length} project=${projectId}`);
+  return { ok: true, message: `Propuesta de ${check.cases.length} casos guardada en ${storyKey} (${by}). La persona elige cuáles crear y en qué carpeta desde Test Pulse (Inicio › Sugerencias de AREX o en la historia).` };
 }
 
 /** readIssue that never throws (Rovo shows errors as text). `names` adds the field names. */
@@ -324,6 +370,48 @@ export function registerArexResolvers(resolver) {
     await removePending(projectId, issueKey).catch(() => null);
     console.log(`[arex] applied ${issueKey} kind=${sug.kind} mode=${mode} summary=${fields.summary ? 'yes' : 'no'} by=${context?.accountId || 'unknown'}`);
     return { success: true };
+  });
+
+  // v5.8.0 — the batch of generated cases of a story, with a preview (ADF) of each case.
+  resolver.define('getArexCaseBatch', async ({ payload }) => {
+    const storyKey = cleanKey(payload?.storyKey);
+    if (!KEY_RX.test(storyKey)) return { error: 'Clave inválida.' };
+    const story = await readIssueSafe(storyKey, ['summary', 'project'], [AREX_CASES_PROP]);
+    if (!story) return { error: 'No se encontró la historia o no tienes permiso para verla.' };
+    const batch = story.properties?.[AREX_CASES_PROP];
+    if (!batch || batch.status !== 'pending' || !Array.isArray(batch.cases) || !batch.cases.length) return { batch: null };
+    const template = (await projectTemplates(String(story.fields?.project?.id || ''))).case;
+    return {
+      story: { key: story.key, summary: story.fields?.summary || '' },
+      batch: {
+        createdAt: batch.createdAt,
+        cases: batch.cases.map((c, i) => ({ index: i, summary: c.summary, coverage: c.coverage, coverageLabel: COVERAGES[c.coverage]?.label || c.coverage, sections: c.sections, adf: sectionsToAdf(template, c.sections) })),
+        labels: Object.fromEntries(template.sections.map(x => [x.id, x.label])),
+        order: template.sections.map(x => x.id)
+      }
+    };
+  });
+
+  // Marks cases of the batch as created (or drops it all with `discardAll`). When nothing is
+  // left, the proposal is removed from the story and from the pending list.
+  resolver.define('finishArexCaseBatch', async ({ payload, context }) => {
+    const storyKey = cleanKey(payload?.storyKey);
+    if (!KEY_RX.test(storyKey)) return { error: 'Clave inválida.' };
+    const story = await readIssueSafe(storyKey, ['project'], [AREX_CASES_PROP]);
+    if (!story) return { error: 'No se encontró la historia o no tienes permiso para verla.' };
+    const batch = story.properties?.[AREX_CASES_PROP];
+    const done = new Set((Array.isArray(payload?.indexes) ? payload.indexes : []).map(Number));
+    const left = payload?.discardAll || !batch ? [] : (batch.cases || []).filter((_, i) => !done.has(i));
+    const projectId = String(story.fields?.project?.id || '');
+    if (left.length) {
+      await api.asUser().requestJira(route`/rest/api/3/issue/${storyKey}/properties/${AREX_CASES_PROP}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ ...batch, cases: left }) });
+      await addPending(projectId, { issueKey: storyKey, kind: 'cases', count: left.length, createdAt: batch.createdAt }).catch(() => null);
+    } else {
+      await api.asUser().requestJira(route`/rest/api/3/issue/${storyKey}/properties/${AREX_CASES_PROP}`, { method: 'DELETE' }).catch(() => null);
+      await removePending(projectId, storyKey).catch(() => null);
+    }
+    console.log(`[arex] batch ${payload?.discardAll ? 'discarded' : 'created'} ${storyKey} done=${done.size} left=${left.length} by=${context?.accountId || 'unknown'}`);
+    return { success: true, left: left.length };
   });
 
   resolver.define('discardArexSuggestion', async ({ payload, context }) => {

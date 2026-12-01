@@ -79,7 +79,7 @@ export default function HomeView({ ctx }) {
       .catch(() => { if (!cancelled) setArexItems([]); });
     return () => { cancelled = true; };
   }, [isActive, selectedProjectId, arexTick]);
-  const AREX_KIND = { case: 'Caso', story: 'Historia', epic: 'Épica', bug: 'Bug (Run)' };
+  const AREX_KIND = { case: 'Caso', story: 'Historia', epic: 'Épica', bug: 'Bug (Run)', cases: 'Casos generados' };
 
   // Recomputed only when the cycle list changes (not on every App re-render).
   const summary = useMemo(() => buildHomeSummary(testCycles), [testCycles]);
@@ -293,12 +293,12 @@ export default function HomeView({ ctx }) {
                 <span className="tp5-eyebrow" style={{ marginTop: 8 }}>✨ Sugerencias de AREX · {arexItems.length}</span>
                 {arexItems.slice(0, 6).map(it => (
                   <button type="button" key={it.issueKey} className="tp5-todo"
-                    onClick={() => (it.kind === 'bug' ? onNavigate('execution') : onOpenArexReview && onOpenArexReview(it.issueKey, () => setArexTick(t => t + 1)))}
+                    onClick={() => (it.kind === 'bug' ? onNavigate('execution') : onOpenArexReview && onOpenArexReview(it.issueKey, () => setArexTick(t => t + 1), it.kind))}
                     title={it.kind === 'bug' ? 'Los borradores de bug se usan desde el Run en Ejecución' : 'Revisar y decidir si se aplica'}>
                     <span className="tp5-tile tp5-tile--brand">{AREX_KIND[it.kind] ? AREX_KIND[it.kind].charAt(0) : '✨'}</span>
                     <span className="tp5-todo__text">
                       <span className="tp5-strong tp5-ellipsis">{it.issueKey} · {it.summary}</span>
-                      <span className="tp5-subtle tp5-small">{AREX_KIND[it.kind] || 'Sugerencia'}{it.kind === 'bug' ? ' · ábrelo desde el Run en Ejecución' : ' · revisar'}</span>
+                      <span className="tp5-subtle tp5-small">{AREX_KIND[it.kind] || 'Sugerencia'}{it.kind === 'cases' ? ` · ${it.count || ''} por crear` : ''}{it.kind === 'bug' ? ' · ábrelo desde el Run en Ejecución' : ' · revisar'}</span>
                     </span>
                   </button>
                 ))}
