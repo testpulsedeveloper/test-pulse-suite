@@ -2111,6 +2111,8 @@ const LifecycleView = ({ ctx }) => {
                 <div className="tp5-subtle tp5-small">AREX 5.0 analiza el documento mientras se construye; cada análisis es una ronda que compara con la anterior (hallazgos nuevos, que siguen y resueltos) e indica qué área debe atender cada uno. Al cerrar, el reporte se copia a Confluence como siempre.</div>
                 <div className="tp5-docrow__actions">
                   {d.sourceUrl && <button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => openLink(d.sourceUrl)}>Abrir documento ↗</button>}
+                  {/* v5.18.1: the findings report that AREX keeps up to date in Confluence. */}
+                  {(r?.reportUrl || d.url) && <button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => openLink(r?.reportUrl || d.url)}>Ver reporte en Confluence ↗</button>}
                   {d.docState !== 'reviewed' && (d.sourceUrl || r?.file) && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}>✨ Analizar avance</button>}
                   {d.docState !== 'reviewed' && uploadButton(initiative, d, r?.file)}
                   {d.docState !== 'reviewed' && attachmentControls(initiative, d)}

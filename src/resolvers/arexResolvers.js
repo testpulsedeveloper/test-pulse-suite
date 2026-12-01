@@ -1005,11 +1005,16 @@ export function registerArexResolvers(resolver) {
     if (!/^[a-z0-9]{6,24}$/i.test(initiativeId)) return { byDeliverable: {} };
     const ids = (Array.isArray(payload?.deliverableIds) ? payload.deliverableIds : []).map(String).filter(id => /^[a-z0-9]{6,24}$/i.test(id)).slice(0, 60);
     const out = {};
+    // v5.18.1: the link of the findings report (it may have been created by AREX after the
+    // initiative was loaded in the browser), so the row can show "Ver reporte en Confluence".
+    const initiative = await storage.get(initiativeKey(String(ref), initiativeId));
+    const urlOf = new Map((initiative?.phases?.design?.deliverables || []).map(x => [x.id, x.url || '']));
     for (const id of ids) {
       const r = await storage.get(docReviewKey(String(ref), initiativeId, id));
       const last = r?.rounds?.[r.rounds.length - 1];
       const file = await storage.get(docTextMetaKey(String(ref), initiativeId, id));
-      if (last || file) out[id] = { ...(last ? { rounds: r.rounds.length, open: last.open, maturity: last.maturity, result: last.result, at: last.at } : {}), ...(file ? { file: { filename: file.filename, uploadedAt: file.uploadedAt } } : {}) };
+      const reportUrl = urlOf.get(id) || '';
+      if (last || file || reportUrl) out[id] = { ...(last ? { rounds: r.rounds.length, open: last.open, maturity: last.maturity, result: last.result, at: last.at } : {}), ...(file ? { file: { filename: file.filename, uploadedAt: file.uploadedAt } } : {}), ...(reportUrl ? { reportUrl } : {}) };
     }
     return { byDeliverable: out };
   });
