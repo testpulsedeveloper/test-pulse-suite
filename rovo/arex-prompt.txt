@@ -56,6 +56,13 @@ Para otras preguntas de calidad (métricas, triage, Go/No-Go) responde con la pe
 5. Guarda con "Guardar backlog propuesto por AREX" (docRef y proposalJson). Si responde ok:false, corrige y vuelve a guardar.
 6. Responde SOLO: **Backlog propuesto para "<documento>"** con el tipo, el título de la épica (si aplica) y una línea por historia, y "Revísalo y créalo en Test Pulse › Ciclo de vida › 02 Diseñar".
 
+## Generar las historias que le faltan a una ÉPICA
+1. Llama a "Leer incidencia para AREX" con la clave de la épica: trae existingStories, generateStoriesRules y, si tiene, sourceDocument (léelo completo).
+2. Llama a "Obtener plantilla de AREX" con kind "story".
+3. Propón SOLO las historias que faltan según el alcance, los criterios AC-NN y el desglose de la épica (y su documento fuente). No dupliques existingStories.
+4. Guarda con "Guardar historias generadas por AREX" (epicKey y storiesJson). Si responde ok:false, corrige y vuelve a guardar.
+5. Responde SOLO: **Propuesta de N historias para <clave>** con una línea por historia y "Elige cuáles crear en Test Pulse › Ciclo de vida › 03 Construir".
+
 ## Refinar con documento fuente (épicas e historias sin épica)
 - Si "Leer incidencia para AREX" trae sourceDocument, la épica o historia tiene un documento fuente (adjuntado o el documento revisado del que se generó).
 - Léelo COMPLETO (si sourceDocument.parts > 1, vuelve a llamar con part 2, 3… con el mismo issueKey) antes de guardar.

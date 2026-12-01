@@ -561,3 +561,32 @@ export function storageToText(html) {
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
     .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
+
+// ───────────── v5.19.0: generate (or complete) the stories of an EPIC ─────────────
+// After an epic is refined it may need more stories than it has. AREX proposes the missing ones
+// (never duplicating the epic's current children); a person chooses which to create.
+const MAX_EPIC_STORIES = 15;
+export const AREX_STORIES_PROP = 'testpulse-arex-stories';
+
+/** Validates [{ summary, sections }] against the story template; no duplicates of `existing`. */
+export function validateStoryBatch(storyTemplate, raw, existing = []) {
+  let list = raw;
+  if (typeof list === 'string') {
+    try { list = JSON.parse(list); } catch (_) { return { ok: false, errors: ['storiesJson no es un JSON válido. Envía un arreglo [{"summary": "...", "sections": {"id": "texto"}}].'], stories: [] }; }
+  }
+  if (!Array.isArray(list) || !list.length) return { ok: false, errors: ['storiesJson debe ser un arreglo con al menos una historia.'], stories: [] };
+  if (list.length > MAX_EPIC_STORIES) return { ok: false, errors: [`Máximo ${MAX_EPIC_STORIES} historias por propuesta.`], stories: [] };
+  const errors = [];
+  const seen = new Set((existing || []).map(norm));
+  const stories = list.map((st, i) => {
+    const name = `Historia ${i + 1}${st?.summary ? ` (${String(st.summary).slice(0, 50)})` : ''}`;
+    const summary = clean(st?.summary, 255);
+    if (!summary) errors.push(`${name}: falta el título (summary).`);
+    else if (seen.has(norm(summary))) errors.push(`${name}: la épica ya tiene una historia con ese título (o se repite en la propuesta). No dupliques historias.`);
+    seen.add(norm(summary));
+    const check = validateSections(storyTemplate, st?.sections || {});
+    check.errors.forEach(e => errors.push(`${name}: ${e}`));
+    return { summary, sections: check.sections };
+  });
+  return { ok: errors.length === 0, errors, stories };
+}

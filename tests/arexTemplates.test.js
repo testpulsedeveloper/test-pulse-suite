@@ -222,3 +222,13 @@ test('a document in construction marked Revisado can generate the backlog (v5.18
   assert.match(backlogGate({ ...doc, docState: 'building' }, null).reasons.join(' '), /Revisado/);
   assert.equal(backlogGate({ ...doc, sourceUrl: '' }, null, true).ok, true);
 });
+
+import { validateStoryBatch } from '../src/utils/arexTemplates.js';
+test('stories proposed for an epic follow the template and never duplicate its stories (v5.19.0)', () => {
+  const S = { como: 'cajero', quiero: 'cobrar', para: 'vender', reglas: 'RN-01: x', criterios: 'Escenario 1. A\nDado x\nCuando y\nEntonces z' };
+  const ok = validateStoryBatch(storyTpl, JSON.stringify([{ summary: 'Cobrar con puntos', sections: S }]), ['Consultar saldo']);
+  assert.equal(ok.ok, true, ok.errors.join(' | '));
+  const dup = validateStoryBatch(storyTpl, [{ summary: 'consultar saldo', sections: S }], ['Consultar saldo']);
+  assert.match(dup.errors.join(' '), /ya tiene una historia/);
+  assert.equal(validateStoryBatch(storyTpl, [], []).ok, false);
+});

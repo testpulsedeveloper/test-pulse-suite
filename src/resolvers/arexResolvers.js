@@ -32,7 +32,8 @@ import {
   validateSections, sectionsToAdf, bugDraftOf, templateForAgent,
   adfToAgentText, parseCurrentSections, lostContentErrors, coverageChangeErrors,
   validateCaseBatch, AREX_CASES_PROP, COVERAGES, dataRowCount,
-  backlogGate, validateBacklogProposal, sourceKind, storageToText, DRAFT_LABEL, GENERATED_LABEL
+  backlogGate, validateBacklogProposal, sourceKind, storageToText, DRAFT_LABEL, GENERATED_LABEL,
+  validateStoryBatch, AREX_STORIES_PROP
 } from '../utils/arexTemplates.js';
 import { canEditLifecycle, initiativeKey } from './lifecycleResolvers.js';
 import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC_RESULT_LABELS, validateDocReview, mergeRound, DOC_AREAS, splitParts } from '../utils/arexKnowledge.js';
@@ -178,6 +179,19 @@ export async function arexGetIssue(payload, context) {
   }
   // v5.7.2: for a refinement the agent gets, in ONE read, the template and the current content
   // already sorted into its sections, plus the rules of what refining means.
+  // v5.19.0: the stories the epic already has (so generated ones are never duplicates).
+  if (kind === 'epic') {
+    try {
+      const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ jql: `parent = ${issue.key}`, fields: ['summary', 'status'], maxResults: 100 }) });
+      if (res.ok) base.existingStories = ((await res.json()).issues || []).map(i => ({ key: i.key, summary: i.fields?.summary || '', status: i.fields?.status?.name || '' }));
+    } catch (_) { base.existingStories = []; }
+    base.generateStoriesRules = [
+      'Genera SOLO las historias que la épica necesita y aún no tiene (compara su alcance, criterios AC-NN y desglose con existingStories). No dupliques ni reescribas las existentes.',
+      'Cada historia con la plantilla de historia del proyecto (pídela con "Obtener plantilla de AREX" kind story): Como / Quiero / Para, RN-NN, escenarios con Dado / Cuando / Entonces. Título: Verbo/Acción + Componente/Módulo + Beneficio.',
+      'Si la épica tiene documento fuente (sourceDocument), úsalo para tomar reglas y criterios; no inventes.',
+      'Guarda con "Guardar historias generadas por AREX" (epicKey y storiesJson). Si responde ok:false, corrige y vuelve a guardar.'
+    ];
+  }
   // v5.17.0: an epic, or a story WITHOUT epic, may have a source document to refine against.
   if (kind === 'epic' || (kind === 'story' && !issue.fields?.parent)) {
     const src = await sourceForIssue(String(issue.fields?.project?.id || ''), issue.key, context);
@@ -684,6 +698,35 @@ export async function arexSaveStaticReview(payload, context) {
   return { ok: true, message: `Análisis estático guardado en ${storyKey}: ${check.findings.length} hallazgo(s), resultado ${check.result}, madurez ${check.maturity} %. La persona lo revisa y acepta en Test Pulse › Ciclo de vida › 03 Construir.` };
 }
 
+/**
+ * v5.19.0 — stories AREX proposes for an EPIC (the ones it still needs), saved as ONE proposal on
+ * the epic. Validated against the story template and the epic's current stories (no duplicates).
+ */
+export async function arexSaveStoryBatch(payload, context) {
+  const epicKey = cleanKey(payload?.epicKey || payload?.context?.jira?.issueKey);
+  if (!KEY_RX.test(epicKey)) return { ok: false, errors: ['epicKey inválido (ejemplo: CUQ-10).'] };
+  const epic = await readIssueSafe(epicKey, ['project', 'issuetype', 'summary'], [RUN_PROP]);
+  if (!epic) return { ok: false, errors: [`No encontré ${epicKey} o no tienes permiso para verla.`] };
+  if (kindOf(epic) !== 'epic') return { ok: false, errors: [`${epicKey} no es una épica.`] };
+  const projectId = String(epic.fields?.project?.id || '');
+  let existing = [];
+  try {
+    const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ jql: `parent = ${epicKey}`, fields: ['summary'], maxResults: 100 }) });
+    if (res.ok) existing = ((await res.json()).issues || []).map(i => i.fields?.summary).filter(Boolean);
+  } catch (_) { /* no children */ }
+  const check = validateStoryBatch((await projectTemplates(projectId)).story, payload?.storiesJson, existing);
+  if (!check.ok) {
+    console.log(`[arex] story batch rejected ${epicKey} errors=${check.errors.length}`);
+    return { ok: false, errors: check.errors.slice(0, 25), howToFix: 'Corrige estos puntos y vuelve a llamar a "Guardar historias generadas por AREX" con la propuesta completa.' };
+  }
+  const value = { status: 'pending', stories: check.stories, createdAt: new Date().toISOString(), createdBy: context?.principal?.accountId || context?.accountId || null };
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${epicKey}/properties/${AREX_STORIES_PROP}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(value) });
+  if (!res.ok) return { ok: false, errors: [res.status === 403 ? `No tienes permiso para editar ${epicKey}.` : `Jira no guardó la propuesta (HTTP ${res.status}).`] };
+  await addPending(projectId, { issueKey: epicKey, kind: 'stories', count: check.stories.length, createdAt: value.createdAt });
+  console.log(`[arex] story batch saved ${epicKey} stories=${check.stories.length}`);
+  return { ok: true, message: `Propuesta de ${check.stories.length} historia(s) guardada en ${epicKey}. La persona elige cuáles crear en Test Pulse › Ciclo de vida › 03 Construir ("Ver historias propuestas"); se crean bajo la épica como borrador pendiente de refinamiento.` };
+}
+
 /** Stories (and epics) linked to an issue, with their description: the business rules the
  *  agent needs to propose valid data variants. First three links, read as the user. */
 async function linkedStoriesOf(issue) {
@@ -1182,6 +1225,61 @@ export function registerArexResolvers(resolver) {
     await removePending(String(story.fields?.project?.id || ''), storyKey).catch(() => null);
     console.log(`[arex] static ${accept ? 'accepted' : 'discarded'} ${storyKey} result=${v.result} by=${context?.accountId || 'unknown'}`);
     return { success: true, result: v.result };
+  });
+
+  // v5.19.0 — stories proposed for an epic: read, create (under the epic) or discard.
+  resolver.define('getArexStoryBatch', async ({ payload }) => {
+    const epicKey = cleanKey(payload?.epicKey);
+    if (!KEY_RX.test(epicKey)) return { error: 'Clave inválida.' };
+    const epic = await readIssueSafe(epicKey, ['summary', 'project'], [AREX_STORIES_PROP]);
+    if (!epic) return { error: 'No se encontró la épica o no tienes permiso para verla.' };
+    const v = epic.properties?.[AREX_STORIES_PROP];
+    if (!v || v.status !== 'pending' || !v.stories?.length) return { batch: null };
+    const tpl = (await projectTemplates(String(epic.fields?.project?.id || ''))).story;
+    return {
+      epic: { key: epic.key, summary: epic.fields?.summary || '' },
+      batch: { stories: v.stories.map((st, i) => ({ index: i, ...st })), labels: Object.fromEntries(tpl.sections.map(x => [x.id, x.label])), order: tpl.sections.map(x => x.id) }
+    };
+  });
+
+  resolver.define('createArexStories', async ({ payload, context }) => {
+    const epicKey = cleanKey(payload?.epicKey);
+    if (!KEY_RX.test(epicKey)) return { error: 'Clave inválida.' };
+    const epic = await readIssueSafe(epicKey, ['project'], [AREX_STORIES_PROP]);
+    const v = epic?.properties?.[AREX_STORIES_PROP];
+    if (!v || v.status !== 'pending') return { error: 'La propuesta ya no está disponible.' };
+    const projectId = String(epic.fields?.project?.id || '');
+    const finish = async (left) => {
+      if (left.length) await api.asUser().requestJira(route`/rest/api/3/issue/${epicKey}/properties/${AREX_STORIES_PROP}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ ...v, stories: left }) });
+      else { await api.asUser().requestJira(route`/rest/api/3/issue/${epicKey}/properties/${AREX_STORIES_PROP}`, { method: 'DELETE' }).catch(() => null); await removePending(projectId, epicKey).catch(() => null); }
+    };
+    if (payload?.discardAll) { await finish([]); return { success: true, keys: [] }; }
+    if (!(await canEditLifecycle(projectId, context))) return { error: 'Solo los editores de Ciclo de vida pueden crear las historias.' };
+    const metaRes = await api.asUser().requestJira(route`/rest/api/3/issue/createmeta/${projectId}/issuetypes?maxResults=200`, { headers: { Accept: 'application/json' } });
+    if (!metaRes.ok) return { error: `No se pudieron leer los tipos de incidencia (HTTP ${metaRes.status}).` };
+    const types = (await metaRes.json()).issueTypes || [];
+    const storyType = types.find(t => /^(historia|story|historia de usuario|user story)$/i.test(String(t.name).trim())) || types.find(t => /historia|story/i.test(t.name) && !t.subtask);
+    if (!storyType) return { error: 'El proyecto no tiene un tipo de incidencia de historia disponible para ti.' };
+    const tpl = (await projectTemplates(projectId)).story;
+    const chosen = new Set((Array.isArray(payload?.indexes) ? payload.indexes : []).map(Number));
+    const origin = await storage.get(originKey(projectId, epicKey));
+    const keys = []; const failed = [];
+    for (const [i, st] of v.stories.entries()) {
+      if (!chosen.has(i)) continue;
+      const res = await api.asUser().requestJira(route`/rest/api/3/issue`, {
+        method: 'POST', headers: JSON_HEADERS,
+        body: JSON.stringify({ fields: { project: { id: projectId }, issuetype: { id: String(storyType.id) }, summary: st.summary, description: sectionsToAdf(tpl, st.sections), labels: [DRAFT_LABEL, 'tp-generado-de-epica'], parent: { key: epicKey } } })
+      });
+      if (!res.ok) { failed.push(st.summary); continue; }
+      const key = (await res.json()).key;
+      keys.push({ index: i, key });
+      // The new story inherits the epic's source document (for refining it later).
+      if (origin?.docRef) await storage.set(originKey(projectId, key), origin).catch(() => null);
+    }
+    const done = new Set(keys.map(k => k.index));
+    await finish(v.stories.filter((_, i) => !done.has(i)));
+    console.log(`[arex] stories created epic=${epicKey} created=${keys.length} failed=${failed.length} by=${context?.accountId || 'unknown'}`);
+    return { success: true, keys: keys.map(k => k.key), failed };
   });
 
   // v5.8.0 — the batch of generated cases of a story, with a preview (ADF) of each case.

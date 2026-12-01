@@ -32,6 +32,7 @@ modules:
         - Prepara el borrador de bug del Test Run fallido CUQ-678
         - Genera los casos de prueba de la historia CUQ-45 (happy path, negativos y borde)
         - Haz el análisis estático de la historia CUQ-45
+        - Genera las historias que le faltan a la épica CUQ-10
       actions:
         - arex-get-issue
         - arex-get-template
@@ -42,6 +43,7 @@ modules:
         - arex-search-knowledge
         - arex-save-static-review
         - arex-save-doc-review
+        - arex-save-story-batch
   action:
     - key: arex-get-issue
       name: Leer incidencia para AREX
@@ -211,6 +213,23 @@ modules:
           type: string
           required: true
           description: 'Arreglo [{"tipo","impacto","area","seccion","evidencia","descripcion","recomendacion","fuente"}]; vacío si no hay hallazgos.'
+    # v5.19.0: stories proposed for an epic (the ones it still needs).
+    - key: arex-save-story-batch
+      name: Guardar historias generadas por AREX
+      function: arexSaveStoryBatch
+      actionVerb: UPDATE
+      description: Guarda como propuesta las historias que le faltan a una épica (no crea nada en Jira). Valida la plantilla de historia y que no dupliquen las existentes; si responde ok false, corrige y vuelve a llamarla.
+      inputs:
+        epicKey:
+          title: Clave de la épica
+          type: string
+          required: true
+          description: Épica para la que se generan las historias, por ejemplo CUQ-10.
+        storiesJson:
+          title: Historias (JSON)
+          type: string
+          required: true
+          description: 'Arreglo [{"summary": "título", "sections": {"<id de la plantilla de historia>": "texto"}}].'
   scheduledTrigger:
     - key: automated-report-trigger
       function: scheduledReportHandler
@@ -288,6 +307,8 @@ modules:
       handler: index.arexSaveStaticReview
     - key: arexSaveDocReview
       handler: index.arexSaveDocReview
+    - key: arexSaveStoryBatch
+      handler: index.arexSaveStoryBatch
     - key: scheduledReportHandler
       handler: index.scheduledReportHandler
     - key: mobileUploadHandler

@@ -767,18 +767,19 @@ const LifecycleView = ({ ctx }) => {
     const pend = arexPending.filter(p => p.issueKey === k);
     const batch = pend.find(p => p.kind === 'cases');
     const stat = pend.find(p => p.kind === 'static');
-    const sug = pend.find(p => p.kind !== 'cases' && p.kind !== 'static');
+    const storiesProp = pend.find(p => p.kind === 'stories');
+    const sug = pend.find(p => !['cases', 'static', 'stories'].includes(p.kind));
     const done = () => setArexTick(t => t + 1);
     return (
       <span className="tp5-arexrow" style={{ flex: '0 0 auto' }}>
         {batch && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(k, 'cases', done)}>Ver {batch.count || ''} casos propuestos</button>}
-        {stat && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(k, 'static', done)}>Ver análisis estático ({stat.count || 0})</button>}
-        {/* v5.10.0: shift-left static review, only for stories that do NOT come from a reviewed
-            document (those were analysed in the document's findings report). */}
-        {!isEpic && item && !item.fromDoc && !item.draft && !stat && (
-          <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title="AREX 5.0 hace un primer análisis estático de la historia (ambigüedad, faltantes, inconsistencias, criterios no verificables), con evidencia textual y consultando la base de conocimiento"
-            onClick={() => askArex(`Haz el análisis estático de la historia ${k}: léela, consulta la base de conocimiento del proyecto, registra los hallazgos con evidencia textual y guárdalo.`, k)}>✨ Análisis estático</button>
+        {storiesProp && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(k, 'stories', done)}>Ver {storiesProp.count || ''} historias propuestas</button>}
+        {/* v5.19.0: an epic can (re)generate the stories it still needs, e.g. after refining it. */}
+        {isEpic && (
+          <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title="AREX 5.0 propone las historias que le faltan a la épica (por ejemplo, después de refinarla), sin duplicar las que ya tiene; tú eliges cuáles crear"
+            onClick={() => askArex(`Genera las historias que le faltan a la épica ${k}: compara su alcance, criterios y documento fuente con sus historias actuales, propón solo las que faltan con la plantilla del proyecto y guarda la propuesta.`, k)}>✨ Generar historias</button>
         )}
+        {/* v5.19.0: the static review of a story belongs to 02 Diseñar, not to Construir. */}
         {sug && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(k, sug.kind, done)}>Revisar sugerencia</button>}
         {!isEpic && (
           <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title="AREX 5.0 genera casos happy path, negativos y de borde / límite para esta historia; tú eliges cuáles crear y en qué carpeta"
@@ -2107,7 +2108,7 @@ const LifecycleView = ({ ctx }) => {
               <span className={`tp5-loz tp5-loz--${stt[1]}`} style={{ justifySelf: 'end' }}>{stt[0]}</span>
             </button>
             {open && (
-              <div className="tp5-docrow__detail">
+              <div className="tp5-docrow__detail tp5-docrow__detail--wide">
                 <div className="tp5-subtle tp5-small">AREX 5.0 analiza el documento mientras se construye; cada análisis es una ronda que compara con la anterior (hallazgos nuevos, que siguen y resueltos) e indica qué área debe atender cada uno. Al cerrar, el reporte se copia a Confluence como siempre.</div>
                 <div className="tp5-docrow__actions">
                   {d.sourceUrl && <button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => openLink(d.sourceUrl)}>Abrir documento ↗</button>}

@@ -1153,3 +1153,13 @@ html[data-color-mode='dark'] .tp5 .tp5-btn--primary, html[data-color-mode='dark'
 html[data-color-mode='dark'] .tp5 .tp5-aibtn { background: #D1006F !important; border-color: #D1006F !important; }
 html[data-color-mode='dark'] .tp5 .tp5-aibtn--ghost { background: #3A1328 !important; border-color: #8A1F55 !important; color: #FF8FC6 !important; }
 html[data-color-mode='dark'] .tp5 .tp5-aibtn--ghost:hover:not(:disabled) { background: #4A1834 !important; color: #FFB3D8 !important; }
+
+/* v5.19.0 — compact document actions (02 Diseñar): small buttons in a wrapping row instead of
+   full-width stacked buttons; helper texts (file name, reasons) as small captions. */
+.tp5 .tp5-docrow__actions { flex-direction: row; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 6px; }
+.tp5 .tp5-docrow__actions > * { flex: 0 0 auto; max-width: 100%; }
+.tp5 .tp5-docrow__actions .tp5-btn, .tp5 .tp5-docrow__actions .tp5-arexbtn, .tp5 .tp5-docrow__actions label.tp5-btn { width: auto; min-height: 28px; padding: 4px 10px; font-size: 12.5px; }
+.tp5 .tp5-docrow__actions > span { display: inline-flex !important; flex-direction: row !important; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tp5 .tp5-docrow__actions > span > button[style*="flex: 1"] { flex: 0 0 auto !important; }
+.tp5 .tp5-docrow__actions .tp5-small, .tp5 .tp5-docrow__actions .tp5-subtle { flex-basis: 100%; font-size: 12px; }
+.tp5 .tp5-docrow__detail--wide { grid-template-columns: minmax(0, 1fr); gap: 10px; }
