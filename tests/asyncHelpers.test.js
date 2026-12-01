@@ -67,7 +67,8 @@ test('epics have no functional limit and are searched in parallel groups (v4.22.
   assert.match(resolvers, /mapLimit\(epicGroups, 3,/);
   // v4.22.3: epic titles are read from the epics themselves, so an epic without stories has a name.
   // v4.28.2: by key with bulk fetch, so one deleted epic does not leave the others without a name.
-  assert.match(resolvers, /fetchIssuesByKeys\(epicKeys, \['summary', 'reporter'\]\)/);
+  // v5.9.0: `labels` added (AREX drafts pending static analysis).
+  assert.match(resolvers, /fetchIssuesByKeys\(epicKeys, \['summary', 'reporter', 'labels'\]\)/);
   assert.doesNotMatch(resolvers, /searchAll\(`key in/);
   assert.match(resolvers, /route`\/rest\/api\/3\/issue\/bulkfetch`/);
   // A failing group of epics is retried one epic at a time.

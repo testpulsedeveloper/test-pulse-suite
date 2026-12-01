@@ -462,3 +462,94 @@ export function validateCaseBatch(template, raw, existing = []) {
 export function dataRowCount(template, sections) {
   return template.sections.filter(x => ['table', 'feature', 'gherkin'].includes(x.kind)).reduce((n, x) => n + countDataRows(sections?.[x.id]), 0);
 }
+
+// ───────────── v5.9.0: Documento revisado → Backlog (épica + historias, o una historia) ─────────────
+// After a document is reviewed (02 Diseñar), AREX reads the SOURCE document (Confluence or Google
+// Drive) and proposes the backlog: an epic with its child stories, or a single story when the
+// change is small. Everything is created in the SAME Jira project as a DRAFT (label below), to be
+// refined and statically analysed before test cases are generated.
+
+export const DRAFT_LABEL = 'tp-pendiente-analisis-estatico';
+export const GENERATED_LABEL = 'tp-generado-arex';
+const MAX_BACKLOG_STORIES = 15;
+
+/** 'confluence' | 'drive' | null — where the source document lives. */
+export function sourceKind(url) {
+  const u = String(url || '').trim();
+  if (!/^https:\/\//i.test(u)) return null;
+  if (/^https:\/\/(docs|drive)\.google\.com\//i.test(u)) return 'drive';
+  if (/\.atlassian\.net\/wiki\//i.test(u) || /\/wiki\/spaces\//i.test(u)) return 'confluence';
+  return null;
+}
+
+/**
+ * Rules a reviewed document must meet before AREX may generate backlog from it.
+ * `generated` is the record of a previous generation ({ status: 'created', keys }) or null.
+ * Returns { ok, reasons[] } — the reasons are shown on the disabled button.
+ */
+export function backlogGate(deliverable, generated) {
+  const reasons = [];
+  const d = deliverable || {};
+  if (d.kind !== 'findings') reasons.push('Solo aplica a documentos revisados (reportes de hallazgos).');
+  if (!sourceKind(d.sourceUrl)) reasons.push('Falta el enlace al documento revisado (Confluence o Google Drive). Agrégalo con "Editar".');
+  if (d.status !== 'delivered') reasons.push('La revisión debe estar en estado "Entregado".');
+  const totals = d.report?.totals;
+  if (!totals) reasons.push('Lee el reporte de hallazgos ("Volver a leer") para conocer los hallazgos abiertos.');
+  else if (Number(totals.open) > 0) {
+    const by = totals.openByImpact || {};
+    const serious = (Number(by['Crítico']) || 0) + (Number(by['Alto']) || 0);
+    reasons.push(`Hay ${totals.open} hallazgo${totals.open === 1 ? '' : 's'} abierto${totals.open === 1 ? '' : 's'}${serious ? ` (${serious} crítico${serious === 1 ? '' : 's'} / alto${serious === 1 ? '' : 's'})` : ''}: deben cerrarse antes de generar el backlog.`);
+  }
+  if (generated && generated.status === 'created') reasons.push(`El backlog de este documento ya se generó (${(generated.keys || []).join(', ')}).`);
+  return { ok: reasons.length === 0, reasons };
+}
+
+/**
+ * Validates the backlog proposal of AREX:
+ *   { type: 'epic', epic: { summary, sections }, stories: [{ summary, sections }] }
+ *   { type: 'story', story: { summary, sections } }
+ * against the project's epic and story templates. Returns { ok, errors, proposal }.
+ */
+export function validateBacklogProposal(templates, raw) {
+  let p = raw;
+  if (typeof p === 'string') {
+    try { p = JSON.parse(p); } catch (_) { return { ok: false, errors: ['proposalJson no es un JSON válido.'], proposal: null }; }
+  }
+  if (!p || typeof p !== 'object') return { ok: false, errors: ['proposalJson debe ser un objeto.'], proposal: null };
+  const type = p.type === 'story' ? 'story' : p.type === 'epic' ? 'epic' : null;
+  if (!type) return { ok: false, errors: ['type debe ser "epic" (épica con sus historias) o "story" (una sola historia).'], proposal: null };
+  const errors = [];
+  const one = (item, kind, name) => {
+    const summary = clean(item?.summary, 255);
+    if (!summary) errors.push(`${name}: falta el título (summary).`);
+    const check = validateSections(templates[kind], item?.sections || {});
+    check.errors.forEach(e => errors.push(`${name}: ${e}`));
+    return { summary, sections: check.sections };
+  };
+  if (type === 'epic') {
+    const epic = one(p.epic, 'epic', 'Épica');
+    const list = Array.isArray(p.stories) ? p.stories : [];
+    if (list.length > MAX_BACKLOG_STORIES) errors.push(`Máximo ${MAX_BACKLOG_STORIES} historias por épica en una propuesta.`);
+    const seen = new Set();
+    const stories = list.slice(0, MAX_BACKLOG_STORIES).map((st, i) => {
+      const item = one(st, 'story', `Historia ${i + 1}${st?.summary ? ` (${String(st.summary).slice(0, 40)})` : ''}`);
+      if (item.summary && seen.has(norm(item.summary))) errors.push(`Historia ${i + 1}: título duplicado.`);
+      seen.add(norm(item.summary));
+      return item;
+    });
+    return { ok: errors.length === 0, errors, proposal: { type, epic, stories } };
+  }
+  const story = one(p.story, 'story', 'Historia');
+  return { ok: errors.length === 0, errors, proposal: { type, story } };
+}
+
+/** Plain text of a Confluence storage-format body (for the agent to read the document). */
+export function storageToText(html) {
+  return String(html || '')
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<\/(p|div|h[1-6]|li|tr|br)>/gi, '\n').replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/t[dh]>/gi, ' | ').replace(/<li[^>]*>/gi, '- ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}

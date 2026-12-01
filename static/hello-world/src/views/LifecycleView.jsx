@@ -29,6 +29,7 @@ import { designTotals, designState, reportDocumentName } from '../utils/designTo
 import GoNoGoCard from '../components/GoNoGoCard';
 import { summarizeInitiative } from '../utils/initiativeSummary';
 import { openArexChat, arexOpenNotice } from '../utils/arex';
+import { backlogGate } from '../utils/arexGate';
 
 const PHASES = [
   { id: 'plan', number: '01', title: 'Planear', subtitle: 'Estrategia', deliverable: 'Plan de QA' },
@@ -423,6 +424,15 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
           <input style={styles.input} value={form.url} onChange={set('url')} maxLength={1000} placeholder="https://liverpooldigital.atlassian.net/wiki/spaces/…/pages/…" />
           {!urlLooksValid && <div style={{ ...styles.muted, color: '#AE2A19' }}>El enlace debe empezar con https://</div>}
         </div>
+        {isFindings && (
+          // v5.9.0: the SOURCE document (ERF, BRD…) that was reviewed. AREX 5.0 reads it to
+          // propose the backlog (epic + stories, or one story) once the review is closed.
+          <div style={{ gridColumn: 'span 2' }}>
+            <label style={styles.label}>Enlace al documento revisado (Confluence o Google Drive)</label>
+            <input style={styles.input} value={form.sourceUrl || ''} onChange={set('sourceUrl')} maxLength={1000} placeholder="https://…/wiki/spaces/…/pages/… o https://docs.google.com/…" />
+            <div style={styles.muted}>Necesario para que AREX 5.0 genere la épica o la historia a partir del documento.</div>
+          </div>
+        )}
         {canBeTestPlan && (
           <div style={{ gridColumn: '1 / -1' }}>
             <label style={{ ...styles.label, display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
@@ -479,6 +489,7 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
             ...form,
             name: form.name.trim(),
             url: form.url.trim(),
+            sourceUrl: String(form.sourceUrl || '').trim(),
             issueKey: isTestPlan ? String(form.issueKey || '').trim().toUpperCase() : '',
             defectsUrl: isTestPlan ? String(form.defectsUrl || '').trim() : '',
             planKey: isTestPlan ? String(form.planKey || '').trim().toUpperCase() : '',
@@ -529,12 +540,54 @@ const LifecycleView = ({ ctx }) => {
       .catch(() => { if (!cancelled) setArexPending([]); });
     return () => { cancelled = true; };
   }, [ctx.newDesign, isActive, selectedProjectId, arexTick, ctx.arexSignal]);
+  // v5.9.0 — backlog generated from reviewed documents: status per document ("initId:docId" →
+  // { status: 'pending' | 'created', keys, count }) for the documents that have a source link.
+  const [backlogById, setBacklogById] = useState({});
+  useEffect(() => {
+    if (!ctx.newDesign || !isActive || !selectedProjectId) return undefined;
+    let cancelled = false;
+    (async () => {
+      const next = {};
+      for (const ini of initiatives) {
+        const ids = (ini?.phases?.design?.deliverables || []).filter(d => d.kind === 'findings' && d.sourceUrl).map(d => d.id);
+        if (!ids.length) continue;
+        try {
+          const res = await invoke('getArexBacklogStatus', { projectId: selectedProjectId, initiativeId: ini.id, deliverableIds: ids });
+          Object.entries(res?.byDeliverable || {}).forEach(([id, v]) => { next[`${ini.id}:${id}`] = v; });
+        } catch (_) { /* buttons stay in their default state */ }
+      }
+      if (!cancelled) setBacklogById(next);
+    })();
+    return () => { cancelled = true; };
+  }, [ctx.newDesign, isActive, selectedProjectId, initiatives, arexTick, ctx.arexSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  const docRefOf = (initiative, d) => `TPDOC:${String(selectedProjectId)}:${initiative.id}:${d.id}`;
+
   // App's askArex also waits for AREX's answer (v5.8.3); the local one is only a fallback.
   const askArex = async (prompt, key) => {
     if (ctx.askArex) return ctx.askArex(prompt, key);
     const n = arexOpenNotice(await openArexChat(prompt)); if (n) addNotification(n);
     return undefined;
   };
+  /** v5.9.0: "Borrador" mark of an epic / story created by AREX, and the button that closes the
+   *  static analysis (removes the draft label in Jira). Generating cases is meant to wait for it. */
+  const draftMark = (item) => {
+    if (!ctx.newDesign || !item?.draft) return null;
+    return (
+      <span className="tp5-arexrow" style={{ flex: '0 0 auto' }}>
+        <span className="tp5-loz tp5-loz--warning" title="Creado por AREX 5.0 desde un documento: refínalo y haz su análisis estático antes de generar casos">BORRADOR · ANÁLISIS ESTÁTICO PENDIENTE</span>
+        {canEdit && (
+          <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm"
+            onClick={async () => {
+              const res = await invoke('clearArexDraft', { issueKey: item.key }).catch(err => ({ error: err?.message || String(err) }));
+              if (res?.error) { addNotification({ type: 'error', title: 'No se pudo marcar', description: res.error }); return; }
+              addNotification({ type: 'success', title: `${item.key}: análisis estático completado`, description: 'Ya no es borrador; puedes generar sus casos de prueba.' });
+              reloadAll();
+            }}>Análisis estático completado</button>
+        )}
+      </span>
+    );
+  };
+
   /** ✨ buttons of one epic / story row. */
   const arexActions = (key, isEpic) => {
     if (!ctx.newDesign || !key) return null;
@@ -1342,6 +1395,7 @@ const LifecycleView = ({ ctx }) => {
             : <span className="ads-lozenge" style={{ flex: '0 0 auto', fontSize: '10px', background: '#FFECEB', color: '#AE2A19' }}>{story.uatCases ? 'Sin casos QA' : 'Sin casos'}</span>}
           {story.uatCases > 0 && <span style={{ flex: '0 0 auto', ...styles.muted }}>{story.uatCases} UAT</span>}
           <StateTag runs={story.runs || noRuns} />
+          {draftMark(story)}
           {arexActions(story.key, false)}
         </div>
       ));
@@ -1373,6 +1427,7 @@ const LifecycleView = ({ ctx }) => {
         {!isEpic && !item.cases && <span className="ads-lozenge" style={{ flex: '0 0 auto', fontSize: '10px', background: '#FFECEB', color: '#AE2A19' }}>Sin casos</span>}
         {groupMode !== 'user' && item.reporter?.displayName && <span style={{ flex: '0 0 auto', ...styles.muted }}>Informador: {item.reporter.displayName}</span>}
         <StateTag runs={item.runs || noRuns} />
+        {draftMark(item)}
         {arexActions(item.key, isEpic)}
         {canEdit && (
           <button type="button" style={{ ...styles.linkBtn, color: '#AE2A19' }} disabled={!!busy}
@@ -1856,6 +1911,23 @@ const LifecycleView = ({ ctx }) => {
               </div>
               <div className="tp5-docrow__actions">
                 {d.url && <button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => openLink(d.url)}>Abrir en Confluence ↗</button>}
+                {ctx.newDesign && (() => {
+                  // v5.9.0: ✨ Generar backlog (épica + historias, o una historia) from the reviewed document.
+                  const st = backlogById[`${initiative.id}:${d.id}`];
+                  if (st?.status === 'created') return <span className="tp5-subtle tp5-small">Backlog generado: <strong>{(st.keys || []).join(', ')}</strong></span>;
+                  if (st?.status === 'pending' && ctx.openArexItem) return <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={() => ctx.openArexItem(docRefOf(initiative, d), 'backlog', () => setArexTick(t => t + 1))}>Ver backlog propuesto</button>;
+                  const gate = backlogGate(d, st);
+                  return (
+                    <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" disabled={!gate.ok}
+                      title={gate.ok ? 'AREX 5.0 lee el documento revisado y propone una épica con sus historias, o una historia, como borrador' : gate.reasons.join(' ')}
+                      style={gate.ok ? undefined : { opacity: 0.5, cursor: 'not-allowed' }}
+                      onClick={() => askArex(`Genera el backlog del documento revisado ${docRefOf(initiative, d)}: léelo, decide si corresponde una épica con sus historias o una sola historia, usa las plantillas del proyecto y guarda la propuesta.`, `DOC-${String(d.id).toUpperCase()}`)}>✨ Generar backlog</button>
+                    {/* Disabled buttons do not show tooltips everywhere, so the reason is written. */}
+                    {!gate.ok && <span className="tp5-subtle tp5-small">{gate.reasons[0]}</span>}
+                    </span>
+                  );
+                })()}
                 <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" disabled={!!busy} onClick={() => refreshFindings(initiative, d.id, false)}>{busy === d.id ? 'Leyendo…' : 'Volver a leer'}</button>
                 {canEdit && <span style={{ display: 'flex', gap: 6 }}>
                   <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ flex: 1 }} onClick={() => setEditing({ initiativeId: initiative.id, phaseId: phase.id, deliverable: d })}>Editar</button>

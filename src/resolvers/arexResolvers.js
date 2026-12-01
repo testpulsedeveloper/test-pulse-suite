@@ -31,8 +31,10 @@ import {
   AREX_KINDS, AREX_KIND_LABELS, AREX_SUGGESTION_PROP, templatesOf, sanitizeTemplate,
   validateSections, sectionsToAdf, bugDraftOf, templateForAgent,
   adfToAgentText, parseCurrentSections, lostContentErrors, coverageChangeErrors,
-  validateCaseBatch, AREX_CASES_PROP, COVERAGES, dataRowCount
+  validateCaseBatch, AREX_CASES_PROP, COVERAGES, dataRowCount,
+  backlogGate, validateBacklogProposal, sourceKind, storageToText, DRAFT_LABEL, GENERATED_LABEL
 } from '../utils/arexTemplates.js';
+import { canEditLifecycle, initiativeKey } from './lifecycleResolvers.js';
 
 // v5.8.0: what "generar casos desde una historia" means (sent with the story read).
 const GENERATE_RULES = [
@@ -274,6 +276,89 @@ export async function arexSaveCaseBatch(payload, context) {
   return { ok: true, message: `Propuesta de ${check.cases.length} casos guardada en ${storyKey} (${by}). La persona elige cuáles crear y en qué carpeta desde Test Pulse (Inicio › Sugerencias de AREX o en la historia).` };
 }
 
+// ───────────── v5.9.0: Documento revisado → Backlog ─────────────
+// A reviewed document is identified by a reference Test Pulse writes in the ✨ request:
+//   TPDOC:<project ref>:<initiative id>:<deliverable id>
+// The project comes ONLY from that reference, so generated issues are always created in the same
+// Jira project as the initiative (never in another space).
+const DOCREF_RX = /^TPDOC:([A-Za-z0-9_]{1,40}):([a-z0-9]{6,24}):([a-z0-9]{6,24})$/i;
+const backlogKey = (ref, initiativeId, deliverableId) => `arexBacklog_${ref}_${initiativeId}_${deliverableId}`;
+const BACKLOG_RULES = [
+  'Lee el documento completo antes de proponer. Si es de Google Drive, ábrelo con tu conector de Google Drive usando sourceUrl.',
+  'Decide el tipo: "epic" si el documento cubre varias capacidades (épica + sus historias hijas); "story" si es un cambio acotado (una sola historia).',
+  'Épica: usa la plantilla epic (título "EP-NN: Nombre"). Historias: plantilla story (Como / Quiero / Para, reglas RN-NN numeradas, escenarios "Escenario N." con Dado / Cuando / Entonces).',
+  'Toma las reglas, alcances y criterios del documento; lo que no esté en el documento va como "Pendiente de definición". No inventes cifras ni reglas.',
+  'Todo se crea como BORRADOR (pendiente de refinamiento y análisis estático), en el mismo proyecto.',
+  'Guarda la propuesta con "Guardar backlog propuesto por AREX" (docRef y proposalJson). Si responde ok:false, corrige y vuelve a guardar.'
+];
+
+/** Initiative + deliverable of a document reference, read from Test Pulse's storage. */
+async function documentOf(docRef, context) {
+  const m = String(docRef || '').trim().match(DOCREF_RX);
+  if (!m) return { error: 'docRef inválido: usa la referencia que trae la petición de Test Pulse (TPDOC:…).' };
+  const [, ref, initiativeId, deliverableId] = m;
+  if (!(await canAccessProject(ref, context))) return { error: 'No tienes acceso a este proyecto.' };
+  const initiative = await storage.get(initiativeKey(ref, initiativeId));
+  const deliverable = (initiative?.phases?.design?.deliverables || []).find(d => d.id === deliverableId);
+  if (!initiative || !deliverable) return { error: 'No encontré el documento revisado: puede que lo hayan quitado de la iniciativa.' };
+  const generated = await storage.get(backlogKey(ref, initiativeId, deliverableId));
+  return { ref, initiativeId, deliverableId, initiative, deliverable, generated };
+}
+
+/** Text of a Confluence page (source document), read as the user. */
+async function readConfluenceText(url) {
+  const id = (String(url).match(/\/pages\/(\d+)/) || String(url).match(/pageId=(\d+)/) || [])[1];
+  if (!id) return { error: 'El enlace de Confluence no trae el número de página (usa el enlace completo …/pages/123456/…).' };
+  try {
+    const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${id}?body-format=storage`, { headers: { Accept: 'application/json' } });
+    if (!res.ok) return { error: `Confluence no permitió leer la página (HTTP ${res.status}).` };
+    const page = await res.json();
+    return { title: String(page?.title || ''), text: storageToText(page?.body?.storage?.value || '').slice(0, 60000) };
+  } catch (e) { return { error: 'No se pudo consultar Confluence.' }; }
+}
+
+export async function arexGetDocument(payload, context) {
+  const doc = await documentOf(payload?.docRef, context);
+  if (doc.error) return { error: doc.error };
+  const { deliverable, generated, ref, initiative } = doc;
+  const gate = backlogGate(deliverable, generated);
+  const kind = sourceKind(deliverable.sourceUrl);
+  const projectId = await projectIdOf(ref);
+  const templates = await projectTemplates(projectId);
+  const out = {
+    document: deliverable.name, docType: deliverable.docType || '', initiative: initiative.name,
+    sourceUrl: deliverable.sourceUrl || '', sourceKind: kind,
+    review: { totals: deliverable.report?.totals || null, maturityPct: deliverable.report?.maturityPct ?? null },
+    gate, templates: { epic: templateForAgent('epic', templates.epic), story: templateForAgent('story', templates.story) },
+    rules: BACKLOG_RULES
+  };
+  if (!gate.ok) out.stop = 'No generes el backlog: el documento no cumple las reglas (gate.reasons). Explícale al usuario qué falta.';
+  else if (kind === 'confluence') out.content = await readConfluenceText(deliverable.sourceUrl);
+  else if (kind === 'drive') out.content = { note: 'Documento de Google Drive: léelo con tu conector de Google Drive usando sourceUrl (Test Pulse no lo lee directamente).' };
+  console.log(`[arex] document read init=${doc.initiativeId} doc=${doc.deliverableId} gate=${gate.ok} source=${kind || 'none'}`);
+  return out;
+}
+
+export async function arexSaveBacklog(payload, context) {
+  const doc = await documentOf(payload?.docRef, context);
+  if (doc.error) return { ok: false, errors: [doc.error] };
+  const gate = backlogGate(doc.deliverable, doc.generated);
+  if (!gate.ok) return { ok: false, errors: gate.reasons, howToFix: 'El documento no cumple las reglas; no se puede guardar el backlog.' };
+  const projectId = await projectIdOf(doc.ref);
+  const templates = await projectTemplates(projectId);
+  const check = validateBacklogProposal(templates, payload?.proposalJson);
+  if (!check.ok) {
+    console.log(`[arex] backlog rejected doc=${doc.deliverableId} errors=${check.errors.length}`);
+    return { ok: false, errors: check.errors.slice(0, 25), howToFix: 'Corrige estos puntos y vuelve a llamar a "Guardar backlog propuesto por AREX" con la propuesta completa.' };
+  }
+  const value = { status: 'pending', proposal: check.proposal, createdAt: new Date().toISOString(), createdBy: context?.principal?.accountId || context?.accountId || null };
+  await storage.set(backlogKey(doc.ref, doc.initiativeId, doc.deliverableId), value);
+  const count = check.proposal.type === 'epic' ? 1 + check.proposal.stories.length : 1;
+  await addPending(projectId, { issueKey: `DOC-${String(doc.deliverableId).toUpperCase()}`, kind: 'backlog', docRef: String(payload.docRef).trim(), summary: `Backlog de "${doc.deliverable.name}"`, count, createdAt: value.createdAt });
+  console.log(`[arex] backlog saved doc=${doc.deliverableId} type=${check.proposal.type} items=${count}`);
+  return { ok: true, message: `Propuesta guardada (${check.proposal.type === 'epic' ? `1 épica y ${check.proposal.stories.length} historias` : '1 historia'}). La persona la revisa y crea en Test Pulse › Ciclo de vida › 02 Diseñar ("Ver backlog propuesto"); se crea como borrador en el mismo proyecto.` };
+}
+
 /** Stories (and epics) linked to an issue, with their description: the business rules the
  *  agent needs to propose valid data variants. First three links, read as the user. */
 async function linkedStoriesOf(issue) {
@@ -330,14 +415,23 @@ export function registerArexResolvers(resolver) {
     if (!projectId || !(await canAccessProject(projectId, context))) throw new AuthorizationError('FORBIDDEN', 'No tienes acceso a este proyecto.');
     const list = ((await storage.get(pendingKey(projectId))) || []).slice(0, 100);
     if (!list.length) return { items: [] };
-    const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
-      method: 'POST', headers: JSON_HEADERS,
-      body: JSON.stringify({ jql: `key in (${list.map(i => i.issueKey).join(',')})`, fields: ['summary', 'issuetype'], maxResults: 100 })
-    });
-    if (!res.ok) return { items: [] };
-    const byKey = new Map(((await res.json()).issues || []).map(i => [i.key, i]));
+    // v5.9.0: backlog proposals belong to a reviewed DOCUMENT (not a Jira issue): they keep their
+    // own title and are not looked up in Jira.
+    const docs = list.filter(i => i.kind === 'backlog');
+    const issues = list.filter(i => i.kind !== 'backlog' && KEY_RX.test(String(i.issueKey)));
+    let byKey = new Map();
+    if (issues.length) {
+      const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+        method: 'POST', headers: JSON_HEADERS,
+        body: JSON.stringify({ jql: `key in (${issues.map(i => i.issueKey).join(',')})`, fields: ['summary', 'issuetype'], maxResults: 100 })
+      });
+      if (res.ok) byKey = new Map(((await res.json()).issues || []).map(i => [i.key, i]));
+    }
     return {
-      items: list.filter(i => byKey.has(i.issueKey)).map(i => ({ ...i, summary: byKey.get(i.issueKey).fields?.summary || '', issueType: byKey.get(i.issueKey).fields?.issuetype?.name || '' }))
+      items: [
+        ...docs,
+        ...issues.filter(i => byKey.has(i.issueKey)).map(i => ({ ...i, summary: byKey.get(i.issueKey).fields?.summary || '', issueType: byKey.get(i.issueKey).fields?.issuetype?.name || '' }))
+      ]
     };
   });
 
@@ -400,6 +494,134 @@ export function registerArexResolvers(resolver) {
     const since = Date.parse(payload?.since || '') || 0;
     const list = (await storage.get(pendingKey(projectId))) || [];
     return { items: (Array.isArray(list) ? list : []).filter(i => (!key || i.issueKey === key) && Date.parse(i.createdAt || '') >= since) };
+  });
+
+  // v5.9.0 — backlog proposals / generated records of the documents of an initiative.
+  resolver.define('getArexBacklogStatus', async ({ payload, context }) => {
+    const ref = normalizeProjectRef(payload?.projectId);
+    if (!ref || !(await canAccessProject(ref, context))) throw new AuthorizationError('FORBIDDEN', 'No tienes acceso a este proyecto.');
+    const initiativeId = String(payload?.initiativeId || '');
+    const ids = (Array.isArray(payload?.deliverableIds) ? payload.deliverableIds : []).map(String).filter(id => /^[a-z0-9]{6,24}$/i.test(id)).slice(0, 60);
+    if (!/^[a-z0-9]{6,24}$/i.test(initiativeId)) return { byDeliverable: {} };
+    const out = {};
+    for (const id of ids) {
+      const v = await storage.get(backlogKey(String(ref), initiativeId, id));
+      if (v) out[id] = { status: v.status, keys: v.keys || [], count: v.proposal ? (v.proposal.type === 'epic' ? 1 + (v.proposal.stories || []).length : 1) : 0 };
+    }
+    return { byDeliverable: out };
+  });
+
+  resolver.define('getArexBacklog', async ({ payload, context }) => {
+    const doc = await documentOf(payload?.docRef, context);
+    if (doc.error) return { error: doc.error };
+    const v = doc.generated;
+    if (!v || v.status !== 'pending') return { proposal: null, generated: v || null };
+    const templates = await projectTemplates(await projectIdOf(doc.ref));
+    const view = (kind, item) => ({ ...item, labels: Object.fromEntries(templates[kind].sections.map(x => [x.id, x.label])), order: templates[kind].sections.map(x => x.id) });
+    const p = v.proposal;
+    return {
+      document: { name: doc.deliverable.name, sourceUrl: doc.deliverable.sourceUrl || '' },
+      gate: backlogGate(doc.deliverable, null),
+      proposal: p.type === 'epic'
+        ? { type: 'epic', epic: view('epic', p.epic), stories: p.stories.map((st, i) => ({ index: i, ...view('story', st) })) }
+        : { type: 'story', story: view('story', p.story) }
+    };
+  });
+
+  // Creates the backlog AS THE USER in the initiative's own project: the epic (optional) and the
+  // chosen stories, all labelled as drafts, linked to the source document, and added to 03 Construir.
+  resolver.define('createArexBacklog', async ({ payload, context }) => {
+    const doc = await documentOf(payload?.docRef, context);
+    if (doc.error) return { error: doc.error };
+    if (!(await canEditLifecycle(doc.ref, context))) return { error: 'Solo los editores de Ciclo de vida de este proyecto pueden crear el backlog.' };
+    const v = doc.generated;
+    if (!v || v.status !== 'pending') return { error: 'La propuesta ya no está disponible.' };
+    const gate = backlogGate(doc.deliverable, null);
+    if (!gate.ok) return { error: gate.reasons.join(' ') };
+    const projectId = await projectIdOf(doc.ref);
+    const templates = await projectTemplates(projectId);
+    // Issue types of the project (as the user): the epic level and a story type.
+    const metaRes = await api.asUser().requestJira(route`/rest/api/3/issue/createmeta/${projectId}/issuetypes?maxResults=200`, { headers: { Accept: 'application/json' } });
+    if (!metaRes.ok) return { error: `No se pudieron leer los tipos de incidencia del proyecto (HTTP ${metaRes.status}).` };
+    const types = (await metaRes.json()).issueTypes || [];
+    const epicType = types.find(t => Number(t.hierarchyLevel) === 1) || types.find(t => /epic|épica|epica/i.test(t.name));
+    const storyType = types.find(t => /^(historia|story|historia de usuario|user story)$/i.test(String(t.name).trim())) || types.find(t => /historia|story/i.test(t.name) && !t.subtask);
+    const p = v.proposal;
+    const withEpic = p.type === 'epic' && payload?.withEpic !== false;
+    if (withEpic && !epicType) return { error: 'El proyecto no tiene un tipo de incidencia de épica disponible para ti.' };
+    if (!storyType && (p.type === 'story' || (p.stories || []).length)) return { error: 'El proyecto no tiene un tipo de incidencia de historia disponible para ti.' };
+    const chosen = p.type === 'epic' ? new Set((Array.isArray(payload?.storyIndexes) ? payload.storyIndexes : []).map(Number)) : null;
+    const labels = [DRAFT_LABEL, GENERATED_LABEL];
+    const create = async (typeId, item, kind, parentKey) => {
+      const fields = {
+        project: { id: String(projectId) }, issuetype: { id: String(typeId) },
+        summary: item.summary, description: sectionsToAdf(templates[kind], item.sections), labels,
+        ...(parentKey ? { parent: { key: parentKey } } : {})
+      };
+      const res = await api.asUser().requestJira(route`/rest/api/3/issue`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ fields }) });
+      if (!res.ok) {
+        let msg = `HTTP ${res.status}`;
+        try { const e = await res.json(); msg = [...(e.errorMessages || []), ...Object.values(e.errors || {})].join(' · ').slice(0, 300) || msg; } catch (_) { /* keep status */ }
+        throw new Error(`Jira no creó "${item.summary}": ${msg}`);
+      }
+      const key = (await res.json()).key;
+      // Link back to the source document (shown as a web link in the Jira issue).
+      if (doc.deliverable.sourceUrl) {
+        await api.asUser().requestJira(route`/rest/api/3/issue/${key}/remotelink`, {
+          method: 'POST', headers: JSON_HEADERS,
+          body: JSON.stringify({ object: { url: doc.deliverable.sourceUrl, title: `Documento revisado: ${doc.deliverable.name}`.slice(0, 255) } })
+        }).catch(() => null);
+      }
+      return key;
+    };
+    const created = { epic: null, stories: [] };
+    try {
+      if (p.type === 'story') created.stories.push(await create(storyType.id, p.story, 'story', null));
+      else {
+        if (withEpic) created.epic = await create(epicType.id, p.epic, 'epic', null);
+        for (const [i, st] of (p.stories || []).entries()) {
+          if (!chosen.has(i)) continue;
+          created.stories.push(await create(storyType.id, st, 'story', created.epic));
+        }
+      }
+    } catch (e) {
+      console.warn(`[arex] backlog create failed doc=${doc.deliverableId}: ${e?.message}`);
+      if (!created.epic && !created.stories.length) return { error: e.message };
+      // Partial: what was created is kept and recorded below; the error is reported.
+      created.error = e.message;
+    }
+    // Add to 03 Construir of the initiative: the epic (its stories come with it) or loose stories.
+    const key = initiativeKey(doc.ref, doc.initiativeId);
+    const initiative = await storage.get(key);
+    if (initiative) {
+      if (created.epic) initiative.epicKeys = [...new Set([...(initiative.epicKeys || []), created.epic])];
+      else if (created.stories.length) initiative.storyKeys = [...new Set([...(initiative.storyKeys || []), ...created.stories])];
+      initiative.updatedAt = new Date().toISOString();
+      await storage.set(key, initiative);
+    }
+    const keys = [created.epic, ...created.stories].filter(Boolean);
+    await storage.set(backlogKey(doc.ref, doc.initiativeId, doc.deliverableId), { status: 'created', keys, createdAt: v.createdAt, doneAt: new Date().toISOString(), by: context?.accountId || null });
+    await removePending(projectId, `DOC-${String(doc.deliverableId).toUpperCase()}`).catch(() => null);
+    console.log(`[arex] backlog created doc=${doc.deliverableId} keys=${keys.length} project=${projectId}`);
+    return { success: true, epic: created.epic, stories: created.stories, warning: created.error || '' };
+  });
+
+  resolver.define('discardArexBacklog', async ({ payload, context }) => {
+    const doc = await documentOf(payload?.docRef, context);
+    if (doc.error) return { error: doc.error };
+    await storage.delete(backlogKey(doc.ref, doc.initiativeId, doc.deliverableId));
+    await removePending(await projectIdOf(doc.ref), `DOC-${String(doc.deliverableId).toUpperCase()}`).catch(() => null);
+    return { success: true };
+  });
+
+  // Marks the static analysis of a generated draft as done (removes the draft label), as the user.
+  resolver.define('clearArexDraft', async ({ payload, context }) => {
+    const issueKey = cleanKey(payload?.issueKey);
+    if (!KEY_RX.test(issueKey)) return { error: 'Clave inválida.' };
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ update: { labels: [{ remove: DRAFT_LABEL }] } }) });
+    if (!res.ok) return { error: res.status === 403 ? 'No tienes permiso para editar esta incidencia.' : `Jira no guardó el cambio (HTTP ${res.status}).` };
+    console.log(`[arex] draft cleared ${issueKey} by=${context?.accountId || 'unknown'}`);
+    return { success: true };
   });
 
   // v5.8.0 — the batch of generated cases of a story, with a preview (ADF) of each case.

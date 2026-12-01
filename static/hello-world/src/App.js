@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.8.3'}`;
+const APP_VERSION = `v${packageJson.version || '5.9.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -70,6 +70,7 @@ import EvidenceViewer5 from './components/EvidenceViewer5';
 import BugReport5 from './components/BugReport5';
 import ArexReview5 from './components/ArexReview5';
 import ArexCasesReview5 from './components/ArexCasesReview5';
+import ArexBacklogReview5 from './components/ArexBacklogReview5';
 import { openArexChat, arexPrompts, arexOpenNotice } from './utils/arex';
 // v4.23.0: form to create and edit Test Cases inside Design (replaces Jira's own screens).
 const TestCaseEditor = React.lazy(() => import('./components/TestCaseEditor'));
@@ -7703,6 +7704,7 @@ Then el sistema valida la identidad.
   // v5.8.0: generated test cases of a story being reviewed ({ storyKey, onDone }), the project's
   // pending AREX proposals (for the buttons of the story / epic panel) and one opener for both.
   const [arexCases, setArexCases] = useState(null);
+  const [arexBacklog, setArexBacklog] = useState(null); // v5.9.0: { docRef, onDone }
   const [arexPending, setArexPending] = useState([]);
   const [arexPendingTick, setArexPendingTick] = useState(0);
   // Pending proposals are read when a story / epic panel opens (one light call).
@@ -7717,6 +7719,7 @@ Then el sistema valida la identidad.
   const openArexItem = (issueKey, kind, onDone) => {
     const done = () => { setArexPendingTick(t => t + 1); if (onDone) onDone(); };
     if (kind === 'cases') setArexCases({ storyKey: issueKey, onDone: done });
+    else if (kind === 'backlog') setArexBacklog({ docRef: issueKey, onDone: done });
     else setArexReview({ issueKey, onApplied: done });
   };
   // v5.8.3: after a ✨ button, Test Pulse WAITS for AREX's answer: it checks every 8 seconds (for
@@ -7725,32 +7728,40 @@ Then el sistema valida la identidad.
   // AREX buttons refreshes (`arexSignal`) — no need to reload Test Pulse.
   const [arexSignal, setArexSignal] = useState(0);
   const arexWatchers = useRef(new Map());
-  useEffect(() => () => { arexWatchers.current.forEach(id => clearInterval(id)); arexWatchers.current.clear(); }, []);
+  useEffect(() => () => { arexWatchers.current.forEach(id => clearTimeout(id)); arexWatchers.current.clear(); }, []);
   const watchArex = (issueKey) => {
     const key = String(issueKey || '').toUpperCase();
     if (!key || !selectedProjectId) return;
-    if (arexWatchers.current.has(key)) clearInterval(arexWatchers.current.get(key));
+    if (arexWatchers.current.has(key)) clearTimeout(arexWatchers.current.get(key));
     const since = new Date(Date.now() - 60 * 1000).toISOString(); // margin for clock differences
     const startedAt = Date.now();
-    const id = setInterval(async () => {
-      if (Date.now() - startedAt > 6 * 60 * 1000) { clearInterval(id); arexWatchers.current.delete(key); return; }
-      if (document.hidden) return;
-      try {
-        const res = await invoke('getArexPendingSince', { projectId: selectedProjectId, issueKey: key, since });
-        const item = (res?.items || [])[0];
-        if (!item) return;
-        clearInterval(id); arexWatchers.current.delete(key);
-        setArexSignal(n => n + 1);
-        setArexPendingTick(n => n + 1);
-        setRepoArexTick(n => n + 1);
-        addNotification({
-          type: 'success',
-          title: item.kind === 'cases' ? `AREX 5.0 propuso ${item.count || ''} casos para ${key}` : item.kind === 'bug' ? `AREX 5.0 preparó el borrador de bug de ${key}` : `AREX 5.0 dejó una sugerencia para ${key}`,
-          description: item.kind === 'cases' ? 'Ábrela con "Ver casos propuestos" para elegir cuáles crear y la carpeta.' : 'Ábrela con "Revisar sugerencia" para decidir si se aplica.'
-        });
-      } catch (_) { /* keeps waiting until the time is up */ }
-    }, 8000);
-    arexWatchers.current.set(key, id);
+    // Cost per check: one read of the app's own storage (Forge KVS, not Jira); the permission
+    // check is cached 5 minutes. Every 8 s during the first 2 minutes (AREX usually answers
+    // then), every 20 s until minute 6 — 27 checks at most — and never while the tab is hidden.
+    const tick = async () => {
+      const elapsed = Date.now() - startedAt;
+      if (elapsed > 6 * 60 * 1000) { arexWatchers.current.delete(key); return; }
+      if (!document.hidden) {
+        try {
+          const res = await invoke('getArexPendingSince', { projectId: selectedProjectId, issueKey: key, since });
+          const item = (res?.items || [])[0];
+          if (item) {
+            arexWatchers.current.delete(key);
+            setArexSignal(n => n + 1);
+            setArexPendingTick(n => n + 1);
+            setRepoArexTick(n => n + 1);
+            addNotification({
+              type: 'success',
+              title: item.kind === 'cases' ? `AREX 5.0 propuso ${item.count || ''} casos para ${key}` : item.kind === 'bug' ? `AREX 5.0 preparó el borrador de bug de ${key}` : item.kind === 'backlog' ? 'AREX 5.0 propuso el backlog del documento' : `AREX 5.0 dejó una sugerencia para ${key}`,
+              description: item.kind === 'cases' ? 'Ábrela con "Ver casos propuestos" para elegir cuáles crear y la carpeta.' : item.kind === 'backlog' ? 'Ábrela en Ciclo de vida › 02 Diseñar con "Ver backlog propuesto".' : 'Ábrela con "Revisar sugerencia" para decidir si se aplica.'
+            });
+            return;
+          }
+        } catch (_) { /* keeps waiting until the time is up */ }
+      }
+      arexWatchers.current.set(key, setTimeout(tick, elapsed < 2 * 60 * 1000 ? 8000 : 20000));
+    };
+    arexWatchers.current.set(key, setTimeout(tick, 8000));
   };
   const askArex = async (prompt, watchKey) => {
     const result = await openArexChat(prompt);
@@ -9301,6 +9312,20 @@ Then el sistema valida la identidad.
             if (selectedCycle?.id) await invoke('linkBugToTest', { testCaseId: selectedCycle.id, bugKey: key, config: projectConfig }).catch(() => {});
           }}
           onOpenJiraForm={() => { const t = bugReport.test; setBugReport(null); openJiraBugModal(t || {}); }}
+        />
+      )}
+      {arexBacklog && newDesign && (
+        <ArexBacklogReview5
+          docRef={arexBacklog.docRef}
+          invoke={invoke}
+          addNotification={addNotification}
+          onClose={() => setArexBacklog(null)}
+          onDone={(res) => {
+            if (arexBacklog.onDone) arexBacklog.onDone();
+            setArexSignal(n => n + 1);
+            // The new epic / stories appear in 03 Construir of the initiative.
+            if (res) setLifecycleRefreshSignal(n => n + 1);
+          }}
         />
       )}
       {arexCases && newDesign && (

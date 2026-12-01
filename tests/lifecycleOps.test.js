@@ -165,7 +165,7 @@ test('team members need a valid team and team lists win over the editors list', 
 test('teams are managed by admins and phase 03 groups by the Jira reporter', () => {
   const server = read('src/resolvers/lifecycleResolvers.js');
   assert.match(server, /resolver\.define\('saveLifecycleTeams'[\s\S]*?await requireProjectAdmin\(projectId, context\)/);
-  assert.match(server, /\['summary', 'reporter'\]/);
+  assert.match(server, /\['summary', 'reporter', 'labels'\]/);
   assert.match(server, /loose\.reporter = reporterOf\(story\)/);
   const view = read('static/hello-world/src/views/LifecycleView.jsx');
   assert.match(view, /teamOf: \(item\) => teamOfPerson\(item\.reporter\?\.accountId\)/);

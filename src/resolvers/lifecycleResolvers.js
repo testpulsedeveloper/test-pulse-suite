@@ -51,6 +51,8 @@ const cachedFor = createShortCache();
 
 // The five phases of the framework, in order. The ids are stored; the labels live in the UI.
 export const LIFECYCLE_PHASES = ['plan', 'design', 'build', 'execute', 'release'];
+// v5.9.0: label of the epics / stories AREX 5.0 created from a document (pending static analysis).
+const AREX_DRAFT_LABEL = 'tp-pendiente-analisis-estatico';
 
 const DELIVERABLE_STATUSES = ['pending', 'in_progress', 'delivered'];
 const MAX_INITIATIVES = 100;
@@ -82,6 +84,8 @@ const issueKeyOf = (value) => {
 };
 
 const keyPrefix = (projectId) => `lifecycle_${projectId}_`;
+/** v5.9.0: storage key of one initiative (used by AREX to add generated epics / stories). */
+export const initiativeKey = (projectId, initiativeId) => `${keyPrefix(projectId)}${initiativeId}`;
 
 /**
  * A stored report without the per-finding list (v4.31.0). Reports saved before that version still
@@ -140,6 +144,9 @@ function sanitizeDeliverable(raw, stored, accountId) {
     createdBy: stored ? (stored.createdBy || null) : (accountId || null),
     createdAt: stored ? (stored.createdAt || null) : new Date().toISOString()
   };
+  // v5.9.0: link to the SOURCE document that was reviewed (Confluence or Google Drive). AREX 5.0
+  // reads it to propose the backlog; `url` above is the findings report page.
+  if (kind === 'findings') clean.sourceUrl = safeUrl(raw?.sourceUrl);
   // Keep the last report read from Confluence only while the link still points to the same page.
   if (kind === 'findings' && stored?.report && stored.url === url) {
     clean.report = compactReport(stored.report);
@@ -582,7 +589,8 @@ async function computeProgress(epicKeys, storyKeys = [], teamByAccount = new Map
   // v4.22.3: the epics themselves are also read (only their title). Before, the title was taken
   // from the stories, so an epic WITHOUT stories appeared with no name. Both searches of a group
   // run at the same time, so this adds requests but almost no waiting.
-  const storyFields = ['issuetype', 'issuelinks', 'status', 'summary', 'parent'];
+  // v5.9.0: `labels` tells which epics / stories are AREX drafts pending static analysis.
+  const storyFields = ['issuetype', 'issuelinks', 'status', 'summary', 'parent', 'labels'];
   // The epics themselves (title and, since v4.25.0, reporter) are read by key with bulk fetch
   // (v4.28.2), at the same time as the stories.
   const [storyGroups, epicIssues] = await Promise.all([
@@ -600,7 +608,7 @@ async function computeProgress(epicKeys, storyKeys = [], teamByAccount = new Map
         return single.flat();
       }
     }),
-    fetchIssuesByKeys(epicKeys, ['summary', 'reporter'])
+    fetchIssuesByKeys(epicKeys, ['summary', 'reporter', 'labels'])
   ]);
   const epicIssuesByKey = new Map(epicIssues.map(issue => [String(issue.key).toUpperCase(), issue]));
   const epicTitles = new Map([...epicIssuesByKey].map(([key, issue]) => [key, text(issue?.fields?.summary, 160)]));
@@ -609,7 +617,7 @@ async function computeProgress(epicKeys, storyKeys = [], teamByAccount = new Map
   // v4.24.0: stories added without an epic (same fields). A story
   // that is ALSO under one of the initiative's epics is counted only once, under its epic.
   // v4.28.2: read by key with bulk fetch, so one deleted story does not hide the others.
-  const looseIssues = await fetchIssuesByKeys(storyKeys, ['issuetype', 'issuelinks', 'status', 'summary', 'parent', 'reporter']);
+  const looseIssues = await fetchIssuesByKeys(storyKeys, ['issuetype', 'issuelinks', 'status', 'summary', 'parent', 'reporter', 'labels']);
   const seenStoryKeys = new Set(epicStories.map(issue => String(issue.key).toUpperCase()));
   const stories = [...epicStories, ...looseIssues.filter(issue => !seenStoryKeys.has(String(issue.key).toUpperCase()))];
   // True when some group had more stories than are read at once: the figures are then partial.
@@ -620,7 +628,8 @@ async function computeProgress(epicKeys, storyKeys = [], teamByAccount = new Map
   // `runs` (v4.22.0) are the executions of the epic's test cases: they give its general status.
   // v4.27.0: `storyList` = the epic's stories one by one (key, title, status, test cases and the
   // executions of those cases), so phase 03 can open an epic and point at stories WITHOUT cases.
-  const epicMap = new Map(epicKeys.map(key => [key, { key, summary: epicTitles.get(key) || '', reporter: reporterOf(epicIssuesByKey.get(key)), stories: 0, storiesWithCases: 0, cases: 0, runs: noRuns(), storyList: [] }]));
+  const isDraft = (issue) => (issue?.fields?.labels || []).includes(AREX_DRAFT_LABEL);
+  const epicMap = new Map(epicKeys.map(key => [key, { key, summary: epicTitles.get(key) || '', reporter: reporterOf(epicIssuesByKey.get(key)), draft: isDraft(epicIssuesByKey.get(key)), stories: 0, storiesWithCases: 0, cases: 0, runs: noRuns(), storyList: [] }]));
   // v4.24.0: one entry per story without epic, in the order they were added. A story the user
   // cannot see (or that was deleted) still appears, with zeros, so it can be removed.
   const looseMap = new Map(storyKeys.map(key => [key, { key, summary: '', status: '', reporter: null, stories: 1, storiesWithCases: 0, cases: 0, runs: noRuns() }]));
@@ -656,10 +665,11 @@ async function computeProgress(epicKeys, storyKeys = [], teamByAccount = new Map
       loose.summary = text(story?.fields?.summary, 160);
       loose.status = text(story?.fields?.status?.name, 40);
       loose.reporter = reporterOf(story);
+      loose.draft = isDraft(story);
     }
     const group = epic || loose;
     const storyEntry = group && epic
-      ? { key: story.key, summary: text(story?.fields?.summary, 160), status: text(story?.fields?.status?.name, 40), cases: 0, uatCases: 0, runs: noRuns() }
+      ? { key: story.key, summary: text(story?.fields?.summary, 160), status: text(story?.fields?.status?.name, 40), draft: isDraft(story), cases: 0, uatCases: 0, runs: noRuns() }
       : null;
     if (storyEntry) epic.storyList.push(storyEntry);
     const targets = [group, storyEntry].filter(Boolean);
@@ -843,7 +853,7 @@ async function readLifecycleTeams(projectId) {
  * @param {Object} context - Forge resolver context (`context.accountId`).
  * @returns {Promise<boolean>}
  */
-async function canEditLifecycle(projectId, context) {
+export async function canEditLifecycle(projectId, context) {
   if (await canAdministerProject(projectId, context)) return true;
   return isListedLifecycleEditor(await readLifecycleEditors(projectId), context?.accountId);
 }

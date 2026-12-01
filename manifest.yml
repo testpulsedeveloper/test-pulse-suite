@@ -36,6 +36,8 @@ modules:
         - arex-get-template
         - arex-save-suggestion
         - arex-save-case-batch
+        - arex-get-document
+        - arex-save-backlog
   action:
     - key: arex-get-issue
       name: Leer incidencia para AREX
@@ -107,6 +109,34 @@ modules:
           type: string
           required: true
           description: 'Arreglo JSON de casos, cada uno {"summary": "título", "coverage": "happy|negative|edge", "sections": {"<id de la plantilla de caso>": "texto"}}.'
+    # v5.9.0: reviewed document (02 Diseñar) → backlog proposal (epic + stories, or one story).
+    - key: arex-get-document
+      name: Leer documento revisado para AREX
+      function: arexGetDocument
+      actionVerb: GET
+      description: Lee un documento revisado de Test Pulse (docRef TPDOC:…) con sus reglas para generar backlog, el texto si está en Confluence o su enlace de Google Drive, y las plantillas de épica e historia.
+      inputs:
+        docRef:
+          title: Referencia del documento
+          type: string
+          required: true
+          description: Referencia que trae la petición de Test Pulse, con el formato TPDOC:proyecto:iniciativa:documento.
+    - key: arex-save-backlog
+      name: Guardar backlog propuesto por AREX
+      function: arexSaveBacklog
+      actionVerb: UPDATE
+      description: Guarda como propuesta el backlog de un documento revisado (no crea nada en Jira). Valida las reglas del documento y las plantillas; si responde ok false, corrige y vuelve a llamarla.
+      inputs:
+        docRef:
+          title: Referencia del documento
+          type: string
+          required: true
+          description: La misma referencia TPDOC:… del documento.
+        proposalJson:
+          title: Propuesta (JSON)
+          type: string
+          required: true
+          description: '{"type":"epic","epic":{"summary","sections"},"stories":[{"summary","sections"}]} o {"type":"story","story":{"summary","sections"}}, con los ids de las plantillas.'
   scheduledTrigger:
     - key: automated-report-trigger
       function: scheduledReportHandler
@@ -174,6 +204,10 @@ modules:
       handler: index.arexSaveSuggestion
     - key: arexSaveCaseBatch
       handler: index.arexSaveCaseBatch
+    - key: arexGetDocument
+      handler: index.arexGetDocument
+    - key: arexSaveBacklog
+      handler: index.arexSaveBacklog
     - key: scheduledReportHandler
       handler: index.scheduledReportHandler
     - key: mobileUploadHandler

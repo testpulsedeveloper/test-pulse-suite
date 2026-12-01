@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateCaseBatch, coverageChangeErrors, adfToAgentText, parseCurrentSections, lostContentErrors, tableRows, DEFAULT_AREX_TEMPLATES, templatesOf, sanitizeTemplate, validateSections, sectionsToAdf, bugDraftOf, templateForAgent } from '../src/utils/arexTemplates.js';
+import { sourceKind, backlogGate, validateBacklogProposal, storageToText, validateCaseBatch, coverageChangeErrors, adfToAgentText, parseCurrentSections, lostContentErrors, tableRows, DEFAULT_AREX_TEMPLATES, templatesOf, sanitizeTemplate, validateSections, sectionsToAdf, bugDraftOf, templateForAgent } from '../src/utils/arexTemplates.js';
 
 const caseTpl = DEFAULT_AREX_TEMPLATES.case;
 // Header fields of a made-up case.
@@ -174,4 +174,43 @@ test('a generated batch rejects duplicates of existing cases and of itself', () 
   assert.match(r.errors.join(' '), /ya existe/);
   const r2 = validateCaseBatch(caseTpl, [mkCase('Otro caso', 'happy'), mkCase('B', 'negative'), mkCase('C', 'edge')], ['Otro caso']);
   assert.equal(r2.ok, false);
+});
+
+const epicTpl = DEFAULT_AREX_TEMPLATES.epic;
+const DOC = { kind: 'findings', status: 'delivered', sourceUrl: 'https://ejemplo.atlassian.net/wiki/spaces/X/pages/123/Doc', report: { totals: { total: 5, open: 0, openByImpact: {} } } };
+
+test('sourceKind accepts Confluence and Google Drive links only', () => {
+  assert.equal(sourceKind(DOC.sourceUrl), 'confluence');
+  assert.equal(sourceKind('https://docs.google.com/document/d/abc/edit'), 'drive');
+  assert.equal(sourceKind('https://example.com/doc.pdf'), null);
+  assert.equal(sourceKind('http://docs.google.com/x'), null);
+});
+
+test('backlog gate: delivered review, source link, no open findings, not generated before', () => {
+  assert.equal(backlogGate(DOC, null).ok, true);
+  const open = backlogGate({ ...DOC, report: { totals: { open: 3, openByImpact: { 'Alto': 1, 'Medio': 2 } } } }, null);
+  assert.equal(open.ok, false);
+  assert.match(open.reasons.join(' '), /3 hallazgos abiertos \(1 crítico \/ alto\)/);
+  assert.match(backlogGate({ ...DOC, sourceUrl: '' }, null).reasons.join(' '), /enlace al documento/);
+  assert.match(backlogGate({ ...DOC, status: 'in_progress' }, null).reasons.join(' '), /Entregado/);
+  assert.match(backlogGate(DOC, { status: 'created', keys: ['DEMO-1'] }).reasons.join(' '), /DEMO-1/);
+});
+
+const EPIC_SECTIONS = { resumen: 'r', valor: 'v', metricas: 'm', alcance: 'a', fuera_alcance: 'f', criterios: 'AC-01: x' };
+const STORY_SECTIONS = { como: 'cajero', quiero: 'cobrar', para: 'vender', reglas: 'RN-01: Monto', criterios: 'Escenario 1. A\nDado x\nCuando y\nEntonces z' };
+
+test('backlog proposal: an epic with stories, or one story, each following its template', () => {
+  const ok = validateBacklogProposal({ epic: epicTpl, story: storyTpl }, JSON.stringify({ type: 'epic', epic: { summary: 'EP-01: Pagos', sections: EPIC_SECTIONS }, stories: [{ summary: 'Cobrar con puntos', sections: STORY_SECTIONS }] }));
+  assert.equal(ok.ok, true, ok.errors.join(' | '));
+  assert.equal(ok.proposal.stories.length, 1);
+  const one = validateBacklogProposal({ epic: epicTpl, story: storyTpl }, { type: 'story', story: { summary: 'Ajustar ticket', sections: STORY_SECTIONS } });
+  assert.equal(one.ok, true, one.errors.join(' | '));
+  const bad = validateBacklogProposal({ epic: epicTpl, story: storyTpl }, { type: 'epic', epic: { summary: '', sections: {} }, stories: [] });
+  assert.equal(bad.ok, false);
+  assert.match(bad.errors.join(' '), /Resumen Ejecutivo/);
+  assert.equal(validateBacklogProposal({ epic: epicTpl, story: storyTpl }, { type: 'otro' }).ok, false);
+});
+
+test('storageToText turns a Confluence page body into readable text', () => {
+  assert.equal(storageToText('<h1>Título</h1><p>Uno &amp; dos</p><ul><li>a</li></ul><table><tr><td>x</td><td>y</td></tr></table>'), 'Título\nUno & dos\n- a\nx | y |');
 });
