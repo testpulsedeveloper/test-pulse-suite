@@ -18,6 +18,7 @@ const FORMATS = [
   { id: 'text', label: 'Texto' },
   { id: 'list', label: 'Lista (una línea por punto)' },
   { id: 'steps', label: 'Pasos (acción | resultado esperado)' },
+  { id: 'table', label: 'Tabla (| col | col |)' },
   { id: 'gherkin', label: 'Gherkin en texto (Dado / Cuando / Entonces)' },
   { id: 'feature', label: 'Gherkin en bloque de código (Feature / Examples)' }
 ];

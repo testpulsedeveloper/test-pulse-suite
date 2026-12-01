@@ -9,8 +9,10 @@
  *   - cases and folders can be DRAGGED onto the "En el ciclo" list (Planeación handles the drop):
  *     dragging a selected case drags the whole selection, dragging a folder drags its cases.
  *
- * Only folders that contain available cases are shown, with their count. Cases without a folder
- * go under "Sin carpeta". Large folders show 200 cases first ("Mostrar más") to keep it fast.
+ * v5.7.1: EVERY folder of the Repositorio is shown, as in the Repositorio itself. A folder with
+ * nothing to add (empty, all its cases already in the cycle, or none matching the filters) is
+ * dimmed and its checkbox is off. Cases without a folder go under "Sin carpeta" (only when there
+ * are some). Large folders show 200 cases first ("Mostrar más") to keep it fast.
  *
  * Props:
  *   folders      — [{ id, name, parentId }] of the project (same list as the Repositorio)
@@ -104,7 +106,8 @@ export default function CaseTreePicker5({ folders, cases, selectedIds, onToggle,
   const folderRow = (f, level, label) => {
     const fid = f ? String(f.id) : NONE;
     const ids = tree.deep.get(fid) || [];
-    if (ids.length === 0) return null; // nothing to add here
+    if (!f && ids.length === 0) return null; // "Sin carpeta" only when it has cases
+    const empty = ids.length === 0;
     const picked = ids.filter(id => selectedIds.has(id)).length;
     const all = picked === ids.length;
     const kids = f ? (tree.children.get(fid) || []) : [];
@@ -113,12 +116,13 @@ export default function CaseTreePicker5({ folders, cases, selectedIds, onToggle,
     const limit = shown[fid] || PAGE;
     return (
       <div key={fid} role="group">
-        <div className="tp5-ctree__row tp5-ctree__folder" style={{ paddingLeft: 4 + level * 18 }} draggable
-          onDragStart={(e) => setDragCases(e, ids)} title="Arrastra la carpeta al ciclo para agregar todos sus casos">
+        <div className={`tp5-ctree__row tp5-ctree__folder${empty ? ' is-empty' : ''}`} style={{ paddingLeft: 4 + level * 18 }} draggable={!empty}
+          onDragStart={(e) => setDragCases(e, ids)}
+          title={empty ? 'Sin casos por agregar: la carpeta está vacía, sus casos ya están en el ciclo o no coinciden con los filtros' : 'Arrastra la carpeta al ciclo para agregar todos sus casos'}>
           <button type="button" className="tp5-folder__chev" aria-expanded={expanded} aria-label={expanded ? `Contraer ${label}` : `Expandir ${label}`} onClick={() => toggleOpen(fid)}>
             <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style={{ transform: expanded ? 'rotate(90deg)' : 'none' }}><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>
-          <input type="checkbox" aria-label={`Seleccionar los ${ids.length} casos de ${label}`} checked={all}
+          <input type="checkbox" aria-label={`Seleccionar los ${ids.length} casos de ${label}`} checked={!empty && all} disabled={empty}
             ref={el => { if (el) el.indeterminate = picked > 0 && !all; }}
             onChange={e => onToggle(ids, e.target.checked)} />
           <FolderIcon />
@@ -145,7 +149,7 @@ export default function CaseTreePicker5({ folders, cases, selectedIds, onToggle,
   const empty = (cases || []).length === 0;
   return (
     <div className="tp5-ctree" role="tree" aria-label="Casos disponibles por carpeta">
-      {empty && <span className="tp5-subtle tp5-small" style={{ padding: 12 }}>No hay casos disponibles con estos filtros.</span>}
+      {empty && roots.length === 0 && <span className="tp5-subtle tp5-small" style={{ padding: 12 }}>No hay casos disponibles con estos filtros.</span>}
       {roots.map(f => folderRow(f, 0, f.name))}
       {folderRow(null, 0, 'Sin carpeta')}
     </div>

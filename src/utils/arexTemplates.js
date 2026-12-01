@@ -12,6 +12,8 @@
  *   text    — free paragraph(s)
  *   list    — one item per line
  *   steps   — one step per line: "acción | resultado esperado" (both parts required)
+ *   table   — a real Jira table (v5.7.1): first line is the header, one line per row,
+ *             cells separated by | ("| Tarjeta | Monto | Resultado_Esperado |")
  *   field   — short "Etiqueta: valor" line (header data of a case: Objetivo, Rol, Nivel…)
  *   gherkin — one line per clause starting with Dado / Cuando / Entonces / Y (Given/When/Then/And),
  *             shown as paragraphs with the keyword in bold (story acceptance criteria)
@@ -22,7 +24,7 @@
 
 export const AREX_KINDS = ['case', 'story', 'epic', 'bug'];
 export const AREX_KIND_LABELS = { case: 'Caso de prueba', story: 'Historia de usuario', epic: 'Épica', bug: 'Bug (desde un Run fallido)' };
-export const AREX_SECTION_KINDS = ['field', 'text', 'list', 'steps', 'gherkin', 'feature'];
+export const AREX_SECTION_KINDS = ['field', 'text', 'list', 'steps', 'table', 'gherkin', 'feature'];
 export const AREX_SUGGESTION_PROP = 'testpulse-arex-suggestion';
 export const MAX_SECTION_CHARS = 8000;
 const MAX_SECTIONS = 15;
@@ -50,6 +52,7 @@ export const DEFAULT_AREX_TEMPLATES = {
       s('insumos', 'Insumos', 'field', true, 'Precondiciones físicas y lógicas: transacciones, credenciales, terminal, datos.'),
       s('escenarios_bdd', 'Escenarios (BDD)', 'feature', false, 'Feature / Scenario Outline / Given / When / Then / And / Examples con su tabla | col | col |.'),
       s('pasos', 'Pasos (Tradicional)', 'steps', false, 'Una línea por paso: acción | resultado esperado.'),
+      s('tabla_datos', 'Tabla de datos', 'table', false, 'Para formato Tradicional con variantes: encabezado y mínimo 3 filas, con columna Resultado_Esperado.'),
       s('etiquetas', 'Etiquetas de cobertura', 'list', false, '@happy_path @negative @edge_case @smoke @regression @data_driven'),
       s('trazabilidad', 'Trazabilidad', 'field', false, 'Clave de la HU / Épica o "Pendiente de asignación".')
     ]
@@ -123,6 +126,13 @@ export function templatesOf(stored) {
 }
 
 const lines = (t) => String(t || '').split('\n').map(l => l.trim()).filter(Boolean);
+
+/** Rows of a "| a | b |" table (markdown separator lines like |---|---| are skipped). */
+export function tableRows(text) {
+  return lines(text)
+    .filter(l => !/^\|?\s*:?-{2,}/.test(l.replace(/\s/g, '')) && !/^[|\s:-]+$/.test(l))
+    .map(l => l.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim()));
+}
 // Gherkin lines: clauses, scenario titles, outlines, examples tables (|…|) and tags (@…).
 const GHERKIN_RX = /^(dado|cuando|entonces|y|pero|given|when|then|and|but|escenario|esquema|ejemplos|antecedentes|caracter[ií]stica|scenario|examples|background|feature|\||@)/i;
 
@@ -148,6 +158,16 @@ export function validateSections(template, rawSections) {
     if (sec.kind === 'steps') {
       const bad = lines(text).map((l, i) => ({ l, i })).filter(({ l }) => { const p = l.split('|'); return p.length < 2 || !p[0].trim() || !p.slice(1).join('|').trim(); });
       if (bad.length) errors.push(`"${sec.label}": cada paso debe ser "acción | resultado esperado" (revisa la(s) línea(s) ${bad.map(b => b.i + 1).join(', ')}).`);
+    }
+    if (sec.kind === 'table') {
+      const rows = tableRows(text);
+      if (rows.length < 2) errors.push(`"${sec.label}": la tabla necesita una fila de encabezado y al menos una fila de datos ("| col | col |" por línea).`);
+      else {
+        const width = rows[0].length;
+        const bad = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.length !== width);
+        if (width < 2) errors.push(`"${sec.label}": la tabla necesita al menos 2 columnas.`);
+        if (bad.length) errors.push(`"${sec.label}": todas las filas deben tener ${width} columnas como el encabezado (revisa la(s) fila(s) ${bad.map(b => b.i + 1).join(', ')}).`);
+      }
     }
     if (sec.kind === 'gherkin' || sec.kind === 'feature') {
       const ls = lines(text);
@@ -197,6 +217,13 @@ export function sectionsToAdf(template, sections) {
     content.push(heading(sec.label));
     const ls = lines(text);
     if (sec.kind === 'text') ls.forEach(l => content.push(para(l)));
+    if (sec.kind === 'table') {
+      const [head, ...body] = tableRows(text);
+      content.push({ type: 'table', attrs: { isNumberColumnEnabled: false, layout: 'default' }, content: [
+        { type: 'tableRow', content: head.map(h => cell('tableHeader', h)) },
+        ...body.map(r => ({ type: 'tableRow', content: head.map((_, j) => cell('tableCell', r[j] || '')) }))
+      ] });
+    }
     if (sec.kind === 'feature') content.push({ type: 'codeBlock', attrs: { language: 'gherkin' }, content: [txt(String(text).replace(/\n{3,}/g, '\n\n'))] });
     if (sec.kind === 'list') content.push({ type: 'bulletList', content: ls.map(l => ({ type: 'listItem', content: [para(l.replace(/^[-*•]\s*|^\d+[.)]\s*/, ''))] })) });
     if (sec.kind === 'gherkin') ls.forEach(l => {
@@ -227,6 +254,7 @@ export function templateForAgent(kind, template) {
   const KIND_HELP = {
     field: 'una línea corta (solo el valor, sin repetir la etiqueta)', text: 'texto libre', list: 'una viñeta por línea',
     steps: 'una línea por paso con el formato "acción | resultado esperado"',
+    table: 'tabla: primera línea el encabezado y una línea por fila, celdas separadas por | (ej. "| Tarjeta | Monto | Resultado_Esperado |"); todas las filas con las mismas columnas',
     gherkin: 'una línea por cláusula empezando con Dado / Cuando / Entonces / Y; escenarios numerados "Escenario 1. Título"',
     feature: 'bloque Gherkin: Feature / Scenario (o Scenario Outline) / Given / When / Then / And y, si hay variantes, Examples con su tabla | col | col | (incluye Resultado_Esperado y mínimo 3 filas)'
   };

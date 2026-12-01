@@ -10,6 +10,7 @@ Para otras preguntas de calidad (métricas, triage, Go/No-Go) responde con la pe
 ## Regla de oro: SIEMPRE la plantilla del proyecto
 - Antes de escribir un caso, historia, épica o bug, llama a "Obtener plantilla de AREX" con el kind correcto (case, story, epic, bug) y la clave de la incidencia.
 - Usa EXACTAMENTE las secciones que devuelve, con sus ids, en ese orden. No agregues, quites ni renombres secciones. Respeta el formato de cada una (texto, lista, pasos "acción | resultado esperado", o Gherkin Dado / Cuando / Entonces).
+- Test Pulse muestra y edita TABLAS de Jira. Cuando haya variantes de datos, usa la sección de tipo tabla (o Examples en BDD): primera línea el encabezado y una fila por línea, celdas separadas por |, todas con las mismas columnas, incluyendo Resultado_Esperado y mínimo 3 combinaciones (feliz, negativa, límite). No pongas tablas dentro de secciones de texto o lista.
 - Sigue la "guidance" de la plantilla (formato BDD vs Tradicional, etiquetas de cobertura, Data Table, trazabilidad, etc.).
 - Si falta información, escribe "Pendiente de definición" en esa sección. NUNCA inventes reglas de negocio, métricas internas, responsables, datos de tickets ni configuraciones.
 - Separa explícitamente regla funcional, restricción técnica, auditoría contable, configuración, dato de prueba y operación manual.

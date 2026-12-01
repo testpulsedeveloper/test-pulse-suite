@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_AREX_TEMPLATES, templatesOf, sanitizeTemplate, validateSections, sectionsToAdf, bugDraftOf, templateForAgent } from '../src/utils/arexTemplates.js';
+import { tableRows, DEFAULT_AREX_TEMPLATES, templatesOf, sanitizeTemplate, validateSections, sectionsToAdf, bugDraftOf, templateForAgent } from '../src/utils/arexTemplates.js';
 
 const caseTpl = DEFAULT_AREX_TEMPLATES.case;
 // Header fields of a made-up case.
@@ -98,8 +98,22 @@ test('bugDraftOf numbers the steps for the Reportar bug form', () => {
 
 test('templateForAgent lists the exact ids and formats', () => {
   const t = templateForAgent('case', caseTpl);
-  assert.deepEqual(t.sections.map(x => x.id), ['objetivo', 'rol', 'nivel', 'tipo_prueba', 'tipo_ejecucion', 'insumos', 'escenarios_bdd', 'pasos', 'etiquetas', 'trazabilidad']);
+  assert.deepEqual(t.sections.map(x => x.id), ['objetivo', 'rol', 'nivel', 'tipo_prueba', 'tipo_ejecucion', 'insumos', 'escenarios_bdd', 'pasos', 'tabla_datos', 'etiquetas', 'trazabilidad']);
   assert.match(t.sections[7].format, /acción \| resultado esperado/);
   assert.match(t.sections[6].format, /Examples/);
   assert.deepEqual(t.atLeastOneOf, [['escenarios_bdd', 'pasos']]);
+});
+
+test('tables: header + rows, same width, markdown separators skipped, real ADF table', () => {
+  assert.deepEqual(tableRows('| Medio | Resultado_Esperado |\n|---|---|\n| Débito | Aprobado |'), [['Medio', 'Resultado_Esperado'], ['Débito', 'Aprobado']]);
+  const ok = validateSections(caseTpl, { ...HEAD, pasos: 'Pagar | Aprobado', tabla_datos: '| Medio | Monto | Resultado_Esperado |\n| Débito | 10 | Aprobado |\n| Efectivo | 0 | Rechazado |\n| Puntos | 5 | Aprobado |' });
+  assert.equal(ok.ok, true, ok.errors.join(' '));
+  const bad = validateSections(caseTpl, { ...HEAD, pasos: 'Pagar | Aprobado', tabla_datos: '| Medio | Monto |\n| Débito |' });
+  assert.equal(bad.ok, false);
+  assert.match(bad.errors.join(' '), /2 columnas como el encabezado|columnas/);
+  const adf = sectionsToAdf(caseTpl, ok.sections);
+  const tables = adf.content.filter(n => n.type === 'table');
+  assert.equal(tables.length, 2); // steps + data table
+  assert.equal(tables[1].content[0].content[2].content[0].content[0].text, 'Resultado_Esperado');
+  assert.equal(tables[1].content.length, 4);
 });

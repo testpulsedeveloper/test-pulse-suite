@@ -1113,3 +1113,5 @@ html[data-color-mode='dark'] .tp5 .tp5-btn--primary, html[data-color-mode='dark'
 .tp5 .tp5-arexcfg__ops { display: inline-flex; gap: 2px; justify-content: flex-end; }
 @media (max-width: 900px) { .tp5 .tp5-arexcfg__row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .tp5 .tp5-arexcfg__head { display: none; } }
 .tp5 .tp5-tile--brand { background: linear-gradient(135deg, #0C66E4, #8247E5); color: #fff; }
+.tp5 .tp5-ctree__folder.is-empty { color: var(--tp5-text-subtlest); }
+.tp5 .tp5-ctree__folder.is-empty svg { opacity: .6; }
