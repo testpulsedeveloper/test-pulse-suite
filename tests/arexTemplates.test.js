@@ -215,3 +215,10 @@ test('backlog proposal: an epic with stories, or one story, each following its t
 test('storageToText turns a Confluence page body into readable text', () => {
   assert.equal(storageToText('<h1>Título</h1><p>Uno &amp; dos</p><ul><li>a</li></ul><table><tr><td>x</td><td>y</td></tr></table>'), 'Título\nUno & dos\n- a\nx | y |');
 });
+
+test('a document in construction marked Revisado can generate the backlog (v5.18.0)', () => {
+  const doc = { kind: 'construction', docState: 'reviewed', sourceUrl: 'https://docs.google.com/document/d/x' };
+  assert.equal(backlogGate(doc, null).ok, true);
+  assert.match(backlogGate({ ...doc, docState: 'building' }, null).reasons.join(' '), /Revisado/);
+  assert.equal(backlogGate({ ...doc, sourceUrl: '' }, null, true).ok, true);
+});

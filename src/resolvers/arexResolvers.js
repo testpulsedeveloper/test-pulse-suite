@@ -514,7 +514,8 @@ export async function arexGetDocument(payload, context) {
   const { deliverable, generated, ref, initiative } = doc;
   // v5.11.1: rounds also work on an existing reviewed document (purpose 'review'), not only on
   // documents registered as 'en construcción'.
-  if (deliverable.kind === 'construction' || payload?.purpose === 'review') {
+  // v5.18.0: a reviewed document in construction can also be read for the backlog (purpose 'backlog').
+  if ((deliverable.kind === 'construction' && payload?.purpose !== 'backlog') || payload?.purpose === 'review') {
     // Static review in rounds (v5.11.0) instead of backlog generation.
     const kind = sourceKind(deliverable.sourceUrl);
     const record = (await storage.get(docReviewKey(ref, doc.initiativeId, doc.deliverableId))) || { rounds: [], findings: [] };
@@ -1035,6 +1036,8 @@ export function registerArexResolvers(resolver) {
     const target = list.find(x => x.id === doc.deliverableId);
     if (!target) return { error: 'No encontré el documento.' };
     target.docState = state; target.docStateBy = context?.accountId || null; target.docStateAt = new Date().toISOString();
+    // v5.18.0: "Revisado" also delivers the review, which enables ✨ Generar backlog.
+    if (state === 'reviewed') target.status = 'delivered';
     initiative.updatedAt = target.docStateAt;
     await storage.set(key, initiative);
     // "Listo para revisión" appears in Inicio for QA until someone analyses it or it goes back.

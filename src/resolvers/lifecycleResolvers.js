@@ -156,6 +156,8 @@ function sanitizeDeliverable(raw, stored, accountId) {
     const AREAS = ['PO', 'Técnico', 'Infra', 'UAT', 'Negocio', 'QA'];
     clean.areas = (Array.isArray(raw?.areas) ? raw.areas : []).map(String).filter(a => AREAS.includes(a));
     clean.docState = ['building', 'ready', 'reviewed'].includes(stored?.docState) ? stored.docState : 'building';
+    // v5.18.0: once Revisado, the review stays delivered even if the form sends another status.
+    if (clean.docState === 'reviewed') clean.status = 'delivered';
     if (stored?.docStateBy) { clean.docStateBy = stored.docStateBy; clean.docStateAt = stored.docStateAt; }
   }
   // Keep the last report read from Confluence only while the link still points to the same page.

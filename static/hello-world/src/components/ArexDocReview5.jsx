@@ -59,7 +59,7 @@ export default function ArexDocReview5({ docRef, invoke, addNotification, onClos
     try {
       const res = await invoke('setConstructionState', { docRef, state });
       if (!res || res.error) throw new Error(res?.error || 'No se pudo cambiar el estado.');
-      addNotification({ type: 'success', title: state === 'ready' ? 'Documento listo para revisión' : state === 'reviewed' ? 'Documento marcado como Revisado' : 'Documento de vuelta en construcción', description: state === 'reviewed' ? 'Pega el reporte en Confluence y liga su enlace al documento (Editar) para que Test Pulse lo lea.' : '' });
+      addNotification({ type: 'success', title: state === 'ready' ? 'Documento listo para revisión' : state === 'reviewed' ? 'Documento marcado como Revisado' : 'Documento de vuelta en construcción', description: state === 'reviewed' ? 'Quedó como Entregado: ya puedes usar ✨ Generar backlog en el documento (Ciclo de vida › 02 Diseñar).' : '' });
       onChanged && onChanged();
       await load();
     } catch (err) {

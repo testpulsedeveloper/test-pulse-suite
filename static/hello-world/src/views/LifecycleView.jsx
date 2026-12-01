@@ -603,7 +603,7 @@ const LifecycleView = ({ ctx }) => {
       const rounds = {};
       for (const ini of initiatives) {
         const list = ini?.phases?.design?.deliverables || [];
-        const ids = list.filter(d => d.kind === 'findings' && d.sourceUrl).map(d => d.id);
+        const ids = list.filter(d => (d.kind === 'findings' && d.sourceUrl) || (d.kind === 'construction' && d.docState === 'reviewed')).map(d => d.id);
         // Documents in construction AND existing reviewed documents with a source link (v5.11.1).
         // Documents in construction AND reviewed documents (rounds and/or an uploaded file, v5.13.0).
         const building = list.filter(d => d.kind === 'construction' || d.kind === 'findings').map(d => d.id);
@@ -690,6 +690,24 @@ const LifecycleView = ({ ctx }) => {
       <input type="file" accept={DOC_FILE_ACCEPT} hidden disabled={!!uploadingDoc} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; uploadDocFile(initiative, d, f); }} />
     </label>
   );
+  /** v5.18.0: "✨ Generar backlog" of a reviewed document or of a document in construction marked
+   *  Revisado (same rules, checked again by the server). */
+  const backlogControl = (initiative, d) => {
+    const st = backlogById[`${initiative.id}:${d.id}`];
+    if (st?.status === 'created') return <span className="tp5-subtle tp5-small">Backlog generado: <strong>{(st.keys || []).join(', ')}</strong></span>;
+    if (st?.status === 'pending' && ctx.openArexItem) return <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={() => ctx.openArexItem(docRefOf(initiative, d), 'backlog', () => setArexTick(t => t + 1))}>Ver backlog propuesto</button>;
+    const gate = backlogGate(d, st, Boolean(roundsById[`${initiative.id}:${d.id}`]?.file));
+    return (
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" disabled={!gate.ok}
+          title={gate.ok ? 'AREX 5.0 lee el documento revisado y propone una épica con sus historias, o una historia, como borrador' : gate.reasons.join(' ')}
+          style={gate.ok ? undefined : { opacity: 0.5, cursor: 'not-allowed' }}
+          onClick={() => askArex(`Genera el backlog del documento revisado ${docRefOf(initiative, d)} (purpose backlog): léelo, decide si corresponde una épica con sus historias o una sola historia, usa las plantillas del proyecto y guarda la propuesta.`, `DOC-${String(d.id).toUpperCase()}`)}>✨ Generar backlog</button>
+        {/* Disabled buttons do not show tooltips everywhere, so the reasons are written. */}
+        {!gate.ok && <span className="tp5-subtle tp5-small">{gate.reasons.join(' ')}</span>}
+      </span>
+    );
+  };
   // v5.11.1: same request for documents in construction and existing reviewed documents.
   const arexAnalyzePrompt = (ref) => `Analiza el avance del documento ${ref} (purpose review): léelo, consulta la base de conocimiento, revisa los hallazgos abiertos de la ronda anterior y guarda la nueva ronda.`;
 
@@ -2098,6 +2116,8 @@ const LifecycleView = ({ ctx }) => {
                   {d.docState !== 'reviewed' && attachmentControls(initiative, d)}
                   {r?.file && <span className="tp5-subtle tp5-small">Archivo: {r.file.filename} · {String(r.file.uploadedAt).slice(0, 10)}</span>}
                   {ctx.openArexItem && r?.rounds && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
+                  {/* v5.18.0: once Revisado, the backlog can be generated straight from here. */}
+                  {d.docState === 'reviewed' && backlogControl(initiative, d)}
                   {canEdit && <span style={{ display: 'flex', gap: 6 }}>
                     <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ flex: 1 }} onClick={() => setEditing({ initiativeId: initiative.id, phaseId: phase.id, deliverable: d })}>Editar</button>
                     <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm tp5-tone-danger" style={{ flex: 1 }} disabled={!!busy} onClick={() => handleRemoveDeliverable(initiative, phase.id, d.id)}>Quitar</button>
@@ -2149,23 +2169,7 @@ const LifecycleView = ({ ctx }) => {
                     </span>
                   );
                 })()}
-                {ctx.newDesign && (() => {
-                  // v5.9.0: ✨ Generar backlog (épica + historias, o una historia) from the reviewed document.
-                  const st = backlogById[`${initiative.id}:${d.id}`];
-                  if (st?.status === 'created') return <span className="tp5-subtle tp5-small">Backlog generado: <strong>{(st.keys || []).join(', ')}</strong></span>;
-                  if (st?.status === 'pending' && ctx.openArexItem) return <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={() => ctx.openArexItem(docRefOf(initiative, d), 'backlog', () => setArexTick(t => t + 1))}>Ver backlog propuesto</button>;
-                  const gate = backlogGate(d, st, Boolean(roundsById[`${initiative.id}:${d.id}`]?.file));
-                  return (
-                    <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" disabled={!gate.ok}
-                      title={gate.ok ? 'AREX 5.0 lee el documento revisado y propone una épica con sus historias, o una historia, como borrador' : gate.reasons.join(' ')}
-                      style={gate.ok ? undefined : { opacity: 0.5, cursor: 'not-allowed' }}
-                      onClick={() => askArex(`Genera el backlog del documento revisado ${docRefOf(initiative, d)}: léelo, decide si corresponde una épica con sus historias o una sola historia, usa las plantillas del proyecto y guarda la propuesta.`, `DOC-${String(d.id).toUpperCase()}`)}>✨ Generar backlog</button>
-                    {/* Disabled buttons do not show tooltips everywhere, so the reason is written. */}
-                    {!gate.ok && <span className="tp5-subtle tp5-small">{gate.reasons.join(' ')}</span>}
-                    </span>
-                  );
-                })()}
+                {ctx.newDesign && backlogControl(initiative, d)}
                 <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" disabled={!!busy} onClick={() => refreshFindings(initiative, d.id, false)}>{busy === d.id ? 'Leyendo…' : 'Volver a leer'}</button>
                 {canEdit && <span style={{ display: 'flex', gap: 6 }}>
                   <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ flex: 1 }} onClick={() => setEditing({ initiativeId: initiative.id, phaseId: phase.id, deliverable: d })}>Editar</button>
