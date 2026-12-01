@@ -569,10 +569,10 @@ export default function TraceabilitySlidePanel({ ctx }) {
                     {sug && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => openArexItem(itemKeyUpper, sug.kind)}>Revisar sugerencia</button>}
                     {!isEpic && (
                       <button type="button" className="tp5-arexbtn" title="AREX 5.0 genera casos happy path, negativos y de borde / límite para esta historia; tú eliges cuáles crear y en qué carpeta"
-                        onClick={() => askArex(`Genera los casos de prueba de la historia ${itemKeyUpper}: happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto, sin duplicar los que ya tiene, y guarda la propuesta.`, itemKeyUpper)}>✨ Generar casos</button>
+                        onClick={() => askArex(`Genera los casos de prueba de la historia ${itemKeyUpper}: happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto, sin duplicar los que ya tiene, y guarda la propuesta.`, itemKeyUpper)}><span className="tp5-spark" aria-hidden="true">✨</span>Generar casos</button>
                     )}
                     <button type="button" className="tp5-arexbtn" title={`AREX 5.0 refina la ${isEpic ? 'épica' : 'historia'} con la plantilla del proyecto`}
-                      onClick={() => askArex(`Refina la ${isEpic ? 'épica' : 'historia'} ${itemKeyUpper}: léela, conserva su contenido, ajústala a la plantilla del proyecto y guarda la sugerencia.`, itemKeyUpper)}>✨ Refinar</button>
+                      onClick={() => askArex(`Refina la ${isEpic ? 'épica' : 'historia'} ${itemKeyUpper}: léela, conserva su contenido, ajústala a la plantilla del proyecto y guarda la sugerencia.`, itemKeyUpper)}><span className="tp5-spark" aria-hidden="true">✨</span>Refinar</button>
                   </span>
                 );
               })()}

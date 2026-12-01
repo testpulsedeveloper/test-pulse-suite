@@ -1163,3 +1163,45 @@ html[data-color-mode='dark'] .tp5 .tp5-aibtn--ghost:hover:not(:disabled) { backg
 .tp5 .tp5-docrow__actions > span > button[style*="flex: 1"] { flex: 0 0 auto !important; }
 .tp5 .tp5-docrow__actions .tp5-small, .tp5 .tp5-docrow__actions .tp5-subtle { flex-basis: 100%; font-size: 12px; }
 .tp5 .tp5-docrow__detail--wide { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+
+/* v5.19.1 — AREX (AI) buttons with TRANSLUCENT tints, a glowing ✨ and one size for every action.
+   - .tp5-arexbtn       ASK AREX: translucent blue → purple, purple text.
+   - .tp5-aibtn         FEED AREX (files, attachments): translucent Liverpool pink.
+   - .tp5-aibtn--ghost  REVIEW what AREX left (rounds, proposals, reports): lighter pink.
+   - .tp5-aibtn--grad   "Refinar con 📎": pink gradient (feeds a document AND refines).
+   - .tp5-spark         the ✨ of every AREX button: bigger, with a golden glow; it only moves on
+                        hover (a constant animation on every row would cost paint time in long lists). */
+.tp5 .tp5-arexbtn {
+  background: linear-gradient(135deg, rgba(12, 102, 228, .10), rgba(130, 71, 229, .20));
+  border: 1px solid rgba(130, 71, 229, .38); color: #4C2A9E;
+}
+.tp5 .tp5-arexbtn:hover:not(:disabled) {
+  filter: none; border-color: rgba(130, 71, 229, .65);
+  background: linear-gradient(135deg, rgba(12, 102, 228, .18), rgba(130, 71, 229, .32));
+}
+.tp5 .tp5-aibtn { background: rgba(225, 0, 122, .12) !important; border: 1px solid rgba(225, 0, 122, .40) !important; color: #A3005A !important; }
+.tp5 .tp5-aibtn:hover:not(:disabled) { background: rgba(225, 0, 122, .20) !important; border-color: rgba(225, 0, 122, .65) !important; }
+.tp5 .tp5-aibtn--ghost { background: rgba(225, 0, 122, .05) !important; border-color: rgba(225, 0, 122, .28) !important; color: #A3005A !important; }
+.tp5 .tp5-aibtn--ghost:hover:not(:disabled) { background: rgba(225, 0, 122, .12) !important; border-color: rgba(225, 0, 122, .55) !important; color: #8A004C !important; }
+.tp5 .tp5-aibtn--grad { background: linear-gradient(135deg, rgba(255, 102, 178, .22), rgba(225, 0, 122, .40)) !important; border-color: rgba(225, 0, 122, .55) !important; color: #8A004C !important; }
+.tp5 .tp5-aibtn--grad:hover:not(:disabled) { background: linear-gradient(135deg, rgba(255, 102, 178, .32), rgba(225, 0, 122, .55)) !important; }
+.tp5 .tp5-spark {
+  display: inline-block; font-size: 1.2em; line-height: 1;
+  filter: drop-shadow(0 0 2px rgba(255, 190, 0, .95)) drop-shadow(0 0 5px rgba(255, 150, 0, .55));
+}
+.tp5 .tp5-arexbtn:hover:not(:disabled) .tp5-spark { animation: tp5-spark 1.2s ease-in-out infinite; }
+@keyframes tp5-spark { 0%, 100% { transform: scale(1) rotate(0deg); } 50% { transform: scale(1.18) rotate(-10deg); } }
+@media (prefers-reduced-motion: reduce) { .tp5 .tp5-arexbtn:hover .tp5-spark { animation: none; } }
+html[data-color-mode='dark'] .tp5 .tp5-arexbtn { background: linear-gradient(135deg, rgba(87, 157, 255, .16), rgba(159, 122, 234, .28)); border-color: rgba(159, 122, 234, .55); color: #D6C8FF; }
+html[data-color-mode='dark'] .tp5 .tp5-aibtn { background: rgba(255, 79, 163, .18) !important; border-color: rgba(255, 79, 163, .50) !important; color: #FF9FCF !important; }
+html[data-color-mode='dark'] .tp5 .tp5-aibtn--ghost { background: rgba(255, 79, 163, .08) !important; border-color: rgba(255, 79, 163, .35) !important; color: #FF9FCF !important; }
+html[data-color-mode='dark'] .tp5 .tp5-aibtn--grad { background: linear-gradient(135deg, rgba(255, 120, 190, .22), rgba(225, 0, 122, .45)) !important; border-color: rgba(255, 79, 163, .6) !important; color: #FFD0E7 !important; }
+
+/* One size for every button of an action row (documents, epics / stories): 30 px high, same
+   padding, font and corners, whatever its kind (normal, AI, ✨ or a file <label>). */
+.tp5 .tp5-docrow__actions .tp5-btn, .tp5 .tp5-docrow__actions .tp5-arexbtn, .tp5 .tp5-docrow__actions label.tp5-btn,
+.tp5 .tp5-arexrow .tp5-btn, .tp5 .tp5-arexrow .tp5-arexbtn, .tp5 .tp5-arexrow label.tp5-btn, .tp5 .tp5-arexbtn--sm {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 30px; min-height: 30px; padding: 0 12px; border-radius: 8px;
+  font: 600 12.5px/1 var(--tp5-font); white-space: nowrap; width: auto;
+}

@@ -174,7 +174,7 @@ export default function ArexDocReview5({ docRef, invoke, addNotification, onClos
             {data.reportUrl && <button type="button" className="tp5-btn tp5-aibtn tp5-aibtn--ghost" onClick={() => router.open(data.reportUrl).catch(() => {})}>Ver reporte en Confluence ↗</button>}
             {(data.findings || []).length > 0 && <button type="button" className="tp5-btn tp5-aibtn tp5-aibtn--ghost" onClick={copy}>Copiar reporte</button>}
             <span style={{ marginLeft: 'auto' }} />
-            {doc.state !== 'reviewed' && onAnalyze && <button type="button" className="tp5-arexbtn" onClick={() => { onAnalyze(); onClose(); }}>✨ Analizar avance</button>}
+            {doc.state !== 'reviewed' && onAnalyze && <button type="button" className="tp5-arexbtn" onClick={() => { onAnalyze(); onClose(); }}><span className="tp5-spark" aria-hidden="true">✨</span>Analizar avance</button>}
           </div>
         )}
       </div>

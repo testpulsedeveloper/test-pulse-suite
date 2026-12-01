@@ -307,7 +307,7 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
         <button type="button" className="tp5-chip tp5-chip--danger" onClick={() => handleCreateBug(test)}>Reportar bug</button>
         {failedRun && runKey && ctx.askArex && (
           <button type="button" className="tp5-arexbtn" title="Abrir AREX 5.0 en Rovo para preparar el bug de este Run con la plantilla del proyecto"
-            onClick={() => ctx.askArex(arexPrompts.bugFromRun(runKey), runKey)}>✨ Bug con AREX</button>
+            onClick={() => ctx.askArex(arexPrompts.bugFromRun(runKey), runKey)}><span className="tp5-spark" aria-hidden="true">✨</span>Bug con AREX</button>
         )}
         {linking ? (
           <span className="tp5-chipadd">

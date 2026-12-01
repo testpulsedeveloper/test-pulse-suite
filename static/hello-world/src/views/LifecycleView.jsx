@@ -33,6 +33,13 @@ import { backlogGate } from '../utils/arexGate';
 import { extractDocText, extractKbText, DOC_FILE_ACCEPT, KB_FILE_ACCEPT } from '../utils/docTextExtract';
 import { listPageAttachments, downloadAttachment, pageIdOfUrl, withTimeout } from '../utils/confluenceAttachments';
 
+/** v5.19.1: paperclip icon ("adjunto") drawn with the text colour, used by "Refinar con 📎". */
+const PaperclipIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+  </svg>
+);
+
 const PHASES = [
   { id: 'plan', number: '01', title: 'Planear', subtitle: 'Estrategia', deliverable: 'Plan de QA' },
   { id: 'design', number: '02', title: 'Diseñar', subtitle: 'Shift-Left', deliverable: 'Reportes de hallazgos' },
@@ -702,7 +709,7 @@ const LifecycleView = ({ ctx }) => {
         <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" disabled={!gate.ok}
           title={gate.ok ? 'AREX 5.0 lee el documento revisado y propone una épica con sus historias, o una historia, como borrador' : gate.reasons.join(' ')}
           style={gate.ok ? undefined : { opacity: 0.5, cursor: 'not-allowed' }}
-          onClick={() => askArex(`Genera el backlog del documento revisado ${docRefOf(initiative, d)} (purpose backlog): léelo, decide si corresponde una épica con sus historias o una sola historia, usa las plantillas del proyecto y guarda la propuesta.`, `DOC-${String(d.id).toUpperCase()}`)}>✨ Generar backlog</button>
+          onClick={() => askArex(`Genera el backlog del documento revisado ${docRefOf(initiative, d)} (purpose backlog): léelo, decide si corresponde una épica con sus historias o una sola historia, usa las plantillas del proyecto y guarda la propuesta.`, `DOC-${String(d.id).toUpperCase()}`)}><span className="tp5-spark" aria-hidden="true">✨</span>Generar backlog</button>
         {/* Disabled buttons do not show tooltips everywhere, so the reasons are written. */}
         {!gate.ok && <span className="tp5-subtle tp5-small">{gate.reasons.join(' ')}</span>}
       </span>
@@ -777,23 +784,24 @@ const LifecycleView = ({ ctx }) => {
         {/* v5.19.0: an epic can (re)generate the stories it still needs, e.g. after refining it. */}
         {isEpic && (
           <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title="AREX 5.0 propone las historias que le faltan a la épica (por ejemplo, después de refinarla), sin duplicar las que ya tiene; tú eliges cuáles crear"
-            onClick={() => askArex(`Genera las historias que le faltan a la épica ${k}: compara su alcance, criterios y documento fuente con sus historias actuales, propón solo las que faltan con la plantilla del proyecto y guarda la propuesta.`, k)}>✨ Generar historias</button>
+            onClick={() => askArex(`Genera las historias que le faltan a la épica ${k}: compara su alcance, criterios y documento fuente con sus historias actuales, propón solo las que faltan con la plantilla del proyecto y guarda la propuesta.`, k)}><span className="tp5-spark" aria-hidden="true">✨</span>Generar historias</button>
         )}
         {/* v5.19.0: the static review of a story belongs to 02 Diseñar, not to Construir. */}
         {sug && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(k, sug.kind, done)}>Revisar sugerencia</button>}
         {!isEpic && (
           <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title="AREX 5.0 genera casos happy path, negativos y de borde / límite para esta historia; tú eliges cuáles crear y en qué carpeta"
-            onClick={() => askArex(`Genera los casos de prueba de la historia ${k}: happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto, sin duplicar los que ya tiene, y guarda la propuesta.`, k)}>✨ Generar casos</button>
+            onClick={() => askArex(`Genera los casos de prueba de la historia ${k}: happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto, sin duplicar los que ya tiene, y guarda la propuesta.`, k)}><span className="tp5-spark" aria-hidden="true">✨</span>Generar casos</button>
         )}
         {canSource && (
-          <label className="tp5-btn tp5-btn--sm tp5-aibtn" style={{ cursor: sourcing ? 'wait' : 'pointer' }}
+          // v5.19.1: "Refinar con 📎" in a pink gradient (it feeds AREX a document AND refines).
+          <label className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--grad" style={{ cursor: sourcing ? 'wait' : 'pointer' }}
             title="Adjunta el documento fuente (.docx, .pdf, .xlsx…) y AREX refina comparando contra él: agrega los criterios, reglas y alcance que falten. Si se generó desde un documento revisado, ✨ Refinar ya lo usa.">
-            {sourcing === String(key).toUpperCase() ? 'Leyendo documento…' : 'Refinar con documento'}
+            {sourcing === String(key).toUpperCase() ? 'Leyendo documento…' : <>Refinar con <PaperclipIcon /><span className="tp5-sr-only">documento adjunto</span></>}
             <input type="file" accept={KB_FILE_ACCEPT} hidden disabled={!!sourcing} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; refineWithSource(String(key).toUpperCase(), isEpic, f); }} />
           </label>
         )}
         <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title={`AREX 5.0 refina la ${isEpic ? 'épica' : 'historia'} con la plantilla del proyecto`}
-          onClick={() => askArex(`Refina la ${isEpic ? 'épica' : 'historia'} ${k}: léela, conserva su contenido, ajústala a la plantilla del proyecto y guarda la sugerencia.`, k)}>✨ Refinar</button>
+          onClick={() => askArex(`Refina la ${isEpic ? 'épica' : 'historia'} ${k}: léela, conserva su contenido, ajústala a la plantilla del proyecto y guarda la sugerencia.`, k)}><span className="tp5-spark" aria-hidden="true">✨</span>Refinar</button>
       </span>
     );
   };
@@ -2114,10 +2122,9 @@ const LifecycleView = ({ ctx }) => {
                   {d.sourceUrl && <button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => openLink(d.sourceUrl)}>Abrir documento ↗</button>}
                   {/* v5.18.1: the findings report that AREX keeps up to date in Confluence. */}
                   {(r?.reportUrl || d.url) && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => openLink(r?.reportUrl || d.url)}>Ver reporte en Confluence ↗</button>}
-                  {d.docState !== 'reviewed' && (d.sourceUrl || r?.file) && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}>✨ Analizar avance</button>}
+                  {d.docState !== 'reviewed' && (d.sourceUrl || r?.file) && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}><span className="tp5-spark" aria-hidden="true">✨</span>Analizar avance</button>}
                   {d.docState !== 'reviewed' && uploadButton(initiative, d, r?.file)}
                   {d.docState !== 'reviewed' && attachmentControls(initiative, d)}
-                  {r?.file && <span className="tp5-subtle tp5-small">Archivo: {r.file.filename} · {String(r.file.uploadedAt).slice(0, 10)}</span>}
                   {ctx.openArexItem && r?.rounds && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
                   {/* v5.18.0: once Revisado, the backlog can be generated straight from here. */}
                   {d.docState === 'reviewed' && backlogControl(initiative, d)}
@@ -2125,6 +2132,8 @@ const LifecycleView = ({ ctx }) => {
                     <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ flex: 1 }} onClick={() => setEditing({ initiativeId: initiative.id, phaseId: phase.id, deliverable: d })}>Editar</button>
                     <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm tp5-tone-danger" style={{ flex: 1 }} disabled={!!busy} onClick={() => handleRemoveDeliverable(initiative, phase.id, d.id)}>Quitar</button>
                   </span>}
+                  {/* v5.19.1: the file caption goes last, so the buttons stay together on one line. */}
+                  {r?.file && <span className="tp5-subtle tp5-small">Archivo: {r.file.filename} · {String(r.file.uploadedAt).slice(0, 10)}</span>}
                 </div>
               </div>
             )}
@@ -2161,7 +2170,7 @@ const LifecycleView = ({ ctx }) => {
                   const analyze = () => askArex(arexAnalyzePrompt(ref), `DOC-${String(d.id).toUpperCase()}`);
                   return (
                     <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                      {(d.sourceUrl || r?.file) && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}>✨ Analizar avance</button>}
+                      {(d.sourceUrl || r?.file) && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}><span className="tp5-spark" aria-hidden="true">✨</span>Analizar avance</button>}
                       {r?.rounds && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
                       {/* Documents not in Confluence (Drive or no link): upload the file instead. */}
                       {/* Always available: for Drive, or when the Confluence page cannot be read (v5.13.1). */}

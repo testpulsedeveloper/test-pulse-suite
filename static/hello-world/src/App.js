@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.19.0'}`;
+const APP_VERSION = `v${packageJson.version || '5.19.1'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -3050,7 +3050,7 @@ Then el sistema valida la identidad.
             {isFloat && <span className="tp5-subtle tp5-small tp5-ellipsis">Arrastra para mover · esquina inferior para cambiar el tamaño</span>}
             <span className="tp5-casepanel__tools">
               {/* v5.7.0: AREX 5.0 refines the case with the project's template (in Rovo). */}
-              <button type="button" className="tp5-arexbtn" title="Abrir AREX 5.0 en Rovo para refinar este caso con la plantilla del proyecto" onClick={() => askArex(arexPrompts.refineCase(selectedTestCase.key), selectedTestCase.key)}>✨ Refinar con AREX</button>
+              <button type="button" className="tp5-arexbtn" title="Abrir AREX 5.0 en Rovo para refinar este caso con la plantilla del proyecto" onClick={() => askArex(arexPrompts.refineCase(selectedTestCase.key), selectedTestCase.key)}><span className="tp5-spark" aria-hidden="true">✨</span>Refinar con AREX</button>
               <PanelDockSwitcher dockPosition={dockPosition} onChange={setDockPosition} />
               <button type="button" className="tp5-iconbtn" aria-label="Cerrar detalle" onClick={close}>
                 <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
