@@ -649,6 +649,18 @@ const LifecycleView = ({ ctx }) => {
   // v5.16.0: the document is an ATTACHMENT of its Confluence page (Word / PDF / Excel). Its text is
   // taken from the attachment (as the user) and saved like an uploaded file.
   const [attachPick, setAttachPick] = useState(null); // { docId, list, initiative, d }
+  // v5.19.2: the ONE open menu of the document rows: 'load:<docId>' ("Cargar ▾") or 'more:<docId>'
+  // (⋯). Only one is open at a time; a click outside any menu, or Escape, closes it.
+  const [docMenu, setDocMenu] = useState('');
+  const [confirmRemoveDoc, setConfirmRemoveDoc] = useState('');
+  useEffect(() => {
+    if (!docMenu) return undefined;
+    const onDown = (e) => { if (!(e.target && e.target.closest && e.target.closest('.tp5-docmenu'))) { setDocMenu(''); setConfirmRemoveDoc(''); } };
+    const onKey = (e) => { if (e.key === 'Escape') { setDocMenu(''); setConfirmRemoveDoc(''); } };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [docMenu]);
   const loadAttachment = async (initiative, d, att) => {
     const pageId = pageIdOfUrl(d.sourceUrl);
     setUploadingDoc(d.id);
@@ -697,6 +709,68 @@ const LifecycleView = ({ ctx }) => {
       <input type="file" accept={DOC_FILE_ACCEPT} hidden disabled={!!uploadingDoc} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; uploadDocFile(initiative, d, f); }} />
     </label>
   );
+  /** v5.19.2: ONE "Cargar ▾" button for the two ways of giving AREX the document's text:
+   *  uploading the file, or taking the attachment of its Confluence page. Without a Confluence
+   *  page there is only one way, so it stays a plain "Cargar" button (no menu). */
+  const loadControl = (initiative, d, info) => {
+    const label = info ? 'Cargar nueva versión' : 'Cargar documento';
+    // Choosing among several attachments of the page: the picker replaces the button meanwhile.
+    if (attachPick && attachPick.docId === d.id) return attachmentControls(initiative, d);
+    if (uploadingDoc === d.id) return <span className="tp5-btn tp5-btn--sm tp5-aibtn" aria-busy="true">Leyendo archivo…</span>;
+    if (!pageIdOfUrl(d.sourceUrl)) return uploadButton(initiative, d, info);
+    const id = `load:${d.id}`;
+    const open = docMenu === id;
+    return (
+      <span className="tp5-menu tp5-docmenu">
+        <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn" aria-haspopup="menu" aria-expanded={open} disabled={!!uploadingDoc}
+          title="Da a AREX el texto del documento: sube el archivo o usa el adjunto de su página de Confluence"
+          onClick={() => setDocMenu(open ? '' : id)}>{label} <span aria-hidden="true">▾</span></button>
+        {open && (
+          <div className="tp5-menu__panel tp5-menu__panel--start" role="menu">
+            {/* The menu stays open while the file dialog is open: removing the <input> before the
+                person picks a file would lose its "change" event. It closes once a file arrives. */}
+            <label className="tp5-menu__item" role="menuitem" style={{ cursor: 'pointer' }}>
+              Subir archivo (.docx / .pdf)
+              <input type="file" accept={DOC_FILE_ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; setDocMenu(''); uploadDocFile(initiative, d, f); }} />
+            </label>
+            <button type="button" className="tp5-menu__item" role="menuitem" onClick={() => { setDocMenu(''); loadAttachment(initiative, d, null); }}>Usar adjunto de la página de Confluence</button>
+          </div>
+        )}
+      </span>
+    );
+  };
+  /** v5.19.2: "⋯" menu of a document row with the less frequent actions (open the document,
+   *  read the report again, edit, remove). "Quitar" asks once more before removing. */
+  const moreMenu = (initiative, phaseId, d, { openUrl, openLabel, onReread } = {}) => {
+    if (!openUrl && !onReread && !canEdit) return null;
+    const id = `more:${d.id}`;
+    const open = docMenu === id;
+    const close = () => { setDocMenu(''); setConfirmRemoveDoc(''); };
+    return (
+      <span className="tp5-menu tp5-docmenu">
+        <button type="button" className="tp5-btn tp5-btn--sm tp5-btn--secondary tp5-docmenu__dots" aria-label="Más acciones del documento" aria-haspopup="menu" aria-expanded={open}
+          onClick={() => { setConfirmRemoveDoc(''); setDocMenu(open ? '' : id); }}>⋯</button>
+        {open && (
+          <div className="tp5-menu__panel" role="menu">
+            {confirmRemoveDoc === d.id ? (
+              <>
+                <span className="tp5-small" style={{ padding: '6px 12px' }}>¿Quitar «{d.name}» de la iniciativa?</span>
+                <button type="button" role="menuitem" className="tp5-menu__item is-danger" disabled={!!busy} onClick={() => { close(); handleRemoveDeliverable(initiative, phaseId, d.id); }}>Sí, quitar</button>
+                <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => setConfirmRemoveDoc('')}>No</button>
+              </>
+            ) : (
+              <>
+                {openUrl && <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { close(); openLink(openUrl); }}>{openLabel || 'Abrir documento'} ↗</button>}
+                {onReread && <button type="button" role="menuitem" className="tp5-menu__item" disabled={!!busy} onClick={() => { close(); onReread(); }}>{busy === d.id ? 'Leyendo…' : 'Volver a leer el reporte'}</button>}
+                {canEdit && <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { close(); setEditing({ initiativeId: initiative.id, phaseId, deliverable: d }); }}>Editar</button>}
+                {canEdit && <button type="button" role="menuitem" className="tp5-menu__item is-danger" onClick={() => setConfirmRemoveDoc(d.id)}>Quitar…</button>}
+              </>
+            )}
+          </div>
+        )}
+      </span>
+    );
+  };
   /** v5.18.0: "✨ Generar backlog" of a reviewed document or of a document in construction marked
    *  Revisado (same rules, checked again by the server). */
   const backlogControl = (initiative, d) => {
@@ -2119,19 +2193,14 @@ const LifecycleView = ({ ctx }) => {
               <div className="tp5-docrow__detail tp5-docrow__detail--wide">
                 <div className="tp5-subtle tp5-small">AREX 5.0 analiza el documento mientras se construye; cada análisis es una ronda que compara con la anterior (hallazgos nuevos, que siguen y resueltos) e indica qué área debe atender cada uno. Al cerrar, el reporte se copia a Confluence como siempre.</div>
                 <div className="tp5-docrow__actions">
-                  {d.sourceUrl && <button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => openLink(d.sourceUrl)}>Abrir documento ↗</button>}
                   {/* v5.18.1: the findings report that AREX keeps up to date in Confluence. */}
                   {(r?.reportUrl || d.url) && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => openLink(r?.reportUrl || d.url)}>Ver reporte en Confluence ↗</button>}
                   {d.docState !== 'reviewed' && (d.sourceUrl || r?.file) && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}><span className="tp5-spark" aria-hidden="true">✨</span>Analizar avance</button>}
-                  {d.docState !== 'reviewed' && uploadButton(initiative, d, r?.file)}
-                  {d.docState !== 'reviewed' && attachmentControls(initiative, d)}
+                  {d.docState !== 'reviewed' && loadControl(initiative, d, r?.file)}
                   {ctx.openArexItem && r?.rounds && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
                   {/* v5.18.0: once Revisado, the backlog can be generated straight from here. */}
                   {d.docState === 'reviewed' && backlogControl(initiative, d)}
-                  {canEdit && <span style={{ display: 'flex', gap: 6 }}>
-                    <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ flex: 1 }} onClick={() => setEditing({ initiativeId: initiative.id, phaseId: phase.id, deliverable: d })}>Editar</button>
-                    <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm tp5-tone-danger" style={{ flex: 1 }} disabled={!!busy} onClick={() => handleRemoveDeliverable(initiative, phase.id, d.id)}>Quitar</button>
-                  </span>}
+                  {moreMenu(initiative, phase.id, d, { openUrl: d.sourceUrl, openLabel: 'Abrir documento' })}
                   {/* v5.19.1: the file caption goes last, so the buttons stay together on one line. */}
                   {r?.file && <span className="tp5-subtle tp5-small">Archivo: {r.file.filename} · {String(r.file.uploadedAt).slice(0, 10)}</span>}
                 </div>
@@ -2162,7 +2231,6 @@ const LifecycleView = ({ ctx }) => {
                 {d.notes && <span className="tp5-subtle">{d.notes}</span>}
               </div>
               <div className="tp5-docrow__actions">
-                {d.url && <button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => openLink(d.url)}>Abrir en Confluence ↗</button>}
                 {ctx.newDesign && (() => {
                   // v5.11.1: static review in rounds also for an existing reviewed document.
                   const ref = docRefOf(initiative, d);
@@ -2174,19 +2242,16 @@ const LifecycleView = ({ ctx }) => {
                       {r?.rounds && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
                       {/* Documents not in Confluence (Drive or no link): upload the file instead. */}
                       {/* Always available: for Drive, or when the Confluence page cannot be read (v5.13.1). */}
-                      {uploadButton(initiative, d, r?.file)}
-                      {attachmentControls(initiative, d)}
+                      {loadControl(initiative, d, r?.file)}
                       {r?.file && <span className="tp5-subtle tp5-small">Archivo: {r.file.filename}</span>}
                       {!d.sourceUrl && !r?.file && <span className="tp5-subtle tp5-small">Liga el documento (Editar) o carga su archivo para analizarlo.</span>}
                     </span>
                   );
                 })()}
                 {ctx.newDesign && backlogControl(initiative, d)}
-                <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" disabled={!!busy} onClick={() => refreshFindings(initiative, d.id, false)}>{busy === d.id ? 'Leyendo…' : 'Volver a leer'}</button>
-                {canEdit && <span style={{ display: 'flex', gap: 6 }}>
-                  <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ flex: 1 }} onClick={() => setEditing({ initiativeId: initiative.id, phaseId: phase.id, deliverable: d })}>Editar</button>
-                  <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm tp5-tone-danger" style={{ flex: 1 }} disabled={!!busy} onClick={() => handleRemoveDeliverable(initiative, phase.id, d.id)}>Quitar</button>
-                </span>}
+                {/* v5.19.2: open / read again / edit / remove live in the ⋯ menu. */}
+                {moreMenu(initiative, phase.id, d, { openUrl: d.url, openLabel: 'Abrir en Confluence', onReread: () => refreshFindings(initiative, d.id, false) })}
+                {busy === d.id && <span className="tp5-subtle tp5-small">Leyendo el reporte de Confluence…</span>}
               </div>
             </div>
           )}

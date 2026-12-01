@@ -1205,3 +1205,10 @@ html[data-color-mode='dark'] .tp5 .tp5-aibtn--grad { background: linear-gradient
   height: 30px; min-height: 30px; padding: 0 12px; border-radius: 8px;
   font: 600 12.5px/1 var(--tp5-font); white-space: nowrap; width: auto;
 }
+
+/* v5.19.2 — document rows: "Cargar ▾" and "⋯" menus. The "Cargar" menu opens to the RIGHT of its
+   button (it sits in the middle of the row); the ⋯ menu, last in the row, opens to the left. */
+.tp5 .tp5-menu__panel--start { left: 0; right: auto; }
+.tp5 .tp5-docmenu .tp5-menu__panel { min-width: 230px; }
+.tp5 .tp5-docmenu label.tp5-menu__item { display: block; }
+.tp5 .tp5-docrow__actions .tp5-docmenu__dots { padding: 0 10px; font-size: 16px; letter-spacing: 1px; }
