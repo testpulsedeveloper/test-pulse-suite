@@ -191,7 +191,8 @@ test('backlog gate: delivered review, source link, no open findings, not generat
   const open = backlogGate({ ...DOC, report: { totals: { open: 3, openByImpact: { 'Alto': 1, 'Medio': 2 } } } }, null);
   assert.equal(open.ok, false);
   assert.match(open.reasons.join(' '), /3 hallazgos abiertos \(1 crítico \/ alto\)/);
-  assert.match(backlogGate({ ...DOC, sourceUrl: '' }, null).reasons.join(' '), /enlace al documento/);
+  assert.match(backlogGate({ ...DOC, sourceUrl: '' }, null).reasons.join(' '), /documento revisado/);
+  assert.equal(backlogGate({ ...DOC, sourceUrl: '' }, null, true).ok, true); // uploaded file counts
   assert.match(backlogGate({ ...DOC, status: 'in_progress' }, null).reasons.join(' '), /Entregado/);
   assert.match(backlogGate(DOC, { status: 'created', keys: ['DEMO-1'] }).reasons.join(' '), /DEMO-1/);
 });

@@ -12,11 +12,12 @@ export function sourceKind(url) {
   return null;
 }
 
-export function backlogGate(deliverable, generated) {
+export function backlogGate(deliverable, generated, hasFile = false) {
   const reasons = [];
   const d = deliverable || {};
   if (d.kind !== 'findings') reasons.push('Solo aplica a documentos revisados (reportes de hallazgos).');
-  if (!sourceKind(d.sourceUrl)) reasons.push('Falta el enlace al documento revisado (Confluence o Google Drive). Agrégalo con "Editar".');
+  // v5.13.0: an uploaded file of the document also counts as its source.
+  if (!sourceKind(d.sourceUrl) && !hasFile) reasons.push('Falta el documento revisado: liga su enlace (Confluence o Google Drive) con "Editar" o carga el archivo.');
   if (d.status !== 'delivered') reasons.push('La revisión debe estar en estado "Entregado".');
   const totals = d.report?.totals;
   if (!totals) reasons.push('Lee el reporte de hallazgos ("Volver a leer") para conocer los hallazgos abiertos.');

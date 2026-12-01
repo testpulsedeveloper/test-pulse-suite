@@ -31,6 +31,8 @@ export default defineConfig({
           if (id.includes('node_modules')) {
             if (id.includes('pdf.worker')) return 'pdfjs-worker';
             if (id.includes('pdfjs-dist')) return 'pdfjs';
+            // v5.13.0: Word reader, loaded only when a document file is uploaded (not at start).
+            if (/node_modules\/(mammoth|jszip|bluebird|lop|dingbat-to-unicode|underscore|@xmldom|xmlbuilder|base64-js|pako|lie|immediate|setimmediate|readable-stream|process-nextick-args|util-deprecate|inherits|isarray|safe-buffer|string_decoder|core-util-is|option|argparse|sprintf-js)\//.test(id)) return 'docx-reader';
             if (id.includes('@atlaskit/')) return 'atlaskit';
             if (id.includes('@forge/')) return 'forge';
             if (id.includes('@tanstack/')) return 'query';

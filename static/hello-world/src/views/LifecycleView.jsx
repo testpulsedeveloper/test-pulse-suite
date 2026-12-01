@@ -30,6 +30,7 @@ import GoNoGoCard from '../components/GoNoGoCard';
 import { summarizeInitiative } from '../utils/initiativeSummary';
 import { openArexChat, arexOpenNotice } from '../utils/arex';
 import { backlogGate } from '../utils/arexGate';
+import { extractDocText, DOC_FILE_ACCEPT } from '../utils/docTextExtract';
 
 const PHASES = [
   { id: 'plan', number: '01', title: 'Planear', subtitle: 'Estrategia', deliverable: 'Plan de QA' },
@@ -388,7 +389,8 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
   const issueKeyLooksValid = /^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(String(form.issueKey || '').trim());
   // Optional: Test Plan of Test Pulse whose dates and cycles cover element 14.
   const planKeyLooksValid = !String(form.planKey || '').trim() || /^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(String(form.planKey).trim());
-  const canSave = form.name.trim() && urlLooksValid && (!isFindings || (isConstruction ? sourceOk : form.url.trim())) &&
+  // v5.13.0: a document in construction may have no link (its file is uploaded in the row).
+  const canSave = form.name.trim() && urlLooksValid && (!isFindings || (isConstruction ? (!String(form.sourceUrl || '').trim() || sourceOk) : form.url.trim())) &&
     (!isTestPlan || (issueKeyLooksValid && defectsUrlLooksValid && planKeyLooksValid));
 
   return (
@@ -454,7 +456,7 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
           // v5.9.0: the SOURCE document (ERF, BRD…) that was reviewed. AREX 5.0 reads it to
           // propose the backlog (epic + stories, or one story) once the review is closed.
           <div style={{ gridColumn: 'span 2' }}>
-            <label style={styles.label}>Enlace al documento {isConstruction ? 'en construcción (Confluence o Google Drive) *' : 'revisado (Confluence o Google Drive)'}</label>
+            <label style={styles.label}>Enlace al documento {isConstruction ? 'en construcción (Confluence o Google Drive; o carga su archivo después)' : 'revisado (Confluence o Google Drive)'}</label>
             <input style={styles.input} value={form.sourceUrl || ''} onChange={set('sourceUrl')} maxLength={1000} placeholder="https://…/wiki/spaces/…/pages/… o https://docs.google.com/…" />
             <div style={styles.muted}>Necesario para que AREX 5.0 genere la épica o la historia a partir del documento.</div>
           </div>
@@ -580,7 +582,8 @@ const LifecycleView = ({ ctx }) => {
         const list = ini?.phases?.design?.deliverables || [];
         const ids = list.filter(d => d.kind === 'findings' && d.sourceUrl).map(d => d.id);
         // Documents in construction AND existing reviewed documents with a source link (v5.11.1).
-        const building = list.filter(d => d.kind === 'construction' || (d.kind === 'findings' && d.sourceUrl)).map(d => d.id);
+        // Documents in construction AND reviewed documents (rounds and/or an uploaded file, v5.13.0).
+        const building = list.filter(d => d.kind === 'construction' || d.kind === 'findings').map(d => d.id);
         try {
           if (ids.length) {
             const res = await invoke('getArexBacklogStatus', { projectId: selectedProjectId, initiativeId: ini.id, deliverableIds: ids });
@@ -598,6 +601,28 @@ const LifecycleView = ({ ctx }) => {
     return () => { cancelled = true; };
   }, [ctx.newDesign, isActive, selectedProjectId, initiatives, arexTick, ctx.arexSignal]); // eslint-disable-line react-hooks/exhaustive-deps
   const docRefOf = (initiative, d) => `TPDOC:${String(selectedProjectId)}:${initiative.id}:${d.id}`;
+  // v5.13.0: upload the document file (text extracted in the browser; the file is not kept).
+  const [uploadingDoc, setUploadingDoc] = useState('');
+  const uploadDocFile = async (initiative, d, file) => {
+    if (!file) return;
+    setUploadingDoc(d.id);
+    try {
+      const { text, truncated, filename } = await extractDocText(file);
+      const res = await invoke('saveArexDocFile', { docRef: docRefOf(initiative, d), text, filename });
+      if (!res || res.error) throw new Error(res?.error || 'No se guardó el archivo.');
+      addNotification({ type: 'success', title: `Documento cargado: ${filename}`, description: `${text.length.toLocaleString('es-MX')} caracteres de texto${truncated ? ' (se tomaron los primeros 200 mil)' : ''}. AREX lo usará en la siguiente ronda y verificará las evidencias contra él.` });
+      setArexTick(t => t + 1);
+    } catch (err) {
+      addNotification({ type: 'error', title: 'No se pudo cargar el documento', description: err?.message || String(err) });
+    } finally { setUploadingDoc(''); }
+  };
+  /** "Cargar archivo" button (a hidden file input behind a normal button). */
+  const uploadButton = (initiative, d, info) => (
+    <label className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ cursor: uploadingDoc ? 'wait' : 'pointer' }} title="Carga el .docx o .pdf del documento: se extrae su texto en tu navegador (el archivo no se guarda) y AREX lo analiza verificando las evidencias">
+      {uploadingDoc === d.id ? 'Leyendo archivo…' : info ? 'Cargar nueva versión' : 'Cargar archivo (.docx / .pdf)'}
+      <input type="file" accept={DOC_FILE_ACCEPT} hidden disabled={!!uploadingDoc} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; uploadDocFile(initiative, d, f); }} />
+    </label>
+  );
   // v5.11.1: same request for documents in construction and existing reviewed documents.
   const arexAnalyzePrompt = (ref) => `Analiza el avance del documento ${ref} (purpose review): léelo, consulta la base de conocimiento, revisa los hallazgos abiertos de la ronda anterior y guarda la nueva ronda.`;
 
@@ -1958,8 +1983,8 @@ const LifecycleView = ({ ctx }) => {
               <span className="tp5-docrow__chev" aria-hidden="true">{open ? '⌄' : '›'}</span>
               <span className="tp5-strong tp5-ellipsis">{d.name}</span>
               <span className="tp5-ellipsis">En construcción {d.docType && <span className="tp5-loz tp5-loz--neutral">{d.docType}</span>} {(d.areas || []).join(' · ')}</span>
-              <span className="tp5-subtle-2">{r ? `Ronda ${r.rounds} · madurez ${r.maturity} %` : 'Sin rondas'}</span>
-              <span className={r ? (r.open > 0 ? 'tp5-tone-danger tp5-strong' : 'tp5-tone-success tp5-strong') : 'tp5-subtle'}>{r ? `${r.open} abiertos` : '—'}</span>
+              <span className="tp5-subtle-2">{r?.rounds ? `Ronda ${r.rounds} · madurez ${r.maturity} %` : 'Sin rondas'}</span>
+              <span className={r?.rounds ? (r.open > 0 ? 'tp5-tone-danger tp5-strong' : 'tp5-tone-success tp5-strong') : 'tp5-subtle'}>{r?.rounds ? `${r.open} abiertos` : '—'}</span>
               <span className={`tp5-loz tp5-loz--${stt[1]}`} style={{ justifySelf: 'end' }}>{stt[0]}</span>
             </button>
             {open && (
@@ -1967,8 +1992,10 @@ const LifecycleView = ({ ctx }) => {
                 <div className="tp5-subtle tp5-small">AREX 5.0 analiza el documento mientras se construye; cada análisis es una ronda que compara con la anterior (hallazgos nuevos, que siguen y resueltos) e indica qué área debe atender cada uno. Al cerrar, el reporte se copia a Confluence como siempre.</div>
                 <div className="tp5-docrow__actions">
                   {d.sourceUrl && <button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => openLink(d.sourceUrl)}>Abrir documento ↗</button>}
-                  {d.docState !== 'reviewed' && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}>✨ Analizar avance</button>}
-                  {ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>{r ? `Ver rondas (${r.rounds})` : 'Ver análisis'}</button>}
+                  {d.docState !== 'reviewed' && (d.sourceUrl || r?.file) && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}>✨ Analizar avance</button>}
+                  {d.docState !== 'reviewed' && !String(d.sourceUrl || '').includes('/wiki/') && uploadButton(initiative, d, r?.file)}
+                  {r?.file && <span className="tp5-subtle tp5-small">Archivo: {r.file.filename} · {String(r.file.uploadedAt).slice(0, 10)}</span>}
+                  {ctx.openArexItem && r?.rounds && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
                   {canEdit && <span style={{ display: 'flex', gap: 6 }}>
                     <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ flex: 1 }} onClick={() => setEditing({ initiativeId: initiative.id, phaseId: phase.id, deliverable: d })}>Editar</button>
                     <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm tp5-tone-danger" style={{ flex: 1 }} disabled={!!busy} onClick={() => handleRemoveDeliverable(initiative, phase.id, d.id)}>Quitar</button>
@@ -2004,14 +2031,18 @@ const LifecycleView = ({ ctx }) => {
                 {d.url && <button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => openLink(d.url)}>Abrir en Confluence ↗</button>}
                 {ctx.newDesign && (() => {
                   // v5.11.1: static review in rounds also for an existing reviewed document.
-                  if (!d.sourceUrl) return <span className="tp5-subtle tp5-small">Para analizarlo con AREX, agrega el enlace al documento revisado (Editar).</span>;
                   const ref = docRefOf(initiative, d);
                   const r = roundsById[`${initiative.id}:${d.id}`];
                   const analyze = () => askArex(arexAnalyzePrompt(ref), `DOC-${String(d.id).toUpperCase()}`);
+                  const inConfluence = String(d.sourceUrl || '').includes('/wiki/');
                   return (
-                    <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
-                      <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}>✨ Analizar avance</button>
-                      {r && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
+                    <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {(d.sourceUrl || r?.file) && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}>✨ Analizar avance</button>}
+                      {r?.rounds && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
+                      {/* Documents not in Confluence (Drive or no link): upload the file instead. */}
+                      {!inConfluence && uploadButton(initiative, d, r?.file)}
+                      {r?.file && <span className="tp5-subtle tp5-small">Archivo: {r.file.filename}</span>}
+                      {!d.sourceUrl && !r?.file && <span className="tp5-subtle tp5-small">Liga el documento (Editar) o carga su archivo para analizarlo.</span>}
                     </span>
                   );
                 })()}
@@ -2020,7 +2051,7 @@ const LifecycleView = ({ ctx }) => {
                   const st = backlogById[`${initiative.id}:${d.id}`];
                   if (st?.status === 'created') return <span className="tp5-subtle tp5-small">Backlog generado: <strong>{(st.keys || []).join(', ')}</strong></span>;
                   if (st?.status === 'pending' && ctx.openArexItem) return <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={() => ctx.openArexItem(docRefOf(initiative, d), 'backlog', () => setArexTick(t => t + 1))}>Ver backlog propuesto</button>;
-                  const gate = backlogGate(d, st);
+                  const gate = backlogGate(d, st, Boolean(roundsById[`${initiative.id}:${d.id}`]?.file));
                   return (
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                     <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" disabled={!gate.ok}

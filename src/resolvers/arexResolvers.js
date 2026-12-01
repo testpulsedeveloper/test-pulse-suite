@@ -326,15 +326,13 @@ export async function arexSaveDocReview(payload, context) {
   if (!['construction', 'findings'].includes(d.kind)) return { ok: false, errors: ['Ese entregable no es un documento revisado ni en construcción.'] };
   if (d.kind === 'construction' && d.docState === 'reviewed') return { ok: false, errors: ['El documento ya está marcado como Revisado.'] };
   const kind = sourceKind(d.sourceUrl);
-  if (!kind) return { ok: false, errors: ['El documento no tiene un enlace de Confluence o Google Drive.'] };
-  let docText = null;
-  let version = null;
-  if (kind === 'confluence') {
-    const page = await readConfluenceText(d.sourceUrl);
-    if (page.error) return { ok: false, errors: [page.error] };
-    docText = page.text;
-    version = page.version || null;
-  }
+  // Text to verify the evidence: the Confluence page or the uploaded file (v5.13.0). Only a Drive
+  // document without an uploaded file stays unverified.
+  const src = await sourceTextOf(doc);
+  if (src?.error) return { ok: false, errors: [src.error] };
+  if (!src && kind !== 'drive') return { ok: false, errors: ['El documento no tiene enlace ni archivo cargado.'] };
+  const docText = src ? src.text : null;
+  const version = src ? src.version : null;
   const check = validateDocReview(payload?.findingsJson, docText);
   if (!check.ok) {
     console.log(`[arex] doc round rejected doc=${doc.deliverableId} errors=${check.errors.length}`);
@@ -344,7 +342,7 @@ export async function arexSaveDocReview(payload, context) {
   const record = (await storage.get(key)) || { rounds: [], findings: [] };
   const n = record.rounds.length + 1;
   const merged = mergeRound(record.findings, check.findings, n);
-  const round = { n, at: new Date().toISOString(), by: context?.accountId || null, version, verified: kind === 'confluence', maturity: merged.maturity, result: merged.result, counts: merged.counts, open: merged.findings.filter(f => f.status !== 'resuelto').length };
+  const round = { n, at: new Date().toISOString(), by: context?.accountId || null, version, verified: Boolean(src), maturity: merged.maturity, result: merged.result, counts: merged.counts, open: merged.findings.filter(f => f.status !== 'resuelto').length };
   await storage.set(key, { rounds: [...record.rounds, round].slice(-30), findings: merged.findings.slice(0, 200) });
   const projectId = await projectIdOf(doc.ref);
   await addPending(projectId, { issueKey: `DOC-${String(doc.deliverableId).toUpperCase()}`, kind: 'docreview', docRef: String(payload.docRef).trim(), summary: `Ronda ${n} de "${d.name}"`, count: round.open, createdAt: round.at });
@@ -354,7 +352,7 @@ export async function arexSaveDocReview(payload, context) {
   catch (e) { report = { error: e?.message || 'No se pudo escribir el reporte en Confluence.' }; }
   console.log(`[arex] doc round saved doc=${doc.deliverableId} round=${n} open=${round.open} new=${merged.counts.nuevos} resolved=${merged.counts.resueltos} report=${report.ok ? (report.created ? 'created' : 'updated') : 'failed'}`);
   const reportNote = report.ok ? (report.created ? ` Se creó el reporte de hallazgos en Confluence: ${report.url}` : ' El reporte de hallazgos en Confluence se actualizó.') : ` La ronda se guardó, pero el reporte en Confluence no se actualizó: ${report.error}`;
-  return { ok: true, message: `Ronda ${n} guardada: ${round.open} hallazgo(s) abiertos (${merged.counts.nuevos} nuevos, ${merged.counts.abiertos} siguen, ${merged.counts.resueltos} resueltos), madurez ${merged.maturity} %, resultado ${merged.result}${kind === 'drive' ? ' (evidencias no verificadas: documento de Google Drive)' : ''}.${reportNote} Se revisa en Test Pulse › Ciclo de vida › 02 Diseñar.` };
+  return { ok: true, message: `Ronda ${n} guardada: ${round.open} hallazgo(s) abiertos (${merged.counts.nuevos} nuevos, ${merged.counts.abiertos} siguen, ${merged.counts.resueltos} resueltos), madurez ${merged.maturity} %, resultado ${merged.result}${!src ? ' (evidencias no verificadas: documento de Google Drive sin archivo cargado)' : ''}.${reportNote} Se revisa en Test Pulse › Ciclo de vida › 02 Diseñar.` };
 }
 
 /**
@@ -409,6 +407,30 @@ async function writeReportForDoc(doc, record) {
   return { ok: true, created: true, url, version: page?.version?.number || 1 };
 }
 
+// v5.13.0 — text of an UPLOADED document file (extracted in the browser; the file is not kept),
+// for documents AREX cannot read from Google Drive. Stored in chunks (storage values are limited).
+const docTextMetaKey = (ref, ini, del) => `arexDocTextMeta_${ref}_${ini}_${del}`;
+const docTextChunkKey = (ref, ini, del, i) => `arexDocText_${ref}_${ini}_${del}_${i}`;
+const DOC_TEXT_CHUNK = 50000;
+async function readDocFile(doc) {
+  const meta = await storage.get(docTextMetaKey(doc.ref, doc.initiativeId, doc.deliverableId));
+  if (!meta?.chunks) return null;
+  const parts = [];
+  for (let i = 0; i < meta.chunks; i++) parts.push((await storage.get(docTextChunkKey(doc.ref, doc.initiativeId, doc.deliverableId, i))) || '');
+  return { ...meta, text: parts.join('') };
+}
+/** Source text of a document for AREX: the Confluence page or, if not in Confluence, the uploaded file. */
+async function sourceTextOf(doc) {
+  const d = doc.deliverable;
+  if (sourceKind(d.sourceUrl) === 'confluence') {
+    const page = await readConfluenceText(d.sourceUrl);
+    return page.error ? { error: page.error } : { text: page.text, version: page.version ? String(page.version) : null, from: 'confluence' };
+  }
+  const file = await readDocFile(doc);
+  if (file) return { text: file.text, version: `archivo ${file.filename} (${String(file.uploadedAt).slice(0, 10)})`, from: 'file', filename: file.filename };
+  return null;
+}
+
 /** Text of a Confluence page (source document), read as the user. */
 async function readConfluenceText(url) {
   const id = (String(url).match(/\/pages\/(\d+)/) || String(url).match(/pageId=(\d+)/) || [])[1];
@@ -448,14 +470,17 @@ export async function arexGetDocument(payload, context) {
       previousOpenFindings: record.findings.filter(f => f.status !== 'resuelto').map(f => ({ id: f.id, tipo: f.tipo, impacto: f.impacto, area: f.area, seccion: f.seccion, evidencia: f.evidencia })),
       rules: DOC_REVIEW_RULES, allowedAreas: DOC_AREAS
     };
+    const src = await sourceTextOf(doc);
     if (deliverable.kind === 'construction' && deliverable.docState === 'reviewed') out.stop = 'El documento ya está marcado como Revisado: no hace falta otra ronda.';
-    else if (!kind) out.stop = 'El documento no tiene un enlace de Confluence o Google Drive.';
-    else if (kind === 'confluence') out.content = await readConfluenceText(deliverable.sourceUrl);
-    else out.content = { note: 'Documento de Google Drive: léelo con tu conector de Google Drive usando sourceUrl. Test Pulse no puede verificar las evidencias: cópialas con mucho cuidado.' };
+    else if (src?.text) out.content = { text: src.text.slice(0, 60000), from: src.from === 'file' ? `archivo cargado en Test Pulse: ${src.filename}` : 'Confluence' };
+    else if (src?.error) out.content = { error: src.error };
+    else if (kind === 'drive') out.content = { note: 'Documento de Google Drive: léelo con tu conector de Google Drive usando sourceUrl. Test Pulse no puede verificar las evidencias: cópialas con mucho cuidado. (Si no puedes abrirlo, pide que carguen el archivo en Test Pulse.)' };
+    else out.stop = 'El documento no tiene enlace ni archivo cargado: liga su enlace o carga el archivo (.docx, .pdf) en Test Pulse.';
     console.log(`[arex] doc review read doc=${doc.deliverableId} round=${out.round} source=${kind || 'none'}`);
     return out;
   }
-  const gate = backlogGate(deliverable, generated);
+  const file = await readDocFile(doc);
+  const gate = backlogGate(deliverable, generated, Boolean(file));
   const kind = sourceKind(deliverable.sourceUrl);
   const projectId = await projectIdOf(ref);
   const templates = await projectTemplates(projectId);
@@ -468,6 +493,7 @@ export async function arexGetDocument(payload, context) {
   };
   if (!gate.ok) out.stop = 'No generes el backlog: el documento no cumple las reglas (gate.reasons). Explícale al usuario qué falta.';
   else if (kind === 'confluence') out.content = await readConfluenceText(deliverable.sourceUrl);
+  else if (file) out.content = { text: file.text.slice(0, 60000), from: `archivo cargado en Test Pulse: ${file.filename}` };
   else if (kind === 'drive') out.content = { note: 'Documento de Google Drive: léelo con tu conector de Google Drive usando sourceUrl (Test Pulse no lo lee directamente).' };
   console.log(`[arex] document read init=${doc.initiativeId} doc=${doc.deliverableId} gate=${gate.ok} source=${kind || 'none'}`);
   return out;
@@ -476,7 +502,7 @@ export async function arexGetDocument(payload, context) {
 export async function arexSaveBacklog(payload, context) {
   const doc = await documentOf(payload?.docRef, context);
   if (doc.error) return { ok: false, errors: [doc.error] };
-  const gate = backlogGate(doc.deliverable, doc.generated);
+  const gate = backlogGate(doc.deliverable, doc.generated, Boolean(await storage.get(docTextMetaKey(doc.ref, doc.initiativeId, doc.deliverableId))));
   if (!gate.ok) return { ok: false, errors: gate.reasons, howToFix: 'El documento no cumple las reglas; no se puede guardar el backlog.' };
   const projectId = await projectIdOf(doc.ref);
   const templates = await projectTemplates(projectId);
@@ -878,6 +904,22 @@ export function registerArexResolvers(resolver) {
     return { success: true, created: res.created, url: res.url, version: res.version };
   });
 
+  // v5.13.0 — text of an uploaded document file (the browser extracts it; the file is not kept).
+  resolver.define('saveArexDocFile', async ({ payload, context }) => {
+    const doc = await documentOf(payload?.docRef, context);
+    if (doc.error) return { error: doc.error };
+    if (!(await canSetDocState(doc.ref, context))) return { error: 'Solo los editores de Ciclo de vida y los PO pueden cargar el documento.' };
+    const text = String(payload?.text || '').slice(0, 200000);
+    if (text.trim().length < 50) return { error: 'El archivo no tiene suficiente texto para analizarlo.' };
+    const filename = String(payload?.filename || 'documento').replace(/[^\w .()\-áéíóúñÁÉÍÓÚÑ]/g, '').slice(0, 120);
+    const chunks = Math.ceil(text.length / DOC_TEXT_CHUNK);
+    for (let i = 0; i < chunks; i++) await storage.set(docTextChunkKey(doc.ref, doc.initiativeId, doc.deliverableId, i), text.slice(i * DOC_TEXT_CHUNK, (i + 1) * DOC_TEXT_CHUNK));
+    const meta = { filename, chars: text.length, chunks, uploadedAt: new Date().toISOString(), by: context?.accountId || null };
+    await storage.set(docTextMetaKey(doc.ref, doc.initiativeId, doc.deliverableId), meta);
+    console.log(`[arex] doc file saved doc=${doc.deliverableId} chars=${text.length} chunks=${chunks} by=${context?.accountId || 'unknown'}`);
+    return { success: true, file: meta };
+  });
+
   // Summary of every document in construction of an initiative (state, rounds, open findings).
   resolver.define('getArexDocReviewStatus', async ({ payload, context }) => {
     const ref = normalizeProjectRef(payload?.projectId);
@@ -889,7 +931,8 @@ export function registerArexResolvers(resolver) {
     for (const id of ids) {
       const r = await storage.get(docReviewKey(String(ref), initiativeId, id));
       const last = r?.rounds?.[r.rounds.length - 1];
-      if (last) out[id] = { rounds: r.rounds.length, open: last.open, maturity: last.maturity, result: last.result, at: last.at };
+      const file = await storage.get(docTextMetaKey(String(ref), initiativeId, id));
+      if (last || file) out[id] = { ...(last ? { rounds: r.rounds.length, open: last.open, maturity: last.maturity, result: last.result, at: last.at } : {}), ...(file ? { file: { filename: file.filename, uploadedAt: file.uploadedAt } } : {}) };
     }
     return { byDeliverable: out };
   });
