@@ -422,11 +422,13 @@ async function readDocFile(doc) {
 /** Source text of a document for AREX: the Confluence page or, if not in Confluence, the uploaded file. */
 async function sourceTextOf(doc) {
   const d = doc.deliverable;
+  const file = await readDocFile(doc);
   if (sourceKind(d.sourceUrl) === 'confluence') {
     const page = await readConfluenceText(d.sourceUrl);
-    return page.error ? { error: page.error } : { text: page.text, version: page.version ? String(page.version) : null, from: 'confluence' };
+    // v5.13.1: if the Confluence page cannot be read (permissions…), the uploaded file is used.
+    if (!page.error) return { text: page.text, version: page.version ? String(page.version) : null, from: 'confluence' };
+    if (!file) return { error: page.error };
   }
-  const file = await readDocFile(doc);
   if (file) return { text: file.text, version: `archivo ${file.filename} (${String(file.uploadedAt).slice(0, 10)})`, from: 'file', filename: file.filename };
   return null;
 }

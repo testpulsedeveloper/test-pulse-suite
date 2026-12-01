@@ -370,6 +370,9 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
   // v5.11.0: a document still being written (no findings report yet): AREX analyses it in rounds.
   // Unticking it later (with the report link) turns it into a normal findings report.
   const [isConstruction, setIsConstruction] = useState(isFindings && initial?.kind === 'construction');
+  // v5.13.1: the document file can also be attached here (text extracted in the browser; the
+  // file is not kept). It is saved for the document right after the document itself is saved.
+  const [docFile, setDocFile] = useState(null); // { text, filename, truncated } | { error } | { reading }
   const set = (field) => (event) => setForm(prev => ({ ...prev, [field]: event.target.value }));
   const DOC_AREAS = ['PO', 'Técnico', 'Infra', 'UAT', 'Negocio', 'QA'];
   const sourceOk = /^https:\/\/((docs|drive)\.google\.com\/|\S+\/wiki\/)\S*$/i.test(String(form.sourceUrl || '').trim());
@@ -439,6 +442,23 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
           <input style={styles.input} value={form.url} onChange={set('url')} maxLength={1000} placeholder="https://liverpooldigital.atlassian.net/wiki/spaces/…/pages/…" />
           {!urlLooksValid && <div style={{ ...styles.muted, color: '#AE2A19' }}>El enlace debe empezar con https://</div>}
         </div>}
+        {isFindings && (
+          <div style={{ gridColumn: '1 / -1' }}>
+            <label style={styles.label}>Archivo del documento (.docx, .pdf, .txt) — para cuando AREX no puede leerlo de Google Drive</label>
+            <input type="file" accept={DOC_FILE_ACCEPT} onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (!f) { setDocFile(null); return; }
+              setDocFile({ reading: true, filename: f.name });
+              try { setDocFile(await extractDocText(f)); } catch (err) { setDocFile({ error: err?.message || String(err), filename: f.name }); }
+            }} />
+            <div style={styles.muted}>
+              {docFile?.reading ? 'Leyendo archivo…'
+                : docFile?.error ? <span style={{ color: '#AE2A19' }}>{docFile.error}</span>
+                  : docFile?.text ? `Listo: ${docFile.text.length.toLocaleString('es-MX')} caracteres de "${docFile.filename}". Solo se guarda el texto; el archivo no se sube.`
+                    : 'Opcional. Solo se guarda el texto que se extrae en tu navegador.'}
+            </div>
+          </div>
+        )}
         {isConstruction && (
           <div style={{ gridColumn: '1 / -1' }}>
             <label style={styles.label}>Áreas que construyen el documento</label>
@@ -521,7 +541,9 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
             issueKey: isTestPlan ? String(form.issueKey || '').trim().toUpperCase() : '',
             defectsUrl: isTestPlan ? String(form.defectsUrl || '').trim() : '',
             planKey: isTestPlan ? String(form.planKey || '').trim().toUpperCase() : '',
-            kind: isFindings ? (isConstruction ? 'construction' : 'findings') : (isTestPlan ? 'testplan' : 'link')
+            kind: isFindings ? (isConstruction ? 'construction' : 'findings') : (isTestPlan ? 'testplan' : 'link'),
+            // Not stored with the deliverable: handleSaveDeliverable saves it apart (v5.13.1).
+            _docFile: docFile?.text ? { text: docFile.text, filename: docFile.filename } : null
           })}>
           {saving ? 'Guardando…' : 'Guardar'}
         </button>
@@ -937,12 +959,23 @@ const LifecycleView = ({ ctx }) => {
     }
   };
 
-  const handleSaveDeliverable = async (initiative, phaseId, deliverable) => {
+  const handleSaveDeliverable = async (initiative, phaseId, deliverableIn) => {
+    // v5.13.1: the document file text travels apart (never inside the initiative).
+    const { _docFile: docFile, ...deliverable } = deliverableIn || {};
+    const idsBefore = new Set(deliverablesOf(initiative, phaseId).map(x => x.id));
     // Only this deliverable travels to the server (v4.23.6); the rest of the initiative is
     // taken from what is stored, so reports added meanwhile are kept.
     const saved = await updateInitiative(initiative.id, { type: 'upsertDeliverable', phaseId, deliverable }, 'deliverable');
     if (!saved) return;
     setEditing(null);
+    if (docFile?.text) {
+      const target = deliverable.id ? { id: deliverable.id } : deliverablesOf(saved, phaseId).find(x => !idsBefore.has(x.id));
+      if (target) {
+        const res = await invoke('saveArexDocFile', { docRef: `TPDOC:${String(selectedProjectId)}:${saved.id}:${target.id}`, text: docFile.text, filename: docFile.filename }).catch(err => ({ error: err?.message || String(err) }));
+        if (res?.error) addNotification({ type: 'error', title: 'El documento se guardó, pero no su archivo', description: res.error });
+        else { addNotification({ type: 'success', title: `Archivo cargado: ${docFile.filename}`, description: 'AREX lo usará en la siguiente ronda y verificará las evidencias contra él.' }); setArexTick(t => t + 1); }
+      }
+    }
     // A new or re-linked findings report is read from Confluence right away.
     if (deliverable.kind === 'findings') {
       const target = deliverablesOf(saved, phaseId).find(item => item.url === deliverable.url && !item.report);
@@ -1993,7 +2026,7 @@ const LifecycleView = ({ ctx }) => {
                 <div className="tp5-docrow__actions">
                   {d.sourceUrl && <button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => openLink(d.sourceUrl)}>Abrir documento ↗</button>}
                   {d.docState !== 'reviewed' && (d.sourceUrl || r?.file) && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}>✨ Analizar avance</button>}
-                  {d.docState !== 'reviewed' && !String(d.sourceUrl || '').includes('/wiki/') && uploadButton(initiative, d, r?.file)}
+                  {d.docState !== 'reviewed' && uploadButton(initiative, d, r?.file)}
                   {r?.file && <span className="tp5-subtle tp5-small">Archivo: {r.file.filename} · {String(r.file.uploadedAt).slice(0, 10)}</span>}
                   {ctx.openArexItem && r?.rounds && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
                   {canEdit && <span style={{ display: 'flex', gap: 6 }}>
@@ -2034,13 +2067,13 @@ const LifecycleView = ({ ctx }) => {
                   const ref = docRefOf(initiative, d);
                   const r = roundsById[`${initiative.id}:${d.id}`];
                   const analyze = () => askArex(arexAnalyzePrompt(ref), `DOC-${String(d.id).toUpperCase()}`);
-                  const inConfluence = String(d.sourceUrl || '').includes('/wiki/');
                   return (
                     <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                       {(d.sourceUrl || r?.file) && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}>✨ Analizar avance</button>}
                       {r?.rounds && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
                       {/* Documents not in Confluence (Drive or no link): upload the file instead. */}
-                      {!inConfluence && uploadButton(initiative, d, r?.file)}
+                      {/* Always available: for Drive, or when the Confluence page cannot be read (v5.13.1). */}
+                      {uploadButton(initiative, d, r?.file)}
                       {r?.file && <span className="tp5-subtle tp5-small">Archivo: {r.file.filename}</span>}
                       {!d.sourceUrl && !r?.file && <span className="tp5-subtle tp5-small">Liga el documento (Editar) o carga su archivo para analizarlo.</span>}
                     </span>
