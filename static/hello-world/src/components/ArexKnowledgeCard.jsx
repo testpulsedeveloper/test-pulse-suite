@@ -13,6 +13,7 @@
 import React, { useEffect, useState } from 'react';
 import { invoke } from '../utils/queryClient';
 import { extractKbText, KB_FILE_ACCEPT } from '../utils/docTextExtract';
+import { listPageAttachments, downloadAttachment, pageIdOfUrl } from '../utils/confluenceAttachments';
 
 export default function ArexKnowledgeCard({ projectId, addNotification }) {
   const [data, setData] = useState(null);      // { knowledge, canManage }
@@ -63,6 +64,36 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
       addNotification && addNotification({ type: 'error', title: 'No se pudo agregar el archivo', description: err?.message || String(err) });
     } finally { setUploading(''); }
   };
+  // v5.16.0: pages whose content is an ATTACHMENT (e.g. an Excel): its text joins the base.
+  const [syncing, setSyncing] = useState('');
+  const syncAttachments = async () => {
+    const ids = [...new Set(text.split('\n').map(pageIdOfUrl).filter(Boolean))];
+    if (!ids.length) { addNotification && addNotification({ type: 'info', title: 'No hay páginas configuradas' }); return; }
+    const done = []; const failed = []; let latest = files;
+    try {
+      for (const id of ids) {
+        setSyncing('Buscando adjuntos…');
+        let list = [];
+        try { list = (await listPageAttachments(id)).filter(a => a.supported); }
+        catch (err) { failed.push(err?.message || String(err)); continue; }
+        for (const att of list) {
+          setSyncing(`Leyendo ${att.title}…`);
+          try {
+            const file = await downloadAttachment(id, att);
+            const { text: t, sheets } = await extractKbText(file);
+            const res = await invoke('saveArexKbFile', { projectId, text: t, filename: att.title, sheets });
+            if (!res || res.error) throw new Error(res?.error || 'No se guardó.');
+            latest = res.files || latest;
+            done.push(`${att.title} (${t.length.toLocaleString('es-MX')} caracteres)`);
+          } catch (err) { failed.push(`${att.title}: ${err?.message || err}`); }
+        }
+      }
+    } finally { setSyncing(''); setFiles(latest); }
+    if (done.length) addNotification && addNotification({ type: 'success', title: `Adjuntos sincronizados: ${done.length}`, description: done.join(' · ') });
+    if (failed.length) addNotification && addNotification({ type: 'error', title: 'Algunos adjuntos no se pudieron leer', description: failed.slice(0, 3).join(' · ') });
+    if (!done.length && !failed.length) addNotification && addNotification({ type: 'info', title: 'Las páginas no tienen adjuntos Excel, CSV, Word o PDF' });
+  };
+
   const removeKb = async (f) => {
     try { const res = await invoke('deleteArexKbFile', { projectId, id: f.id }); setFiles(res?.files || []); }
     catch (err) { addNotification && addNotification({ type: 'error', title: 'No se pudo quitar', description: err?.message || String(err) }); }
@@ -84,7 +115,7 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
         <textarea className="tp5-input" rows={4} disabled={!canManage} value={text} onChange={e => setText(e.target.value)} placeholder="https://…atlassian.net/wiki/spaces/…/pages/123456/Glosario" />
       </label>
       <label className="tp5-cfgcheck"><input type="checkbox" disabled={!canManage} checked={children} onChange={e => setChildren(e.target.checked)} /> Incluir sus subpáginas (hasta 25 páginas en total)</label>
-      <div className="tp5-field-label">Archivos (Excel, CSV, Word, PDF) · {files.length} de 10
+      <div className="tp5-field-label">Archivos (Excel, CSV, Word, PDF) · {files.length} de 20
         <span className="tp5-subtle tp5-small">Para lo que vive en Google Sheets o Drive: descárgalo como .xlsx / .csv / .docx / .pdf y súbelo aquí. Solo se guarda el texto (las hojas, fila por fila con sus encabezados); el archivo no se sube. Subir uno con el mismo nombre lo reemplaza.</span>
         {files.map(f => (
           <span key={f.id} className="tp5-small" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -93,6 +124,12 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
             {canManage && <button type="button" className="tp5-link tp5-link--danger" onClick={() => removeKb(f)}>Quitar</button>}
           </span>
         ))}
+        {canManage && (
+          <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ alignSelf: 'flex-start' }} disabled={!!syncing} onClick={syncAttachments}
+            title="Lee los adjuntos (Excel, CSV, Word, PDF) de las páginas configuradas y los agrega a la base; vuelve a usarlo cuando un adjunto cambie">
+            {syncing || 'Sincronizar adjuntos de las páginas'}
+          </button>
+        )}
         {canManage && (
           <label className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ alignSelf: 'flex-start', cursor: uploading ? 'wait' : 'pointer' }}>
             {uploading ? `Leyendo ${uploading}…` : 'Cargar archivo'}

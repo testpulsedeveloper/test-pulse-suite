@@ -426,7 +426,9 @@ async function sourceTextOf(doc) {
   if (sourceKind(d.sourceUrl) === 'confluence') {
     const page = await readConfluenceText(d.sourceUrl);
     // v5.13.1: if the Confluence page cannot be read (permissions…), the uploaded file is used.
-    if (!page.error) return { text: page.text, version: page.version ? String(page.version) : null, from: 'confluence' };
+    // v5.16.0: also when the page has almost no text (its content is an attachment) and a file
+    // (uploaded or taken from that attachment) is loaded.
+    if (!page.error && !(file && String(page.text || '').trim().length < 200)) return { text: page.text, version: page.version ? String(page.version) : null, from: 'confluence' };
     if (!file) return { error: page.error };
   }
   if (file) return { text: file.text, version: `archivo ${file.filename} (${String(file.uploadedAt).slice(0, 10)})`, from: 'file', filename: file.filename };
@@ -549,7 +551,7 @@ const knowledgeKey = (projectId) => `arexKnowledge_${projectId}`;
 // v5.14.0: knowledge-base FILES (Excel, CSV, Word, PDF…): only their text, extracted in the browser.
 const kbFilesKey = (projectId) => `arexKbFiles_${projectId}`;
 const kbChunkKey = (projectId, id, i) => `arexKbFile_${projectId}_${id}_${i}`;
-const MAX_KB_FILES = 10;
+const MAX_KB_FILES = 20; // v5.16.0: page attachments also become knowledge files
 const KB_CHUNK = 50000;
 const STATIC_PROP = 'testpulse-arex-static';
 const MAX_KB_PAGES = 25;

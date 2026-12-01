@@ -30,7 +30,8 @@ import GoNoGoCard from '../components/GoNoGoCard';
 import { summarizeInitiative } from '../utils/initiativeSummary';
 import { openArexChat, arexOpenNotice } from '../utils/arex';
 import { backlogGate } from '../utils/arexGate';
-import { extractDocText, DOC_FILE_ACCEPT } from '../utils/docTextExtract';
+import { extractDocText, extractKbText, DOC_FILE_ACCEPT } from '../utils/docTextExtract';
+import { listPageAttachments, downloadAttachment, pageIdOfUrl } from '../utils/confluenceAttachments';
 
 const PHASES = [
   { id: 'plan', number: '01', title: 'Planear', subtitle: 'Estrategia', deliverable: 'Plan de QA' },
@@ -638,6 +639,50 @@ const LifecycleView = ({ ctx }) => {
       addNotification({ type: 'error', title: 'No se pudo cargar el documento', description: err?.message || String(err) });
     } finally { setUploadingDoc(''); }
   };
+  // v5.16.0: the document is an ATTACHMENT of its Confluence page (Word / PDF / Excel). Its text is
+  // taken from the attachment (as the user) and saved like an uploaded file.
+  const [attachPick, setAttachPick] = useState(null); // { docId, list, initiative, d }
+  const loadAttachment = async (initiative, d, att) => {
+    const pageId = pageIdOfUrl(d.sourceUrl);
+    setUploadingDoc(d.id);
+    try {
+      let chosen = att;
+      if (!chosen) {
+        const list = (await listPageAttachments(pageId)).filter(a => a.supported);
+        if (!list.length) throw new Error('La página no tiene adjuntos Word, PDF, Excel, CSV o texto.');
+        if (list.length > 1) { setAttachPick({ docId: d.id, list, initiative, d }); return; }
+        chosen = list[0];
+      }
+      setAttachPick(null);
+      const file = await downloadAttachment(pageId, chosen);
+      const { text, truncated } = await extractKbText(file);
+      const res = await invoke('saveArexDocFile', { docRef: docRefOf(initiative, d), text, filename: chosen.title });
+      if (!res || res.error) throw new Error(res?.error || 'No se guardó el adjunto.');
+      addNotification({ type: 'success', title: `Adjunto cargado: ${chosen.title}`, description: `${text.length.toLocaleString('es-MX')} caracteres${truncated ? ' (se tomaron los primeros 200 mil)' : ''}. AREX lo analizará en la siguiente ronda.` });
+      setArexTick(t => t + 1);
+    } catch (err) {
+      addNotification({ type: 'error', title: 'No se pudo usar el adjunto', description: err?.message || String(err) });
+    } finally { setUploadingDoc(''); }
+  };
+  const attachmentControls = (initiative, d) => {
+    if (!pageIdOfUrl(d.sourceUrl)) return null;
+    const picking = attachPick && attachPick.docId === d.id;
+    return (
+      <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        {!picking && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" disabled={!!uploadingDoc} onClick={() => useAttachment(initiative, d, null)} title="Si el documento es un adjunto (Word, PDF, Excel) de la página de Confluence, AREX analiza ese adjunto">Usar adjunto de Confluence</button>}
+        {picking && (
+          <>
+            <select className="tp5-select" aria-label="Adjunto" onChange={e => { const a = attachPick.list.find(x => x.id === e.target.value); if (a) useAttachment(attachPick.initiative, attachPick.d, a); }} defaultValue="">
+              <option value="" disabled>Elige el adjunto…</option>
+              {attachPick.list.map(a => <option key={a.id} value={a.id}>{a.title}</option>)}
+            </select>
+            <button type="button" className="tp5-link" onClick={() => setAttachPick(null)}>Cancelar</button>
+          </>
+        )}
+      </span>
+    );
+  };
+
   /** "Cargar archivo" button (a hidden file input behind a normal button). */
   const uploadButton = (initiative, d, info) => (
     <label className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ cursor: uploadingDoc ? 'wait' : 'pointer' }} title="Carga el .docx o .pdf del documento: se extrae su texto en tu navegador (el archivo no se guarda) y AREX lo analiza verificando las evidencias">
@@ -2027,6 +2072,7 @@ const LifecycleView = ({ ctx }) => {
                   {d.sourceUrl && <button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => openLink(d.sourceUrl)}>Abrir documento ↗</button>}
                   {d.docState !== 'reviewed' && (d.sourceUrl || r?.file) && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}>✨ Analizar avance</button>}
                   {d.docState !== 'reviewed' && uploadButton(initiative, d, r?.file)}
+                  {d.docState !== 'reviewed' && attachmentControls(initiative, d)}
                   {r?.file && <span className="tp5-subtle tp5-small">Archivo: {r.file.filename} · {String(r.file.uploadedAt).slice(0, 10)}</span>}
                   {ctx.openArexItem && r?.rounds && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
                   {canEdit && <span style={{ display: 'flex', gap: 6 }}>
@@ -2074,6 +2120,7 @@ const LifecycleView = ({ ctx }) => {
                       {/* Documents not in Confluence (Drive or no link): upload the file instead. */}
                       {/* Always available: for Drive, or when the Confluence page cannot be read (v5.13.1). */}
                       {uploadButton(initiative, d, r?.file)}
+                      {attachmentControls(initiative, d)}
                       {r?.file && <span className="tp5-subtle tp5-small">Archivo: {r.file.filename}</span>}
                       {!d.sourceUrl && !r?.file && <span className="tp5-subtle tp5-small">Liga el documento (Editar) o carga su archivo para analizarlo.</span>}
                     </span>
