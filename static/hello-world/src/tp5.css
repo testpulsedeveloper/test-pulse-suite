@@ -1134,3 +1134,22 @@ html[data-color-mode='dark'] .tp5 .tp5-btn--primary, html[data-color-mode='dark'
 .tp5 .tp5-docrounds { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
 .tp5 .tp5-docround { flex: 0 0 auto; display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid var(--tp5-border); border-radius: 8px; background: var(--tp5-surface); min-width: 150px; }
 .tp5 .tp5-docround.is-last { border-color: var(--tp5-primary-border); background: var(--tp5-primary-subtle); }
+
+/* v5.18.2 — AREX (AI) actions in Liverpool pink, so they are recognised at a glance.
+   .tp5-aibtn        solid: actions that FEED AREX (source documents, attachments, knowledge files)
+   .tp5-aibtn--ghost outline: actions to REVIEW what AREX left (suggestions, rounds, proposals)
+   The ✨ buttons keep their blue → purple gradient (.tp5-arexbtn): they ASK AREX. */
+.tp5 .tp5-aibtn {
+  display: inline-flex; align-items: center; gap: 6px; border-radius: 6px;
+  background: #E1007A !important; border: 1px solid #E1007A !important; color: #FFFFFF !important;
+  font-weight: 600; cursor: pointer;
+}
+.tp5 .tp5-aibtn:hover:not(:disabled) { background: #C2006A !important; border-color: #C2006A !important; }
+.tp5 .tp5-aibtn--ghost {
+  background: #FFF0F7 !important; border: 1px solid #F7A8CF !important; color: #B0005F !important;
+}
+.tp5 .tp5-aibtn--ghost:hover:not(:disabled) { background: #FFE0EF !important; border-color: #E1007A !important; color: #9A0053 !important; }
+.tp5 .tp5-aibtn:disabled { opacity: .55; cursor: not-allowed; }
+html[data-color-mode='dark'] .tp5 .tp5-aibtn { background: #D1006F !important; border-color: #D1006F !important; }
+html[data-color-mode='dark'] .tp5 .tp5-aibtn--ghost { background: #3A1328 !important; border-color: #8A1F55 !important; color: #FF8FC6 !important; }
+html[data-color-mode='dark'] .tp5 .tp5-aibtn--ghost:hover:not(:disabled) { background: #4A1834 !important; color: #FFB3D8 !important; }

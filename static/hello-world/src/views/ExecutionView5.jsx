@@ -295,7 +295,7 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
           <span className="tp5-arexbadge" aria-hidden="true">✨</span>
           <span><strong>AREX 5.0 preparó un borrador de bug</strong> para este Run.</span>
           <span className="tp5-btnrow">
-            <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={() => ctx.setArexReview && ctx.setArexReview({ issueKey: runKey, run: test, onApplied: () => setArexTick(t => t + 1) })}>Revisar borrador</button>
+            <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.setArexReview && ctx.setArexReview({ issueKey: runKey, run: test, onApplied: () => setArexTick(t => t + 1) })}>Revisar borrador</button>
           </span>
         </div>
       )}

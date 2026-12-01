@@ -169,10 +169,10 @@ export default function ArexDocReview5({ docRef, invoke, addNotification, onClos
             {data.canSetState && doc.state === 'building' && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => setState('ready')}>Listo para revisión</button>}
             {data.canSetState && doc.state === 'ready' && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => setState('building')}>Volver a construcción</button>}
             {data.canReview && doc.state && doc.state !== 'reviewed' && last && last.open === 0 && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => setState('reviewed')}>Marcar revisado</button>}
-            {rounds.length > 0 && data.canReview && <button type="button" className="tp5-btn tp5-btn--primary" disabled={!!busy} onClick={updateReport} title="Con cada ronda el reporte se actualiza solo; este botón lo vuelve a escribir (o lo crea si aún no existe)">{busy === 'confluence' ? 'Guardando…' : data.reportUrl ? 'Actualizar reporte en Confluence' : 'Crear reporte en Confluence'}</button>}
+            {rounds.length > 0 && data.canReview && <button type="button" className="tp5-btn tp5-aibtn" disabled={!!busy} onClick={updateReport} title="Con cada ronda el reporte se actualiza solo; este botón lo vuelve a escribir (o lo crea si aún no existe)">{busy === 'confluence' ? 'Guardando…' : data.reportUrl ? 'Actualizar reporte en Confluence' : 'Crear reporte en Confluence'}</button>}
             {/* v5.18.1: router.open — a plain link does not open from inside the Jira iframe. */}
-            {data.reportUrl && <button type="button" className="tp5-btn tp5-btn--outline" onClick={() => router.open(data.reportUrl).catch(() => {})}>Ver reporte en Confluence ↗</button>}
-            {(data.findings || []).length > 0 && <button type="button" className="tp5-btn tp5-btn--secondary" onClick={copy}>Copiar reporte</button>}
+            {data.reportUrl && <button type="button" className="tp5-btn tp5-aibtn tp5-aibtn--ghost" onClick={() => router.open(data.reportUrl).catch(() => {})}>Ver reporte en Confluence ↗</button>}
+            {(data.findings || []).length > 0 && <button type="button" className="tp5-btn tp5-aibtn tp5-aibtn--ghost" onClick={copy}>Copiar reporte</button>}
             <span style={{ marginLeft: 'auto' }} />
             {doc.state !== 'reviewed' && onAnalyze && <button type="button" className="tp5-arexbtn" onClick={() => { onAnalyze(); onClose(); }}>✨ Analizar avance</button>}
           </div>

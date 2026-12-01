@@ -565,8 +565,8 @@ export default function TraceabilitySlidePanel({ ctx }) {
                 const sug = pend.find(p => p.kind !== 'cases');
                 return (
                   <span className="tp5" style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
-                    {batch && <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={() => openArexItem(itemKeyUpper, 'cases')}>Ver {batch.count || ''} casos propuestos</button>}
-                    {sug && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => openArexItem(itemKeyUpper, sug.kind)}>Revisar sugerencia</button>}
+                    {batch && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => openArexItem(itemKeyUpper, 'cases')}>Ver {batch.count || ''} casos propuestos</button>}
+                    {sug && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => openArexItem(itemKeyUpper, sug.kind)}>Revisar sugerencia</button>}
                     {!isEpic && (
                       <button type="button" className="tp5-arexbtn" title="AREX 5.0 genera casos happy path, negativos y de borde / límite para esta historia; tú eliges cuáles crear y en qué carpeta"
                         onClick={() => askArex(`Genera los casos de prueba de la historia ${itemKeyUpper}: happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto, sin duplicar los que ya tiene, y guarda la propuesta.`, itemKeyUpper)}>✨ Generar casos</button>

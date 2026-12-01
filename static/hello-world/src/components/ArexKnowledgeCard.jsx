@@ -126,13 +126,13 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
           </span>
         ))}
         {canManage && (
-          <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ alignSelf: 'flex-start' }} disabled={!!syncing} onClick={syncAttachments}
+          <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn" style={{ alignSelf: 'flex-start' }} disabled={!!syncing} onClick={syncAttachments}
             title="Lee los adjuntos (Excel, CSV, Word, PDF) de las páginas configuradas y los agrega a la base; vuelve a usarlo cuando un adjunto cambie">
             {syncing || 'Sincronizar adjuntos de las páginas'}
           </button>
         )}
         {canManage && (
-          <label className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ alignSelf: 'flex-start', cursor: uploading ? 'wait' : 'pointer' }}>
+          <label className="tp5-btn tp5-btn--sm tp5-aibtn" style={{ alignSelf: 'flex-start', cursor: uploading ? 'wait' : 'pointer' }}>
             {uploading ? `Leyendo ${uploading}…` : 'Cargar archivo'}
             <input type="file" accept={KB_FILE_ACCEPT} hidden disabled={!!uploading} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; uploadKb(f); }} />
           </label>

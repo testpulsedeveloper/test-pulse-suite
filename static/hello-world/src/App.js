@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.18.1'}`;
+const APP_VERSION = `v${packageJson.version || '5.18.2'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -3062,7 +3062,7 @@ Then el sistema valida la identidad.
               <div className="tp5-arexbanner" role="status">
                 <span className="tp5-arexbadge" aria-hidden="true">✨</span>
                 <span><strong>AREX 5.0 propuso una versión refinada</strong> de este caso con la plantilla del proyecto.</span>
-                <span className="tp5-btnrow"><button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={() => setArexReview({ issueKey: selectedTestCase.key, onApplied: () => { setRepoArexTick(t => t + 1); loadTestCaseDetails(selectedTestCase.id); } })}>Revisar sugerencia</button></span>
+                <span className="tp5-btnrow"><button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => setArexReview({ issueKey: selectedTestCase.key, onApplied: () => { setRepoArexTick(t => t + 1); loadTestCaseDetails(selectedTestCase.id); } })}>Revisar sugerencia</button></span>
               </div>
             )}
             <div className="tp5-subtle tp5-small">

@@ -102,7 +102,7 @@ export default function ArexStaticReview5({ storyKey, invoke, addNotification, o
         {r && (
           <div className="tp5-modal__foot">
             <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => finish(false)}>Descartar</button>
-            {r.findings.length > 0 && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={copy}>Copiar tabla para Confluence</button>}
+            {r.findings.length > 0 && <button type="button" className="tp5-btn tp5-aibtn tp5-aibtn--ghost" disabled={!!busy} onClick={copy}>Copiar tabla para Confluence</button>}
             <span style={{ marginLeft: 'auto' }} />
             <button type="button" className="tp5-btn tp5-btn--primary" disabled={!!busy} onClick={() => finish(true)}>{busy === 'accept' ? 'Guardando…' : 'Aceptar análisis'}</button>
           </div>
