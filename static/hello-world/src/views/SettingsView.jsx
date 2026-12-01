@@ -10,6 +10,7 @@ import TestPulseLoader from '../components/TestPulseLoader';
 import LifecycleEditorsCard from '../components/LifecycleEditorsCard';
 import LifecycleTeamsCard from '../components/LifecycleTeamsCard';
 import ArexTemplatesCard from '../components/ArexTemplatesCard';
+import ArexKnowledgeCard from '../components/ArexKnowledgeCard';
 import FolderHistoryCard from '../components/FolderHistoryCard';
 import Tp5ChipSelect from '../components/Tp5ChipSelect';
 import { isProjectDesignOn } from '../utils/designFlag';
@@ -77,7 +78,7 @@ const TP5_SETTINGS_GROUPS = [
     { id: 'equipos', label: 'Equipos', hint: 'Equipos Dev, QA y UAT para agrupar reportes de hallazgos y filtrar por informador' }
   ] },
   { name: 'Inteligencia artificial', items: [
-    { id: 'arex', label: 'AREX 5.0', hint: 'Plantillas que el agente de Rovo debe seguir al refinar casos, historias y épicas, y al preparar bugs' }
+    { id: 'arex', label: 'AREX 5.0', hint: 'Plantillas que el agente de Rovo debe seguir y base de conocimiento de negocio que consulta y cita' }
   ] },
   { name: 'Respaldo', items: [
     { id: 'historial', label: 'Historial de carpetas', hint: 'Versiones del árbol de carpetas del Repositorio para restaurar una anterior' }
@@ -634,7 +635,11 @@ export default function SettingsView({ ctx }) {
           );
         }
         case 'editores': return <LifecycleEditorsCard v5 projectId={selectedProjectId} addNotification={addNotification} />;
-        case 'arex': return <ArexTemplatesCard projectId={selectedProjectId} addNotification={addNotification} />;
+        case 'arex': return (<>
+          <ArexTemplatesCard projectId={selectedProjectId} addNotification={addNotification} />
+          {/* v5.10.0: business knowledge AREX consults and cites. */}
+          <ArexKnowledgeCard projectId={selectedProjectId} addNotification={addNotification} />
+        </>);
         case 'equipos': return <LifecycleTeamsCard v5 projectId={selectedProjectId} addNotification={addNotification} />;
         case 'historial': return <FolderHistoryCard v5 projectKey={projectKey} projectId={selectedProjectId} addNotification={addNotification} onFoldersChanged={setFolders} />;
         default: return null;

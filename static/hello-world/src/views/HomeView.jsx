@@ -79,7 +79,7 @@ export default function HomeView({ ctx }) {
       .catch(() => { if (!cancelled) setArexItems([]); });
     return () => { cancelled = true; };
   }, [isActive, selectedProjectId, arexTick, arexSignal]);
-  const AREX_KIND = { case: 'Caso', story: 'Historia', epic: 'Épica', bug: 'Bug (Run)', cases: 'Casos generados', backlog: 'Backlog de documento' };
+  const AREX_KIND = { case: 'Caso', story: 'Historia', epic: 'Épica', bug: 'Bug (Run)', cases: 'Casos generados', backlog: 'Backlog de documento', static: 'Análisis estático' };
 
   // Recomputed only when the cycle list changes (not on every App re-render).
   const summary = useMemo(() => buildHomeSummary(testCycles), [testCycles]);

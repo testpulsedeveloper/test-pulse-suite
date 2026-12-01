@@ -35,6 +35,7 @@ import {
   backlogGate, validateBacklogProposal, sourceKind, storageToText, DRAFT_LABEL, GENERATED_LABEL
 } from '../utils/arexTemplates.js';
 import { canEditLifecycle, initiativeKey } from './lifecycleResolvers.js';
+import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC_RESULT_LABELS } from '../utils/arexKnowledge.js';
 
 // v5.8.0: what "generar casos desde una historia" means (sent with the story read).
 const GENERATE_RULES = [
@@ -168,6 +169,9 @@ export async function arexGetIssue(payload) {
       .filter(i => /test|caso|prueba/i.test(String(i.fields?.issuetype?.name || '')) && !/run|ejecuci/i.test(String(i.fields?.issuetype?.name || '')))
       .map(i => ({ key: i.key, summary: i.fields?.summary || '' })).slice(0, 100);
     base.generateRules = GENERATE_RULES;
+    // v5.10.0: static review rules; a story generated from a reviewed document does not need one.
+    base.fromReviewedDocument = (issue.fields?.labels || []).includes(GENERATED_LABEL);
+    base.staticReviewRules = STATIC_RULES;
   }
   // v5.7.2: for a refinement the agent gets, in ONE read, the template and the current content
   // already sorted into its sections, plus the rules of what refining means.
@@ -288,7 +292,7 @@ const BACKLOG_RULES = [
   'Decide el tipo: "epic" si el documento cubre varias capacidades (épica + sus historias hijas); "story" si es un cambio acotado (una sola historia).',
   'Épica: usa la plantilla epic (título "EP-NN: Nombre"). Historias: plantilla story (Como / Quiero / Para, reglas RN-NN numeradas, escenarios "Escenario N." con Dado / Cuando / Entonces).',
   'Toma las reglas, alcances y criterios del documento; lo que no esté en el documento va como "Pendiente de definición". No inventes cifras ni reglas.',
-  'Todo se crea como BORRADOR (pendiente de refinamiento y análisis estático), en el mismo proyecto.',
+  'Todo se crea como BORRADOR pendiente de refinamiento (Definición de Ready), en el mismo proyecto. El análisis estático ya se hizo: es el reporte de hallazgos del documento.',
   'Guarda la propuesta con "Guardar backlog propuesto por AREX" (docRef y proposalJson). Si responde ok:false, corrige y vuelve a guardar.'
 ];
 
@@ -357,6 +361,97 @@ export async function arexSaveBacklog(payload, context) {
   await addPending(projectId, { issueKey: `DOC-${String(doc.deliverableId).toUpperCase()}`, kind: 'backlog', docRef: String(payload.docRef).trim(), summary: `Backlog de "${doc.deliverable.name}"`, count, createdAt: value.createdAt });
   console.log(`[arex] backlog saved doc=${doc.deliverableId} type=${check.proposal.type} items=${count}`);
   return { ok: true, message: `Propuesta guardada (${check.proposal.type === 'epic' ? `1 épica y ${check.proposal.stories.length} historias` : '1 historia'}). La persona la revisa y crea en Test Pulse › Ciclo de vida › 02 Diseñar ("Ver backlog propuesto"); se crea como borrador en el mismo proyecto.` };
+}
+
+// ───────────── v5.10.0: knowledge base + static review ─────────────
+const knowledgeKey = (projectId) => `arexKnowledge_${projectId}`;
+const STATIC_PROP = 'testpulse-arex-static';
+const MAX_KB_PAGES = 25;
+const STATIC_RULES = [
+  'Análisis estático (shift-left) de la historia: revisa ambigüedad, información incompleta, inconsistencias, criterios no verificables, reglas o dependencias faltantes y redacción.',
+  'Cada hallazgo: tipo, impacto (Crítico / Alto / Medio / Bajo), seccion (de la plantilla de historia), evidencia, descripcion y recomendacion.',
+  'EVIDENCIA = cita TEXTUAL de la historia (copia exacta). Para lo que FALTA (Incompleto, Regla faltante, Dependencia no identificada) la evidencia es "(falta)" y seccion indica dónde falta. Test Pulse rechaza citas que no estén en la historia.',
+  'Antes de afirmar algo del negocio, consulta "Consultar base de conocimiento de AREX". Si un hallazgo se basa en una regla de negocio, pon en fuente el título y enlace de la página. Si no hay fuente, no lo afirmes: márcalo como duda (Ambigüedad) y pide definirlo.',
+  'No reescribas la historia ni propongas soluciones técnicas: solo hallazgos y recomendaciones. Si no hay hallazgos, envía un arreglo vacío.',
+  'Guarda con "Guardar análisis estático de AREX" (storyKey y findingsJson). Si responde ok:false, corrige y vuelve a guardar.'
+];
+
+/** Project id of the issue or document the agent is working on. */
+async function projectOfRequest(payload, context) {
+  if (payload?.docRef) { const d = await documentOf(payload.docRef, context); return d.error ? null : projectIdOf(d.ref); }
+  const key = cleanKey(payload?.issueKey || payload?.context?.jira?.issueKey);
+  if (!KEY_RX.test(key)) return null;
+  const issue = await readIssueSafe(key, ['project']);
+  return issue?.fields?.project?.id ? String(issue.fields.project.id) : null;
+}
+
+/** Text of the knowledge-base pages, read AS THE USER on every request (never cached between
+ *  people: someone without access to a page never gets its content). */
+async function knowledgePages(projectId) {
+  const cfg = sanitizeKnowledge(await storage.get(knowledgeKey(projectId)));
+  const ids = [];
+  for (const p of cfg.pages) {
+    const id = pageIdOf(p.url);
+    if (!id || ids.includes(id)) continue;
+    ids.push(id);
+    if (cfg.includeChildren && ids.length < MAX_KB_PAGES) {
+      try {
+        const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${id}/children?limit=25`, { headers: { Accept: 'application/json' } });
+        if (res.ok) ((await res.json()).results || []).forEach(c => { if (c?.id && !ids.includes(String(c.id))) ids.push(String(c.id)); });
+      } catch (_) { /* children are optional */ }
+    }
+  }
+  const pages = [];
+  for (let i = 0; i < Math.min(ids.length, MAX_KB_PAGES); i += 5) {
+    const batch = await Promise.all(ids.slice(i, i + 5).map(async (id) => {
+      try {
+        const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${id}?body-format=storage`, { headers: { Accept: 'application/json' } });
+        if (!res.ok) return null;
+        const page = await res.json();
+        const base = page?._links?.base || '';
+        return { title: String(page?.title || ''), url: `${base}${page?._links?.webui || ''}` || '', text: storageToText(page?.body?.storage?.value || '').slice(0, 80000) };
+      } catch (_) { return null; }
+    }));
+    pages.push(...batch.filter(Boolean));
+  }
+  return { configured: cfg.pages.length, pages };
+}
+
+export async function arexSearchKnowledge(payload, context) {
+  const projectId = await projectOfRequest(payload, context);
+  if (!projectId) return { error: 'Indica issueKey (o docRef) para saber de qué proyecto es la base de conocimiento.' };
+  const question = String(payload?.query || '').trim().slice(0, 300);
+  if (!question) return { error: 'Indica qué buscar (query).' };
+  const { configured, pages } = await knowledgePages(projectId);
+  if (!configured) return { results: [], note: 'El proyecto no tiene base de conocimiento configurada (Configuración › AREX 5.0). No afirmes reglas de negocio sin fuente: márcalas como "Pendiente de definición".' };
+  const results = rankPassages(question, pages, 6);
+  console.log(`[arex] knowledge project=${projectId} pages=${pages.length} results=${results.length}`);
+  return results.length
+    ? { results, note: 'Cita la página (title y url) de lo que uses. Si estas fuentes no responden la pregunta, no lo afirmes.' }
+    : { results: [], note: 'No hay información sobre esto en la base de conocimiento. No lo afirmes: márcalo como "Pendiente de definición".' };
+}
+
+export async function arexSaveStaticReview(payload, context) {
+  const storyKey = cleanKey(payload?.storyKey || payload?.context?.jira?.issueKey);
+  if (!KEY_RX.test(storyKey)) return { ok: false, errors: ['storyKey inválido (ejemplo: CUQ-45).'] };
+  const story = await readIssueSafe(storyKey, ['project', 'issuetype', 'summary', 'description', 'labels'], [RUN_PROP]);
+  if (!story) return { ok: false, errors: [`No encontré ${storyKey} o no tienes permiso para verla.`] };
+  if (kindOf(story) !== 'story') return { ok: false, errors: [`${storyKey} no es una historia de usuario.`] };
+  if ((story.fields?.labels || []).includes(GENERATED_LABEL)) return { ok: false, errors: [`${storyKey} se generó desde un documento revisado: su análisis estático es el reporte de hallazgos del documento. Lo que corresponde es refinarla (Definición de Ready).`] };
+  const projectId = String(story.fields?.project?.id || '');
+  const template = (await projectTemplates(projectId)).story;
+  const storyText = `${story.fields?.summary || ''}\n${adfToAgentText(story.fields?.description)}`;
+  const check = validateStaticReview(payload?.findingsJson, storyText, template.sections.map(x => x.label));
+  if (!check.ok) {
+    console.log(`[arex] static rejected ${storyKey} errors=${check.errors.length}`);
+    return { ok: false, errors: check.errors.slice(0, 25), howToFix: 'Corrige estos puntos (las evidencias deben ser texto exacto de la historia) y vuelve a llamar a "Guardar análisis estático de AREX".' };
+  }
+  const value = { status: 'pending', findings: check.findings, result: check.result, maturity: check.maturity, createdAt: new Date().toISOString(), createdBy: context?.principal?.accountId || context?.accountId || null };
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${storyKey}/properties/${STATIC_PROP}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(value) });
+  if (!res.ok) return { ok: false, errors: [res.status === 403 ? `No tienes permiso para editar ${storyKey}.` : `Jira no guardó el análisis (HTTP ${res.status}).`] };
+  await addPending(projectId, { issueKey: storyKey, kind: 'static', count: check.findings.length, createdAt: value.createdAt });
+  console.log(`[arex] static saved ${storyKey} findings=${check.findings.length} result=${check.result}`);
+  return { ok: true, message: `Análisis estático guardado en ${storyKey}: ${check.findings.length} hallazgo(s), resultado ${check.result}, madurez ${check.maturity} %. La persona lo revisa y acepta en Test Pulse › Ciclo de vida › 03 Construir.` };
 }
 
 /** Stories (and epics) linked to an issue, with their description: the business rules the
@@ -614,14 +709,69 @@ export function registerArexResolvers(resolver) {
     return { success: true };
   });
 
-  // Marks the static analysis of a generated draft as done (removes the draft label), as the user.
+  // Marks the refinement (Definition of Ready) of a generated draft as done (removes the label).
   resolver.define('clearArexDraft', async ({ payload, context }) => {
     const issueKey = cleanKey(payload?.issueKey);
     if (!KEY_RX.test(issueKey)) return { error: 'Clave inválida.' };
-    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ update: { labels: [{ remove: DRAFT_LABEL }] } }) });
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ update: { labels: [{ remove: DRAFT_LABEL }, { remove: 'tp-pendiente-analisis-estatico' }] } }) });
     if (!res.ok) return { error: res.status === 403 ? 'No tienes permiso para editar esta incidencia.' : `Jira no guardó el cambio (HTTP ${res.status}).` };
     console.log(`[arex] draft cleared ${issueKey} by=${context?.accountId || 'unknown'}`);
     return { success: true };
+  });
+
+  // v5.10.0 — knowledge base of the project (Configuración › AREX 5.0).
+  resolver.define('getArexKnowledge', async ({ payload, context }) => {
+    const projectId = await projectIdOf(payload?.projectId);
+    if (!projectId || !(await canAccessProject(projectId, context))) throw new AuthorizationError('FORBIDDEN', 'No tienes acceso a este proyecto.');
+    const [cfg, canManage] = await Promise.all([storage.get(knowledgeKey(projectId)), canAdministerProject(projectId, context)]);
+    return { knowledge: sanitizeKnowledge(cfg), canManage };
+  });
+  resolver.define('saveArexKnowledge', async ({ payload, context }) => {
+    const projectId = await projectIdOf(payload?.projectId);
+    if (!projectId || !(await canAdministerProject(projectId, context))) throw new AuthorizationError('FORBIDDEN', 'Solo un administrador del proyecto puede cambiar la base de conocimiento de AREX.');
+    const clean = sanitizeKnowledge(payload?.knowledge);
+    await storage.set(knowledgeKey(projectId), clean);
+    console.log(`[arex] knowledge saved project=${projectId} pages=${clean.pages.length} by=${context?.accountId || 'unknown'}`);
+    return { knowledge: clean };
+  });
+  // Quick check from Settings: which pages Test Pulse can read for this person, and a sample search.
+  resolver.define('testArexKnowledge', async ({ payload, context }) => {
+    const projectId = await projectIdOf(payload?.projectId);
+    if (!projectId || !(await canAccessProject(projectId, context))) throw new AuthorizationError('FORBIDDEN', 'No tienes acceso a este proyecto.');
+    const { configured, pages } = await knowledgePages(projectId);
+    const q = String(payload?.query || '').trim();
+    return { configured, readable: pages.map(p => ({ title: p.title, url: p.url, chars: p.text.length })), results: q ? rankPassages(q, pages, 4) : [] };
+  });
+
+  // v5.10.0 — static review of a story: read, accept (labels the story with its result) or discard.
+  resolver.define('getArexStaticReview', async ({ payload }) => {
+    const storyKey = cleanKey(payload?.storyKey);
+    if (!KEY_RX.test(storyKey)) return { error: 'Clave inválida.' };
+    const story = await readIssueSafe(storyKey, ['summary'], [STATIC_PROP]);
+    if (!story) return { error: 'No se encontró la historia o no tienes permiso para verla.' };
+    const v = story.properties?.[STATIC_PROP];
+    return { story: { key: story.key, summary: story.fields?.summary || '' }, review: v && v.status === 'pending' ? v : null, last: v || null };
+  });
+  resolver.define('finishArexStaticReview', async ({ payload, context }) => {
+    const storyKey = cleanKey(payload?.storyKey);
+    if (!KEY_RX.test(storyKey)) return { error: 'Clave inválida.' };
+    const story = await readIssueSafe(storyKey, ['project'], [STATIC_PROP]);
+    const v = story?.properties?.[STATIC_PROP];
+    if (!v || v.status !== 'pending') return { error: 'El análisis ya no está pendiente.' };
+    const accept = payload?.accept === true;
+    if (accept) {
+      // The result travels as a label, so 03 Construir shows it without reading properties.
+      const add = STATIC_RESULT_LABELS[v.result];
+      const update = { labels: [...Object.values(STATIC_RESULT_LABELS).filter(l => l !== add).map(l => ({ remove: l })), { add }] };
+      const res = await api.asUser().requestJira(route`/rest/api/3/issue/${storyKey}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ update }) });
+      if (!res.ok) return { error: res.status === 403 ? 'No tienes permiso para editar esta historia.' : `Jira no guardó el resultado (HTTP ${res.status}).` };
+      await api.asUser().requestJira(route`/rest/api/3/issue/${storyKey}/properties/${STATIC_PROP}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ ...v, status: 'accepted', acceptedAt: new Date().toISOString(), acceptedBy: context?.accountId || null }) });
+    } else {
+      await api.asUser().requestJira(route`/rest/api/3/issue/${storyKey}/properties/${STATIC_PROP}`, { method: 'DELETE' }).catch(() => null);
+    }
+    await removePending(String(story.fields?.project?.id || ''), storyKey).catch(() => null);
+    console.log(`[arex] static ${accept ? 'accepted' : 'discarded'} ${storyKey} result=${v.result} by=${context?.accountId || 'unknown'}`);
+    return { success: true, result: v.result };
   });
 
   // v5.8.0 — the batch of generated cases of a story, with a preview (ADF) of each case.

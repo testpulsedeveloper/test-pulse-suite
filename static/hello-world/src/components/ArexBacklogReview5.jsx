@@ -57,7 +57,7 @@ export default function ArexBacklogReview5({ docRef, invoke, addNotification, on
       const res = await invoke('createArexBacklog', { docRef, withEpic, storyIndexes: [...picked] });
       if (!res || res.error) throw new Error(res?.error || 'No se pudo crear el backlog.');
       const keys = [res.epic, ...(res.stories || [])].filter(Boolean);
-      addNotification({ type: res.warning ? 'warning' : 'success', title: `Backlog creado: ${keys.join(', ')}`, description: res.warning || 'Quedó como borrador (pendiente de refinamiento y análisis estático) en 03 Construir de la iniciativa.' });
+      addNotification({ type: res.warning ? 'warning' : 'success', title: `Backlog creado: ${keys.join(', ')}`, description: res.warning || 'Quedó como borrador pendiente de refinamiento (DoR) en 03 Construir de la iniciativa.' });
       onDone && onDone(res);
       onClose();
     } catch (err) {
@@ -92,7 +92,7 @@ export default function ArexBacklogReview5({ docRef, invoke, addNotification, on
           {p && (
             <div className="tp5-arexcases">
               <div className="tp5-arexbanner">
-                Se creará en el <strong>mismo proyecto</strong> como <strong>borrador</strong> (etiqueta <code>tp-pendiente-analisis-estatico</code>), ligado al documento y agregado a 03 Construir. Después: ✨ Refinar → análisis estático → ✨ Generar casos.
+                Se creará en el <strong>mismo proyecto</strong> como <strong>borrador</strong> pendiente de refinamiento (etiquetas <code>tp-generado-de-documento</code> y <code>tp-pendiente-refinamiento</code>), ligado al documento y agregado a 03 Construir. Su análisis estático ya es el reporte de hallazgos del documento. Después: ✨ Refinar → Refinamiento completado (DoR) → ✨ Generar casos.
               </div>
               {p.type === 'epic' ? (
                 <>

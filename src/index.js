@@ -61,7 +61,7 @@ import { registerBugSeverityResolvers } from './resolvers/bugSeverityResolvers.j
 import { registerBugCreateResolvers } from './resolvers/bugCreateResolvers.js';
 import { registerArexResolvers } from './resolvers/arexResolvers.js';
 // v5.7.0: handlers of the AREX 5.0 Rovo actions (declared as functions in manifest.yml).
-export { arexGetTemplate, arexGetIssue, arexSaveSuggestion, arexSaveCaseBatch, arexGetDocument, arexSaveBacklog } from './resolvers/arexResolvers.js';
+export { arexGetTemplate, arexGetIssue, arexSaveSuggestion, arexSaveCaseBatch, arexGetDocument, arexSaveBacklog, arexSearchKnowledge, arexSaveStaticReview } from './resolvers/arexResolvers.js';
 import { mergeClosure } from './utils/cycleClosure.js';
 import { keepLinkedBug } from './utils/bugLinks.js';
 import { registerBugResolvers } from './resolvers/bugResolvers.js';

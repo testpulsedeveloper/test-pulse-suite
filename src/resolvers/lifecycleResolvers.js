@@ -51,8 +51,9 @@ const cachedFor = createShortCache();
 
 // The five phases of the framework, in order. The ids are stored; the labels live in the UI.
 export const LIFECYCLE_PHASES = ['plan', 'design', 'build', 'execute', 'release'];
-// v5.9.0: label of the epics / stories AREX 5.0 created from a document (pending static analysis).
-const AREX_DRAFT_LABEL = 'tp-pendiente-analisis-estatico';
+// v5.10.0: label of the epics / stories AREX 5.0 created from a reviewed document, pending
+// refinement against the Definition of Ready (their static analysis was the findings report).
+const AREX_DRAFT_LABEL = 'tp-pendiente-refinamiento';
 
 const DELIVERABLE_STATUSES = ['pending', 'in_progress', 'delivered'];
 const MAX_INITIATIVES = 100;
@@ -628,7 +629,12 @@ async function computeProgress(epicKeys, storyKeys = [], teamByAccount = new Map
   // `runs` (v4.22.0) are the executions of the epic's test cases: they give its general status.
   // v4.27.0: `storyList` = the epic's stories one by one (key, title, status, test cases and the
   // executions of those cases), so phase 03 can open an epic and point at stories WITHOUT cases.
-  const isDraft = (issue) => (issue?.fields?.labels || []).includes(AREX_DRAFT_LABEL);
+  // The v5.9.0 label (tp-pendiente-analisis-estatico) still counts, for drafts created with it.
+  const isDraft = (issue) => (issue?.fields?.labels || []).some(l => l === AREX_DRAFT_LABEL || l === 'tp-pendiente-analisis-estatico');
+  // v5.10.0: origin (generated from a reviewed document) and result of the accepted static review.
+  const fromDoc = (issue) => (issue?.fields?.labels || []).includes('tp-generado-de-documento');
+  const AE = { 'tp-ae-apta': 'Apta', 'tp-ae-con-observaciones': 'Apta con observaciones', 'tp-ae-no-apta': 'No apta' };
+  const aeOf = (issue) => { const l = (issue?.fields?.labels || []).find(x => AE[x]); return l ? AE[l] : ''; };
   const epicMap = new Map(epicKeys.map(key => [key, { key, summary: epicTitles.get(key) || '', reporter: reporterOf(epicIssuesByKey.get(key)), draft: isDraft(epicIssuesByKey.get(key)), stories: 0, storiesWithCases: 0, cases: 0, runs: noRuns(), storyList: [] }]));
   // v4.24.0: one entry per story without epic, in the order they were added. A story the user
   // cannot see (or that was deleted) still appears, with zeros, so it can be removed.
@@ -666,10 +672,12 @@ async function computeProgress(epicKeys, storyKeys = [], teamByAccount = new Map
       loose.status = text(story?.fields?.status?.name, 40);
       loose.reporter = reporterOf(story);
       loose.draft = isDraft(story);
+      loose.fromDoc = fromDoc(story);
+      loose.ae = aeOf(story);
     }
     const group = epic || loose;
     const storyEntry = group && epic
-      ? { key: story.key, summary: text(story?.fields?.summary, 160), status: text(story?.fields?.status?.name, 40), draft: isDraft(story), cases: 0, uatCases: 0, runs: noRuns() }
+      ? { key: story.key, summary: text(story?.fields?.summary, 160), status: text(story?.fields?.status?.name, 40), draft: isDraft(story), fromDoc: fromDoc(story), ae: aeOf(story), cases: 0, uatCases: 0, runs: noRuns() }
       : null;
     if (storyEntry) epic.storyList.push(storyEntry);
     const targets = [group, storyEntry].filter(Boolean);

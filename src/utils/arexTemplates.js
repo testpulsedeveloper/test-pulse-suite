@@ -467,10 +467,13 @@ export function dataRowCount(template, sections) {
 // After a document is reviewed (02 Diseñar), AREX reads the SOURCE document (Confluence or Google
 // Drive) and proposes the backlog: an epic with its child stories, or a single story when the
 // change is small. Everything is created in the SAME Jira project as a DRAFT (label below), to be
-// refined and statically analysed before test cases are generated.
+// refined (Definition of Ready) before test cases are generated. Its static analysis is the
+// document's findings report, already closed when the backlog is generated.
 
-export const DRAFT_LABEL = 'tp-pendiente-analisis-estatico';
-export const GENERATED_LABEL = 'tp-generado-arex';
+// v5.10.0: what is generated from a REVIEWED document already passed its static analysis (the
+// findings report, in 02 Diseñar). It is born pending REFINEMENT against the Definition of Ready.
+export const DRAFT_LABEL = 'tp-pendiente-refinamiento';
+export const GENERATED_LABEL = 'tp-generado-de-documento';
 const MAX_BACKLOG_STORIES = 15;
 
 /** 'confluence' | 'drive' | null — where the source document lives. */

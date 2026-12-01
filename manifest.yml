@@ -31,6 +31,7 @@ modules:
         - Revisa la historia CUQ-45 y propón reglas, NFRs y dependencias
         - Prepara el borrador de bug del Test Run fallido CUQ-678
         - Genera los casos de prueba de la historia CUQ-45 (happy path, negativos y borde)
+        - Haz el análisis estático de la historia CUQ-45
       actions:
         - arex-get-issue
         - arex-get-template
@@ -38,6 +39,8 @@ modules:
         - arex-save-case-batch
         - arex-get-document
         - arex-save-backlog
+        - arex-search-knowledge
+        - arex-save-static-review
   action:
     - key: arex-get-issue
       name: Leer incidencia para AREX
@@ -137,6 +140,44 @@ modules:
           type: string
           required: true
           description: '{"type":"epic","epic":{"summary","sections"},"stories":[{"summary","sections"}]} o {"type":"story","story":{"summary","sections"}}, con los ids de las plantillas.'
+    # v5.10.0: grounding (project knowledge base) and static review of a story.
+    - key: arex-search-knowledge
+      name: Consultar base de conocimiento de AREX
+      function: arexSearchKnowledge
+      actionVerb: GET
+      description: Busca en la base de conocimiento de negocio del proyecto (páginas de Confluence configuradas en Test Pulse) y devuelve fragmentos con su página y enlace para citarlos. Úsala antes de afirmar reglas de negocio.
+      inputs:
+        query:
+          title: Qué buscar
+          type: string
+          required: true
+          description: Pregunta o términos de negocio a buscar.
+        issueKey:
+          title: Clave de la incidencia
+          type: string
+          required: false
+          description: Incidencia en la que trabajas (para usar la base de su proyecto).
+        docRef:
+          title: Referencia del documento
+          type: string
+          required: false
+          description: Referencia TPDOC:… cuando trabajas con un documento revisado.
+    - key: arex-save-static-review
+      name: Guardar análisis estático de AREX
+      function: arexSaveStaticReview
+      actionVerb: UPDATE
+      description: Guarda el análisis estático (hallazgos) de una historia como propuesta para revisión en Test Pulse. Cada evidencia debe ser texto exacto de la historia; si responde ok false, corrige y vuelve a llamarla.
+      inputs:
+        storyKey:
+          title: Clave de la historia
+          type: string
+          required: true
+          description: Historia analizada, por ejemplo CUQ-45.
+        findingsJson:
+          title: Hallazgos (JSON)
+          type: string
+          required: true
+          description: 'Arreglo [{"tipo","impacto","seccion","evidencia","descripcion","recomendacion","fuente"}]; vacío si no hay hallazgos.'
   scheduledTrigger:
     - key: automated-report-trigger
       function: scheduledReportHandler
@@ -208,6 +249,10 @@ modules:
       handler: index.arexGetDocument
     - key: arexSaveBacklog
       handler: index.arexSaveBacklog
+    - key: arexSearchKnowledge
+      handler: index.arexSearchKnowledge
+    - key: arexSaveStaticReview
+      handler: index.arexSaveStaticReview
     - key: scheduledReportHandler
       handler: index.scheduledReportHandler
     - key: mobileUploadHandler

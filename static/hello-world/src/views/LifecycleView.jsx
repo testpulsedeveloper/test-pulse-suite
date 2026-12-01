@@ -568,37 +568,52 @@ const LifecycleView = ({ ctx }) => {
     const n = arexOpenNotice(await openArexChat(prompt)); if (n) addNotification(n);
     return undefined;
   };
-  /** v5.9.0: "Borrador" mark of an epic / story created by AREX, and the button that closes the
-   *  static analysis (removes the draft label in Jira). Generating cases is meant to wait for it. */
+  /** v5.10.0: "Borrador" mark of an epic / story AREX created from a REVIEWED document. Its static
+   *  analysis was the document's findings report; what is left is the refinement against the
+   *  Definition of Ready. The button removes the draft label in Jira. */
   const draftMark = (item) => {
     if (!ctx.newDesign || !item?.draft) return null;
     return (
       <span className="tp5-arexrow" style={{ flex: '0 0 auto' }}>
-        <span className="tp5-loz tp5-loz--warning" title="Creado por AREX 5.0 desde un documento: refínalo y haz su análisis estático antes de generar casos">BORRADOR · ANÁLISIS ESTÁTICO PENDIENTE</span>
+        <span className="tp5-loz tp5-loz--warning" title="Creado por AREX 5.0 desde un documento revisado (su análisis estático es el reporte de hallazgos). Falta refinarlo contra la Definición de Ready antes de generar casos.">BORRADOR · PENDIENTE DE REFINAMIENTO</span>
         {canEdit && (
           <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm"
             onClick={async () => {
               const res = await invoke('clearArexDraft', { issueKey: item.key }).catch(err => ({ error: err?.message || String(err) }));
               if (res?.error) { addNotification({ type: 'error', title: 'No se pudo marcar', description: res.error }); return; }
-              addNotification({ type: 'success', title: `${item.key}: análisis estático completado`, description: 'Ya no es borrador; puedes generar sus casos de prueba.' });
+              addNotification({ type: 'success', title: `${item.key}: refinamiento completado`, description: 'Cumple la Definición de Ready; ya puedes generar sus casos de prueba.' });
               reloadAll();
-            }}>Análisis estático completado</button>
+            }}>Refinamiento completado (DoR)</button>
         )}
       </span>
     );
   };
 
+  /** v5.10.0: result of the accepted static review of a story (label in Jira). */
+  const AE_TONE = { 'Apta': 'success', 'Apta con observaciones': 'warning', 'No apta': 'danger' };
+  const aeMark = (item) => (ctx.newDesign && item?.ae
+    ? <span className={`tp5-loz tp5-loz--${AE_TONE[item.ae] || 'neutral'}`} style={{ flex: '0 0 auto' }} title="Resultado del análisis estático aceptado">AE: {String(item.ae).toUpperCase()}</span>
+    : null);
+
   /** ✨ buttons of one epic / story row. */
-  const arexActions = (key, isEpic) => {
+  const arexActions = (key, isEpic, item) => {
     if (!ctx.newDesign || !key) return null;
     const k = String(key).toUpperCase();
     const pend = arexPending.filter(p => p.issueKey === k);
     const batch = pend.find(p => p.kind === 'cases');
-    const sug = pend.find(p => p.kind !== 'cases');
+    const stat = pend.find(p => p.kind === 'static');
+    const sug = pend.find(p => p.kind !== 'cases' && p.kind !== 'static');
     const done = () => setArexTick(t => t + 1);
     return (
       <span className="tp5-arexrow" style={{ flex: '0 0 auto' }}>
         {batch && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={() => ctx.openArexItem(k, 'cases', done)}>Ver {batch.count || ''} casos propuestos</button>}
+        {stat && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" onClick={() => ctx.openArexItem(k, 'static', done)}>Ver análisis estático ({stat.count || 0})</button>}
+        {/* v5.10.0: shift-left static review, only for stories that do NOT come from a reviewed
+            document (those were analysed in the document's findings report). */}
+        {!isEpic && item && !item.fromDoc && !item.draft && !stat && (
+          <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title="AREX 5.0 hace un primer análisis estático de la historia (ambigüedad, faltantes, inconsistencias, criterios no verificables), con evidencia textual y consultando la base de conocimiento"
+            onClick={() => askArex(`Haz el análisis estático de la historia ${k}: léela, consulta la base de conocimiento del proyecto, registra los hallazgos con evidencia textual y guárdalo.`, k)}>✨ Análisis estático</button>
+        )}
         {sug && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => ctx.openArexItem(k, sug.kind, done)}>Revisar sugerencia</button>}
         {!isEpic && (
           <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title="AREX 5.0 genera casos happy path, negativos y de borde / límite para esta historia; tú eliges cuáles crear y en qué carpeta"
@@ -1396,7 +1411,8 @@ const LifecycleView = ({ ctx }) => {
           {story.uatCases > 0 && <span style={{ flex: '0 0 auto', ...styles.muted }}>{story.uatCases} UAT</span>}
           <StateTag runs={story.runs || noRuns} />
           {draftMark(story)}
-          {arexActions(story.key, false)}
+          {aeMark(story)}
+          {arexActions(story.key, false, story)}
         </div>
       ));
     };
@@ -1428,7 +1444,8 @@ const LifecycleView = ({ ctx }) => {
         {groupMode !== 'user' && item.reporter?.displayName && <span style={{ flex: '0 0 auto', ...styles.muted }}>Informador: {item.reporter.displayName}</span>}
         <StateTag runs={item.runs || noRuns} />
         {draftMark(item)}
-        {arexActions(item.key, isEpic)}
+        {!isEpic && aeMark(item)}
+        {arexActions(item.key, isEpic, item)}
         {canEdit && (
           <button type="button" style={{ ...styles.linkBtn, color: '#AE2A19' }} disabled={!!busy}
             onClick={() => handleRemoveKey(initiative, isEpic ? 'epicKeys' : 'storyKeys', item.key)}>Quitar</button>
