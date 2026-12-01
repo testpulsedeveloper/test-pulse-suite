@@ -30,7 +30,7 @@ import GoNoGoCard from '../components/GoNoGoCard';
 import { summarizeInitiative } from '../utils/initiativeSummary';
 import { openArexChat, arexOpenNotice } from '../utils/arex';
 import { backlogGate } from '../utils/arexGate';
-import { extractDocText, extractKbText, DOC_FILE_ACCEPT } from '../utils/docTextExtract';
+import { extractDocText, extractKbText, DOC_FILE_ACCEPT, KB_FILE_ACCEPT } from '../utils/docTextExtract';
 import { listPageAttachments, downloadAttachment, pageIdOfUrl, withTimeout } from '../utils/confluenceAttachments';
 
 const PHASES = [
@@ -727,7 +727,23 @@ const LifecycleView = ({ ctx }) => {
     : null);
 
   /** ✨ buttons of one epic / story row. */
-  const arexActions = (key, isEpic, item) => {
+  // v5.17.0: attach the SOURCE document of an epic / story without epic and refine against it.
+  const [sourcing, setSourcing] = useState('');
+  const refineWithSource = async (key, isEpic, file) => {
+    if (!file) return;
+    setSourcing(key);
+    try {
+      const { text, truncated } = await withTimeout(extractKbText(file), 90000, `Leer "${file.name}"`);
+      const res = await invoke('saveArexRefSource', { issueKey: key, text, filename: file.name });
+      if (!res || res.error) throw new Error(res?.error || 'No se guardó el documento.');
+      addNotification({ type: 'success', title: `Documento fuente adjuntado a ${key}`, description: `${text.length.toLocaleString('es-MX')} caracteres${truncated ? ' (los primeros 200 mil)' : ''}. Se abre AREX para refinar contra ese documento.` });
+      askArex(`Refina la ${isEpic ? 'épica' : 'historia'} ${key} usando su documento fuente (sourceDocument): léelo completo, agrega los criterios de aceptación, reglas y alcance que el documento tiene y la incidencia no, conserva lo existente y guarda la sugerencia.`, key);
+    } catch (err) {
+      addNotification({ type: 'error', title: 'No se pudo adjuntar el documento', description: err?.message || String(err) });
+    } finally { setSourcing(''); }
+  };
+
+  const arexActions = (key, isEpic, item, canSource = false) => {
     if (!ctx.newDesign || !key) return null;
     const k = String(key).toUpperCase();
     const pend = arexPending.filter(p => p.issueKey === k);
@@ -749,6 +765,13 @@ const LifecycleView = ({ ctx }) => {
         {!isEpic && (
           <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title="AREX 5.0 genera casos happy path, negativos y de borde / límite para esta historia; tú eliges cuáles crear y en qué carpeta"
             onClick={() => askArex(`Genera los casos de prueba de la historia ${k}: happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto, sin duplicar los que ya tiene, y guarda la propuesta.`, k)}>✨ Generar casos</button>
+        )}
+        {canSource && (
+          <label className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ cursor: sourcing ? 'wait' : 'pointer' }}
+            title="Adjunta el documento fuente (.docx, .pdf, .xlsx…) y AREX refina comparando contra él: agrega los criterios, reglas y alcance que falten. Si se generó desde un documento revisado, ✨ Refinar ya lo usa.">
+            {sourcing === String(key).toUpperCase() ? 'Leyendo documento…' : 'Refinar con documento'}
+            <input type="file" accept={KB_FILE_ACCEPT} hidden disabled={!!sourcing} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; refineWithSource(String(key).toUpperCase(), isEpic, f); }} />
+          </label>
         )}
         <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title={`AREX 5.0 refina la ${isEpic ? 'épica' : 'historia'} con la plantilla del proyecto`}
           onClick={() => askArex(`Refina la ${isEpic ? 'épica' : 'historia'} ${k}: léela, conserva su contenido, ajústala a la plantilla del proyecto y guarda la sugerencia.`, k)}>✨ Refinar</button>
@@ -1587,7 +1610,7 @@ const LifecycleView = ({ ctx }) => {
         <StateTag runs={item.runs || noRuns} />
         {draftMark(item)}
         {!isEpic && aeMark(item)}
-        {arexActions(item.key, isEpic, item)}
+        {arexActions(item.key, isEpic, item, true)}
         {canEdit && (
           <button type="button" style={{ ...styles.linkBtn, color: '#AE2A19' }} disabled={!!busy}
             onClick={() => handleRemoveKey(initiative, isEpic ? 'epicKeys' : 'storyKeys', item.key)}>Quitar</button>

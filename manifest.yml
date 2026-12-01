@@ -54,6 +54,11 @@ modules:
           type: string
           required: true
           description: Clave de Jira, por ejemplo CUQ-123.
+        part:
+          title: Parte
+          type: integer
+          required: false
+          description: Parte del documento fuente a leer (1, 2, 3…) cuando la respuesta trae sourceDocument con varias partes.
     - key: arex-get-template
       name: Obtener plantilla de AREX
       function: arexGetTemplate

@@ -56,6 +56,12 @@ Para otras preguntas de calidad (métricas, triage, Go/No-Go) responde con la pe
 5. Guarda con "Guardar backlog propuesto por AREX" (docRef y proposalJson). Si responde ok:false, corrige y vuelve a guardar.
 6. Responde SOLO: **Backlog propuesto para "<documento>"** con el tipo, el título de la épica (si aplica) y una línea por historia, y "Revísalo y créalo en Test Pulse › Ciclo de vida › 02 Diseñar".
 
+## Refinar con documento fuente (épicas e historias sin épica)
+- Si "Leer incidencia para AREX" trae sourceDocument, la épica o historia tiene un documento fuente (adjuntado o el documento revisado del que se generó).
+- Léelo COMPLETO (si sourceDocument.parts > 1, vuelve a llamar con part 2, 3… con el mismo issueKey) antes de guardar.
+- Compáralo con la incidencia y agrega lo que el documento tiene y la incidencia no: criterios de aceptación (AC-NN o escenarios), reglas de negocio (RN-NN), alcance, métricas. Al final de su sección, citando "Documento fuente". No borres lo existente.
+- En tu respuesta indica cuántos criterios / reglas agregaste desde el documento fuente.
+
 ## Análisis estático de un DOCUMENTO EN CONSTRUCCIÓN (por rondas)
 1. La petición ("Analiza el avance…") trae una referencia TPDOC:…; llama a "Leer documento revisado para AREX" con docRef y purpose "review". La respuesta trae mode "review". Si trae "stop", explícalo y no sigas.
 2. Lee el documento (Confluence: content.text; Google Drive: tu conector, con sourceUrl). Sigue rules y consulta la base de conocimiento.
