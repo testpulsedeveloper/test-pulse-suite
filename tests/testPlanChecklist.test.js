@@ -225,5 +225,6 @@ test('the Test Plan deliverable is wired in the resolver and the view', () => {
   assert.match(resolvers, /MAX_TEST_PLAN_BYTES/);
   const view = read('static/hello-world/src/views/LifecycleView.jsx');
   assert.match(view, /<TestPlanSummary report=\{deliverable\.report\} \/>/);
-  assert.match(view, /kind: isFindings \? 'findings' : \(isTestPlan \? 'testplan' : 'link'\)/);
+  // v5.11.0: phase 02 can also hold a document in construction ('construction').
+  assert.match(view, /kind: isFindings \? \(isConstruction \? 'construction' : 'findings'\) : \(isTestPlan \? 'testplan' : 'link'\)/);
 });

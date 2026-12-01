@@ -127,7 +127,9 @@ function sanitizeDeliverable(raw, stored, accountId) {
   const url = safeUrl(raw?.url);
   // 'findings' = Shift-Left report read from Confluence; 'testplan' = Test Plan workbook attached
   // to a Jira issue and checked against the 17 standard elements; 'link' = any other document.
-  const kind = ['findings', 'testplan'].includes(raw?.kind) ? raw.kind : 'link';
+  // v5.11.0: 'construction' = a document still being written (PO, Technical, Infra…) that AREX
+  // 5.0 analyses in rounds; it becomes a 'findings' deliverable once its report is in Confluence.
+  const kind = ['findings', 'testplan', 'construction'].includes(raw?.kind) ? raw.kind : 'link';
   const clean = {
     id: isSafeId(raw?.id) ? String(raw.id) : newId(),
     kind,
@@ -147,7 +149,15 @@ function sanitizeDeliverable(raw, stored, accountId) {
   };
   // v5.9.0: link to the SOURCE document that was reviewed (Confluence or Google Drive). AREX 5.0
   // reads it to propose the backlog; `url` above is the findings report page.
-  if (kind === 'findings') clean.sourceUrl = safeUrl(raw?.sourceUrl);
+  if (kind === 'findings' || kind === 'construction') clean.sourceUrl = safeUrl(raw?.sourceUrl);
+  if (kind === 'construction') {
+    // Areas that write the document. Its state (building / ready / reviewed) is NEVER taken from
+    // the browser: only the setConstructionState resolver changes it (editors and POs).
+    const AREAS = ['PO', 'Técnico', 'Infra', 'UAT', 'Negocio', 'QA'];
+    clean.areas = (Array.isArray(raw?.areas) ? raw.areas : []).map(String).filter(a => AREAS.includes(a));
+    clean.docState = ['building', 'ready', 'reviewed'].includes(stored?.docState) ? stored.docState : 'building';
+    if (stored?.docStateBy) { clean.docStateBy = stored.docStateBy; clean.docStateAt = stored.docStateAt; }
+  }
   // Keep the last report read from Confluence only while the link still points to the same page.
   if (kind === 'findings' && stored?.report && stored.url === url) {
     clean.report = compactReport(stored.report);

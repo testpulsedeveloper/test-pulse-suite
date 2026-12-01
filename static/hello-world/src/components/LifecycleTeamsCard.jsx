@@ -27,7 +27,9 @@ import { invoke } from '../utils/queryClient';
 export const LIFECYCLE_TEAM_OPTIONS = [
   { id: 'dev', label: 'Dev' },
   { id: 'qa', label: 'QA' },
-  { id: 'uat', label: 'UAT' }
+  { id: 'uat', label: 'UAT' },
+  // v5.11.0: Product Owners (they can mark documents in construction as "Listo para revisión").
+  { id: 'po', label: 'PO' }
 ];
 
 // Same look as the other Settings cards (they share these CSS variables).

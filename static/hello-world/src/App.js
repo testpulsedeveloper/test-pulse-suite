@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '5.10.0'}`;
+const APP_VERSION = `v${packageJson.version || '5.11.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -72,6 +72,7 @@ import ArexReview5 from './components/ArexReview5';
 import ArexCasesReview5 from './components/ArexCasesReview5';
 import ArexBacklogReview5 from './components/ArexBacklogReview5';
 import ArexStaticReview5 from './components/ArexStaticReview5';
+import ArexDocReview5 from './components/ArexDocReview5';
 import { openArexChat, arexPrompts, arexOpenNotice } from './utils/arex';
 // v4.23.0: form to create and edit Test Cases inside Design (replaces Jira's own screens).
 const TestCaseEditor = React.lazy(() => import('./components/TestCaseEditor'));
@@ -7707,6 +7708,7 @@ Then el sistema valida la identidad.
   const [arexCases, setArexCases] = useState(null);
   const [arexBacklog, setArexBacklog] = useState(null); // v5.9.0: { docRef, onDone }
   const [arexStatic, setArexStatic] = useState(null);   // v5.10.0: { storyKey, onDone }
+  const [arexDoc, setArexDoc] = useState(null);         // v5.11.0: { docRef, onDone, onAnalyze }
   const [arexPending, setArexPending] = useState([]);
   const [arexPendingTick, setArexPendingTick] = useState(0);
   // Pending proposals are read when a story / epic panel opens (one light call).
@@ -7718,11 +7720,16 @@ Then el sistema valida la identidad.
       .catch(() => { if (!cancelled) setArexPending([]); });
     return () => { cancelled = true; };
   }, [newDesign, selectedTraceabilityItem?.key, selectedProjectId, arexPendingTick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const openArexItem = (issueKey, kind, onDone) => {
+  const openArexItem = (issueKey, kind, onDone, onAnalyze) => {
     const done = () => { setArexPendingTick(t => t + 1); if (onDone) onDone(); };
     if (kind === 'cases') setArexCases({ storyKey: issueKey, onDone: done });
     else if (kind === 'backlog') setArexBacklog({ docRef: issueKey, onDone: done });
     else if (kind === 'static') setArexStatic({ storyKey: issueKey, onDone: done });
+    else if (kind === 'docreview' || kind === 'docready') {
+      // Rounds of a document in construction; "Analizar avance" opens AREX with the reference.
+      const id = String(issueKey).split(':').pop();
+      setArexDoc({ docRef: issueKey, onDone: done, onAnalyze: onAnalyze || (() => askArex(`Analiza el avance del documento en construcción ${issueKey}: léelo, consulta la base de conocimiento, revisa los hallazgos abiertos de la ronda anterior y guarda la nueva ronda.`, `DOC-${id.toUpperCase()}`)) });
+    }
     else setArexReview({ issueKey, onApplied: done });
   };
   // v5.8.3: after a ✨ button, Test Pulse WAITS for AREX's answer: it checks every 8 seconds (for
@@ -7755,8 +7762,8 @@ Then el sistema valida la identidad.
             setRepoArexTick(n => n + 1);
             addNotification({
               type: 'success',
-              title: item.kind === 'cases' ? `AREX 5.0 propuso ${item.count || ''} casos para ${key}` : item.kind === 'bug' ? `AREX 5.0 preparó el borrador de bug de ${key}` : item.kind === 'backlog' ? 'AREX 5.0 propuso el backlog del documento' : item.kind === 'static' ? `AREX 5.0 terminó el análisis estático de ${key}` : `AREX 5.0 dejó una sugerencia para ${key}`,
-              description: item.kind === 'cases' ? 'Ábrela con "Ver casos propuestos" para elegir cuáles crear y la carpeta.' : item.kind === 'backlog' ? 'Ábrela en Ciclo de vida › 02 Diseñar con "Ver backlog propuesto".' : item.kind === 'static' ? `${item.count || 0} hallazgo(s). Ábrelo con "Ver análisis estático" en Ciclo de vida › 03 Construir.` : 'Ábrela con "Revisar sugerencia" para decidir si se aplica.'
+              title: item.kind === 'cases' ? `AREX 5.0 propuso ${item.count || ''} casos para ${key}` : item.kind === 'bug' ? `AREX 5.0 preparó el borrador de bug de ${key}` : item.kind === 'backlog' ? 'AREX 5.0 propuso el backlog del documento' : item.kind === 'static' ? `AREX 5.0 terminó el análisis estático de ${key}` : item.kind === 'docreview' ? `AREX 5.0 terminó la ${String(item.summary || 'ronda').toLowerCase()}` : `AREX 5.0 dejó una sugerencia para ${key}`,
+              description: item.kind === 'cases' ? 'Ábrela con "Ver casos propuestos" para elegir cuáles crear y la carpeta.' : item.kind === 'backlog' ? 'Ábrela en Ciclo de vida › 02 Diseñar con "Ver backlog propuesto".' : item.kind === 'static' ? `${item.count || 0} hallazgo(s). Ábrelo con "Ver análisis estático" en Ciclo de vida › 03 Construir.` : item.kind === 'docreview' ? `${item.count || 0} hallazgo(s) abiertos. Ábrela con "Ver rondas" en Ciclo de vida › 02 Diseñar.` : 'Ábrela con "Revisar sugerencia" para decidir si se aplica.'
             });
             return;
           }
@@ -9315,6 +9322,16 @@ Then el sistema valida la identidad.
             if (selectedCycle?.id) await invoke('linkBugToTest', { testCaseId: selectedCycle.id, bugKey: key, config: projectConfig }).catch(() => {});
           }}
           onOpenJiraForm={() => { const t = bugReport.test; setBugReport(null); openJiraBugModal(t || {}); }}
+        />
+      )}
+      {arexDoc && newDesign && (
+        <ArexDocReview5
+          docRef={arexDoc.docRef}
+          invoke={invoke}
+          addNotification={addNotification}
+          onClose={() => { setArexDoc(null); if (arexDoc.onDone) arexDoc.onDone(); }}
+          onAnalyze={arexDoc.onAnalyze}
+          onChanged={() => { setArexSignal(n => n + 1); setLifecycleRefreshSignal(n => n + 1); }}
         />
       )}
       {arexStatic && newDesign && (

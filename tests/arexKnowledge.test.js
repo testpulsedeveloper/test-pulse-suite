@@ -61,3 +61,38 @@ test('no findings means Apta with full maturity', () => {
   assert.equal(r.result, 'Apta');
   assert.equal(r.maturity, 100);
 });
+
+// ── v5.11.0: document in construction, analysed in rounds ──
+import { validateDocReview, mergeRound, reportTables } from '../src/utils/arexKnowledge.js';
+const DOC = 'Alcance: el sistema permite devoluciones con ticket. Reglas: el reembolso se hace en 48 horas hábiles.';
+const F = (over) => ({ tipo: 'Ambigüedad', impacto: 'Medio', area: 'PO', seccion: 'Reglas', evidencia: 'el reembolso se hace en 48 horas', descripcion: 'd', recomendacion: 'r', ...over });
+
+test('document review: evidence checked against Confluence text, area required, Drive = not verified', () => {
+  assert.equal(validateDocReview([F()], DOC).ok, true);
+  assert.match(validateDocReview([F({ evidencia: 'texto que no existe en el documento' })], DOC).errors.join(' '), /no aparece en el documento/);
+  assert.match(validateDocReview([F({ area: 'Ventas' })], DOC).errors.join(' '), /area/);
+  const drive = validateDocReview([F({ evidencia: 'texto que no existe en el documento' })], null);
+  assert.equal(drive.ok, true);
+  assert.equal(drive.findings[0].verified, false);
+});
+
+test('rounds keep IDs, mark new / open / resolved and recompute maturity', () => {
+  const r1 = mergeRound([], validateDocReview([F(), F({ tipo: 'Regla faltante', impacto: 'Alto', seccion: 'Cancelaciones', evidencia: '' })], DOC).findings, 1);
+  assert.deepEqual(r1.findings.map(f => [f.id, f.status]), [['H-01', 'nuevo'], ['H-02', 'nuevo']]);
+  assert.equal(r1.result, 'No apta');
+  // Round 2: the ambiguity is still there, the missing rule was written, a new finding appears.
+  const r2 = mergeRound(r1.findings, validateDocReview([F(), F({ tipo: 'Redacción', impacto: 'Bajo', evidencia: 'devoluciones con ticket' })], DOC).findings, 2);
+  const byId = Object.fromEntries(r2.findings.map(f => [f.id, f.status]));
+  assert.deepEqual(byId, { 'H-01': 'abierto', 'H-02': 'resuelto', 'H-03': 'nuevo' });
+  assert.deepEqual(r2.counts, { nuevos: 1, abiertos: 1, resueltos: 1 });
+  assert.equal(r2.maturity, 93);
+  assert.equal(r2.result, 'Apta con observaciones');
+});
+
+test('report tables use the columns Test Pulse reads from Confluence', () => {
+  const r1 = mergeRound([], validateDocReview([F()], DOC).findings, 1);
+  const t = reportTables(r1.findings);
+  assert.match(t.html, /<th>Tipo de hallazgo<\/th>/);
+  assert.match(t.html, /Estado de atención de hallazgos/);
+  assert.match(t.text, /\| H-01 \| Abierto \|/);
+});

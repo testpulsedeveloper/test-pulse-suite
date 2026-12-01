@@ -41,6 +41,7 @@ modules:
         - arex-save-backlog
         - arex-search-knowledge
         - arex-save-static-review
+        - arex-save-doc-review
   action:
     - key: arex-get-issue
       name: Leer incidencia para AREX
@@ -178,6 +179,23 @@ modules:
           type: string
           required: true
           description: 'Arreglo [{"tipo","impacto","seccion","evidencia","descripcion","recomendacion","fuente"}]; vacío si no hay hallazgos.'
+    # v5.11.0: static review of a document in construction, in rounds.
+    - key: arex-save-doc-review
+      name: Guardar ronda de análisis del documento
+      function: arexSaveDocReview
+      actionVerb: UPDATE
+      description: Guarda una ronda del análisis estático de un documento en construcción (TPDOC:…). En Confluence cada evidencia debe ser texto exacto del documento; si responde ok false, corrige y vuelve a llamarla.
+      inputs:
+        docRef:
+          title: Referencia del documento
+          type: string
+          required: true
+          description: Referencia TPDOC:… que trae la petición de Test Pulse.
+        findingsJson:
+          title: Hallazgos (JSON)
+          type: string
+          required: true
+          description: 'Arreglo [{"tipo","impacto","area","seccion","evidencia","descripcion","recomendacion","fuente"}]; vacío si no hay hallazgos.'
   scheduledTrigger:
     - key: automated-report-trigger
       function: scheduledReportHandler
@@ -253,6 +271,8 @@ modules:
       handler: index.arexSearchKnowledge
     - key: arexSaveStaticReview
       handler: index.arexSaveStaticReview
+    - key: arexSaveDocReview
+      handler: index.arexSaveDocReview
     - key: scheduledReportHandler
       handler: index.scheduledReportHandler
     - key: mobileUploadHandler

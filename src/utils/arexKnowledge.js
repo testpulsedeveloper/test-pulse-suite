@@ -123,3 +123,103 @@ export function validateStaticReview(raw, storyText, sections = []) {
 
 /** Jira labels that show the result of an accepted static review in 03 Construir. */
 export const STATIC_RESULT_LABELS = { 'Apta': 'tp-ae-apta', 'Apta con observaciones': 'tp-ae-con-observaciones', 'No apta': 'tp-ae-no-apta' };
+
+// ───────────── v5.11.0: static review of a DOCUMENT IN CONSTRUCTION, in rounds ─────────────
+// Documents (ERF, BRD…) are analysed while POs, Technical, Infra… are still writing them. Every
+// "✨ Analizar avance" is a ROUND: AREX reports what it finds in the current version; Test Pulse
+// compares it with the previous round (new / still open / resolved), keeps stable finding IDs and
+// computes the maturity. For a Confluence document every evidence is checked against the page text;
+// for Google Drive (only Rovo can read it) the findings are kept but marked "not verified".
+
+export const DOC_AREAS = ['PO', 'Técnico', 'Infra', 'UAT', 'Negocio', 'QA'];
+const MAX_DOC_FINDINGS = 40;
+
+/** Same checks as the story review, plus the area responsible; evidence checked only when the
+ *  document text is known (`docText` null = Google Drive → `verified: false`). */
+export function validateDocReview(raw, docText) {
+  let list = raw;
+  if (typeof list === 'string') {
+    try { list = JSON.parse(list); } catch (_) { return { ok: false, errors: ['findingsJson no es un JSON válido (arreglo de hallazgos).'], findings: [] }; }
+  }
+  if (!Array.isArray(list)) return { ok: false, errors: ['findingsJson debe ser un arreglo (vacío si no hay hallazgos).'], findings: [] };
+  if (list.length > MAX_DOC_FINDINGS) return { ok: false, errors: [`Máximo ${MAX_DOC_FINDINGS} hallazgos por ronda; agrupa los repetidos.`], findings: [] };
+  const verified = docText !== null && docText !== undefined;
+  const doc = verified ? norm(docText) : '';
+  const errors = [];
+  const findings = list.map((f, i) => {
+    const name = `Hallazgo ${i + 1}`;
+    const tipo = pick(f?.tipo, FINDING_TYPES);
+    const impacto = pick(f?.impacto, IMPACTS);
+    const area = pick(f?.area, DOC_AREAS);
+    const seccion = String(f?.seccion || '').trim().slice(0, 120);
+    const evidencia = String(f?.evidencia || '').trim().slice(0, 500);
+    const descripcion = String(f?.descripcion || '').trim().slice(0, 1000);
+    const recomendacion = String(f?.recomendacion || '').trim().slice(0, 1000);
+    if (!tipo) errors.push(`${name}: tipo debe ser uno de ${FINDING_TYPES.join(', ')}.`);
+    if (!impacto) errors.push(`${name}: impacto debe ser Crítico, Alto, Medio o Bajo.`);
+    if (!area) errors.push(`${name}: area (responsable) debe ser una de ${DOC_AREAS.join(', ')}.`);
+    if (!seccion) errors.push(`${name}: indica la sección del documento.`);
+    if (!descripcion) errors.push(`${name}: falta la descripción.`);
+    if (!recomendacion) errors.push(`${name}: falta la recomendación.`);
+    if (tipo && !MISSING_TYPES.has(tipo)) {
+      if (norm(evidencia).length < 8) errors.push(`${name}: cita en "evidencia" el texto exacto del documento (mínimo 8 caracteres).`);
+      else if (verified && !doc.includes(norm(evidencia))) errors.push(`${name}: la evidencia "${evidencia.slice(0, 60)}" no aparece en el documento. Cita el texto tal cual o quita el hallazgo.`);
+    }
+    return { tipo, impacto, area, seccion, evidencia: tipo && MISSING_TYPES.has(tipo) ? '(falta)' : evidencia, descripcion, recomendacion, fuente: String(f?.fuente || '').trim().slice(0, 300), verified };
+  });
+  return { ok: errors.length === 0, errors, findings };
+}
+
+/** Identity of a finding across rounds: its type plus the quoted text (or the section, if missing). */
+const findingKey = (f) => `${norm(f.tipo)}|${f.evidencia && f.evidencia !== '(falta)' ? norm(f.evidencia) : `falta:${norm(f.seccion)}`}`;
+
+/**
+ * Merges a new round into the current list of findings.
+ *   prev  = findings of the record ([{ id, status, ...}]); status: 'nuevo' | 'abierto' | 'resuelto'
+ *   found = validated findings of this round
+ * A finding seen again keeps its ID ('abierto'); a new one gets the next ID ('nuevo'); an open one
+ * not reported again is 'resuelto' (with the round). Returns { findings, counts, maturity, result }.
+ */
+export function mergeRound(prev, found, round) {
+  const before = Array.isArray(prev) ? prev : [];
+  const byKey = new Map(before.filter(f => f.status !== 'resuelto').map(f => [findingKey(f), f]));
+  let next = before.reduce((m, f) => Math.max(m, Number(String(f.id).replace(/\D/g, '')) || 0), 0);
+  const seen = new Set();
+  const current = found.map(f => {
+    const k = findingKey(f);
+    const old = byKey.get(k);
+    if (old) { seen.add(k); return { ...old, ...f, id: old.id, status: 'abierto', firstRound: old.firstRound, lastRound: round }; }
+    next += 1;
+    return { ...f, id: `H-${String(next).padStart(2, '0')}`, status: 'nuevo', firstRound: round, lastRound: round };
+  });
+  const resolved = before.filter(f => f.status !== 'resuelto' && !seen.has(findingKey(f))).map(f => ({ ...f, status: 'resuelto', resolvedRound: round }));
+  const keptResolved = before.filter(f => f.status === 'resuelto');
+  const findings = [...current, ...resolved, ...keptResolved];
+  const open = current;
+  const count = (imp) => open.filter(f => f.impacto === imp).length;
+  const maturity = Math.max(0, 100 - count('Crítico') * 25 - count('Alto') * 15 - count('Medio') * 5 - count('Bajo') * 2);
+  const result = count('Crítico') + count('Alto') ? 'No apta' : open.length ? 'Apta con observaciones' : 'Apta';
+  return { findings, counts: { nuevos: current.filter(f => f.status === 'nuevo').length, abiertos: current.filter(f => f.status === 'abierto').length, resueltos: resolved.length }, maturity, result };
+}
+
+const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * The findings as the two tables Test Pulse already reads from a Confluence findings report:
+ * detail (ID | Tipo de hallazgo | Sección | Descripción | Impacto | Recomendación | Responsable)
+ * and "Estado de atención de hallazgos" (ID | Estado | Respuesta funcional | Ajuste requerido en
+ * documento). Returns { html, text } to paste in the Confluence page.
+ */
+export function reportTables(findings) {
+  const list = (findings || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const detailHead = ['ID', 'Tipo de hallazgo', 'Sección', 'Descripción', 'Impacto', 'Recomendación', 'Responsable'];
+  const detailRows = list.map(f => [f.id, f.tipo, f.seccion, `${f.descripcion}${f.evidencia && f.evidencia !== '(falta)' ? ` (Evidencia: "${f.evidencia}")` : ''}`, f.impacto, f.recomendacion, f.area]);
+  const stateHead = ['ID', 'Estado', 'Respuesta funcional', 'Ajuste requerido en documento'];
+  const stateRows = list.map(f => [f.id, f.status === 'resuelto' ? 'Cerrado' : 'Abierto', '', f.status === 'resuelto' ? 'No' : 'Sí']);
+  const htmlTable = (head, rows) => `<table><tbody><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const textTable = (head, rows) => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map(r => `| ${r.map(c => String(c ?? '').replace(/\|/g, '/').replace(/\n/g, ' ')).join(' | ')} |`)].join('\n');
+  return {
+    html: `<h3>Detalle de hallazgos</h3>${htmlTable(detailHead, detailRows)}<h3>Estado de atención de hallazgos</h3>${htmlTable(stateHead, stateRows)}`,
+    text: `Detalle de hallazgos\n${textTable(detailHead, detailRows)}\n\nEstado de atención de hallazgos\n${textTable(stateHead, stateRows)}`
+  };
+}

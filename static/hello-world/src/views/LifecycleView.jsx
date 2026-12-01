@@ -54,8 +54,8 @@ const EMPTY_PROGRESS = { stories: 0, storiesWithCases: 0, cases: 0, runs: EMPTY_
 
 // v4.24.0: teams of the findings reports. Who belongs to each team is set in Settings →
 // "Editores de Lifecycle"; a report keeps the team chosen when it was added (editable).
-const TEAM_LABELS = { dev: 'Dev', qa: 'QA', uat: 'UAT' };
-const TEAM_ORDER = ['dev', 'qa', 'uat', ''];
+const TEAM_LABELS = { dev: 'Dev', qa: 'QA', uat: 'UAT', po: 'PO' };
+const TEAM_ORDER = ['po', 'dev', 'qa', 'uat', ''];
 // How the reviewed documents of phase 02 are listed.
 const GROUP_MODES = [
   { id: 'team', label: 'Equipo' },
@@ -366,7 +366,12 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
     ...(initial || {})
   }));
   const [isTestPlan, setIsTestPlan] = useState(canBeTestPlan && initial?.kind === 'testplan');
+  // v5.11.0: a document still being written (no findings report yet): AREX analyses it in rounds.
+  // Unticking it later (with the report link) turns it into a normal findings report.
+  const [isConstruction, setIsConstruction] = useState(isFindings && initial?.kind === 'construction');
   const set = (field) => (event) => setForm(prev => ({ ...prev, [field]: event.target.value }));
+  const DOC_AREAS = ['PO', 'Técnico', 'Infra', 'UAT', 'Negocio', 'QA'];
+  const sourceOk = /^https:\/\/((docs|drive)\.google\.com\/|\S+\/wiki\/)\S*$/i.test(String(form.sourceUrl || '').trim());
   // v4.33.0: which of Responsable / Fecha de entrega the findings report already provides.
   // While the link is the one that was read, those come from Confluence and are not editable.
   const report = isFindings && initial?.report && initial.url === form.url ? initial.report : null;
@@ -383,12 +388,20 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
   const issueKeyLooksValid = /^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(String(form.issueKey || '').trim());
   // Optional: Test Plan of Test Pulse whose dates and cycles cover element 14.
   const planKeyLooksValid = !String(form.planKey || '').trim() || /^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(String(form.planKey).trim());
-  const canSave = form.name.trim() && urlLooksValid && (!isFindings || form.url.trim()) &&
+  const canSave = form.name.trim() && urlLooksValid && (!isFindings || (isConstruction ? sourceOk : form.url.trim())) &&
     (!isTestPlan || (issueKeyLooksValid && defectsUrlLooksValid && planKeyLooksValid));
 
   return (
     <div style={{ ...styles.card, padding: '12px', background: 'var(--jira-bg-app, #F7F8F9)', marginTop: '8px' }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' }}>
+        {isFindings && (
+          <div style={{ gridColumn: '1 / -1' }}>
+            <label style={{ ...styles.label, display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+              <input type="checkbox" checked={isConstruction} onChange={e => setIsConstruction(e.target.checked)} />
+              Documento en construcción (aún sin reporte de hallazgos: AREX 5.0 lo analiza por rondas)
+            </label>
+          </div>
+        )}
         <div>
           {/* v4.34.0: in phase 02 this is the functionality that was reviewed; the document's own
               name is read from the report (field below). */}
@@ -419,16 +432,29 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
             </select>
           </div>
         )}
-        <div style={{ gridColumn: 'span 2' }}>
+        {!isConstruction && <div style={{ gridColumn: 'span 2' }}>
           <label style={styles.label}>{isFindings ? 'Enlace al reporte de hallazgos en Confluence *' : 'Enlace al documento'}</label>
           <input style={styles.input} value={form.url} onChange={set('url')} maxLength={1000} placeholder="https://liverpooldigital.atlassian.net/wiki/spaces/…/pages/…" />
           {!urlLooksValid && <div style={{ ...styles.muted, color: '#AE2A19' }}>El enlace debe empezar con https://</div>}
-        </div>
+        </div>}
+        {isConstruction && (
+          <div style={{ gridColumn: '1 / -1' }}>
+            <label style={styles.label}>Áreas que construyen el documento</label>
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+              {DOC_AREAS.map(a => (
+                <label key={a} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontSize: '0.85rem' }}>
+                  <input type="checkbox" checked={(form.areas || []).includes(a)}
+                    onChange={e => setForm(prev => ({ ...prev, areas: e.target.checked ? [...(prev.areas || []), a] : (prev.areas || []).filter(x => x !== a) }))} /> {a}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
         {isFindings && (
           // v5.9.0: the SOURCE document (ERF, BRD…) that was reviewed. AREX 5.0 reads it to
           // propose the backlog (epic + stories, or one story) once the review is closed.
           <div style={{ gridColumn: 'span 2' }}>
-            <label style={styles.label}>Enlace al documento revisado (Confluence o Google Drive)</label>
+            <label style={styles.label}>Enlace al documento {isConstruction ? 'en construcción (Confluence o Google Drive) *' : 'revisado (Confluence o Google Drive)'}</label>
             <input style={styles.input} value={form.sourceUrl || ''} onChange={set('sourceUrl')} maxLength={1000} placeholder="https://…/wiki/spaces/…/pages/… o https://docs.google.com/…" />
             <div style={styles.muted}>Necesario para que AREX 5.0 genere la épica o la historia a partir del documento.</div>
           </div>
@@ -493,7 +519,7 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
             issueKey: isTestPlan ? String(form.issueKey || '').trim().toUpperCase() : '',
             defectsUrl: isTestPlan ? String(form.defectsUrl || '').trim() : '',
             planKey: isTestPlan ? String(form.planKey || '').trim().toUpperCase() : '',
-            kind: isFindings ? 'findings' : (isTestPlan ? 'testplan' : 'link')
+            kind: isFindings ? (isConstruction ? 'construction' : 'findings') : (isTestPlan ? 'testplan' : 'link')
           })}>
           {saving ? 'Guardando…' : 'Guardar'}
         </button>
@@ -543,20 +569,30 @@ const LifecycleView = ({ ctx }) => {
   // v5.9.0 — backlog generated from reviewed documents: status per document ("initId:docId" →
   // { status: 'pending' | 'created', keys, count }) for the documents that have a source link.
   const [backlogById, setBacklogById] = useState({});
+  const [roundsById, setRoundsById] = useState({}); // v5.11.0: "initId:docId" → last round
   useEffect(() => {
     if (!ctx.newDesign || !isActive || !selectedProjectId) return undefined;
     let cancelled = false;
     (async () => {
       const next = {};
+      const rounds = {};
       for (const ini of initiatives) {
-        const ids = (ini?.phases?.design?.deliverables || []).filter(d => d.kind === 'findings' && d.sourceUrl).map(d => d.id);
-        if (!ids.length) continue;
+        const list = ini?.phases?.design?.deliverables || [];
+        const ids = list.filter(d => d.kind === 'findings' && d.sourceUrl).map(d => d.id);
+        const building = list.filter(d => d.kind === 'construction').map(d => d.id);
         try {
-          const res = await invoke('getArexBacklogStatus', { projectId: selectedProjectId, initiativeId: ini.id, deliverableIds: ids });
-          Object.entries(res?.byDeliverable || {}).forEach(([id, v]) => { next[`${ini.id}:${id}`] = v; });
+          if (ids.length) {
+            const res = await invoke('getArexBacklogStatus', { projectId: selectedProjectId, initiativeId: ini.id, deliverableIds: ids });
+            Object.entries(res?.byDeliverable || {}).forEach(([id, v]) => { next[`${ini.id}:${id}`] = v; });
+          }
+          // v5.11.0: last round of every document in construction.
+          if (building.length) {
+            const res = await invoke('getArexDocReviewStatus', { projectId: selectedProjectId, initiativeId: ini.id, deliverableIds: building });
+            Object.entries(res?.byDeliverable || {}).forEach(([id, v]) => { rounds[`${ini.id}:${id}`] = v; });
+          }
         } catch (_) { /* buttons stay in their default state */ }
       }
-      if (!cancelled) setBacklogById(next);
+      if (!cancelled) { setBacklogById(next); setRoundsById(rounds); }
     })();
     return () => { cancelled = true; };
   }, [ctx.newDesign, isActive, selectedProjectId, initiatives, arexTick, ctx.arexSignal]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1884,7 +1920,8 @@ const LifecycleView = ({ ctx }) => {
   const V5_STATUS = { delivered: ['Entregado', 'success'], in_progress: ['En curso', 'warning'], pending: ['Pendiente', 'neutral'] };
   const renderDesign5 = (initiative, phase) => {
     const docs = deliverablesOf(initiative, phase.id);
-    const totals = designTotals(docs);
+    // v5.11.0: documents still in construction have no report yet: they do not count in the totals.
+    const totals = designTotals(docs.filter(x => x.kind !== 'construction'));
     const isAdding = editing && editing.initiativeId === initiative.id && editing.phaseId === phase.id && !editing.deliverable;
     // Groups exactly as the classic view builds them (team / user / none).
     const groups = new Map();
@@ -1905,6 +1942,40 @@ const LifecycleView = ({ ctx }) => {
           onCancel={() => setEditing(null)} onSave={(form) => handleSaveDeliverable(initiative, phase.id, { ...form, id: d.id })} />;
       }
       const open = Boolean(openRows[`${initiative.id}:doc:${d.id}`]);
+      // v5.11.0: a document in construction, analysed by AREX in rounds.
+      if (d.kind === 'construction') {
+        const r = roundsById[`${initiative.id}:${d.id}`];
+        const STATE = { building: ['En construcción', 'neutral'], ready: ['Listo para revisión', 'brand'], reviewed: ['Revisado', 'success'] };
+        const stt = STATE[d.docState] || STATE.building;
+        const ref = docRefOf(initiative, d);
+        const analyze = () => askArex(`Analiza el avance del documento en construcción ${ref}: léelo, consulta la base de conocimiento, revisa los hallazgos abiertos de la ronda anterior y guarda la nueva ronda.`, `DOC-${String(d.id).toUpperCase()}`);
+        return (
+          <div key={d.id} className={`tp5-docrow${open ? ' is-open' : ''}`}>
+            <button type="button" className="tp5-docrow__main" aria-expanded={open} onClick={() => toggleRow(initiative.id, `doc:${d.id}`)}>
+              <span className="tp5-docrow__chev" aria-hidden="true">{open ? '⌄' : '›'}</span>
+              <span className="tp5-strong tp5-ellipsis">{d.name}</span>
+              <span className="tp5-ellipsis">En construcción {d.docType && <span className="tp5-loz tp5-loz--neutral">{d.docType}</span>} {(d.areas || []).join(' · ')}</span>
+              <span className="tp5-subtle-2">{r ? `Ronda ${r.rounds} · madurez ${r.maturity} %` : 'Sin rondas'}</span>
+              <span className={r ? (r.open > 0 ? 'tp5-tone-danger tp5-strong' : 'tp5-tone-success tp5-strong') : 'tp5-subtle'}>{r ? `${r.open} abiertos` : '—'}</span>
+              <span className={`tp5-loz tp5-loz--${stt[1]}`} style={{ justifySelf: 'end' }}>{stt[0]}</span>
+            </button>
+            {open && (
+              <div className="tp5-docrow__detail">
+                <div className="tp5-subtle tp5-small">AREX 5.0 analiza el documento mientras se construye; cada análisis es una ronda que compara con la anterior (hallazgos nuevos, que siguen y resueltos) e indica qué área debe atender cada uno. Al cerrar, el reporte se copia a Confluence como siempre.</div>
+                <div className="tp5-docrow__actions">
+                  {d.sourceUrl && <button type="button" className="tp5-btn tp5-btn--outline tp5-btn--sm" onClick={() => openLink(d.sourceUrl)}>Abrir documento ↗</button>}
+                  {d.docState !== 'reviewed' && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}>✨ Analizar avance</button>}
+                  {ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>{r ? `Ver rondas (${r.rounds})` : 'Ver análisis'}</button>}
+                  {canEdit && <span style={{ display: 'flex', gap: 6 }}>
+                    <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ flex: 1 }} onClick={() => setEditing({ initiativeId: initiative.id, phaseId: phase.id, deliverable: d })}>Editar</button>
+                    <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm tp5-tone-danger" style={{ flex: 1 }} disabled={!!busy} onClick={() => handleRemoveDeliverable(initiative, phase.id, d.id)}>Quitar</button>
+                  </span>}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      }
       const t = d.report?.totals;
       const st = V5_STATUS[d.status] || V5_STATUS.pending;
       return (

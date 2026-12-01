@@ -35,7 +35,8 @@ import {
   backlogGate, validateBacklogProposal, sourceKind, storageToText, DRAFT_LABEL, GENERATED_LABEL
 } from '../utils/arexTemplates.js';
 import { canEditLifecycle, initiativeKey } from './lifecycleResolvers.js';
-import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC_RESULT_LABELS } from '../utils/arexKnowledge.js';
+import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC_RESULT_LABELS, validateDocReview, mergeRound, DOC_AREAS } from '../utils/arexKnowledge.js';
+import { lifecycleTeamsKey } from '../utils/lifecycleEditors.js';
 
 // v5.8.0: what "generar casos desde una historia" means (sent with the story read).
 const GENERATE_RULES = [
@@ -309,6 +310,47 @@ async function documentOf(docRef, context) {
   return { ref, initiativeId, deliverableId, initiative, deliverable, generated };
 }
 
+/** Can this person mark a document in construction as ready / back to construction? Lifecycle
+ *  editors and the members of the PO team (Configuración › Equipos). */
+async function canSetDocState(ref, context) {
+  if (await canEditLifecycle(ref, context)) return true;
+  const teams = await storage.get(lifecycleTeamsKey(ref));
+  return (Array.isArray(teams?.members) ? teams.members : []).some(m => m?.accountId === context?.accountId && m?.team === 'po');
+}
+
+export async function arexSaveDocReview(payload, context) {
+  const doc = await documentOf(payload?.docRef, context);
+  if (doc.error) return { ok: false, errors: [doc.error] };
+  const d = doc.deliverable;
+  if (d.kind !== 'construction') return { ok: false, errors: ['Ese documento no está en construcción: para generar backlog usa la acción de backlog.'] };
+  if (d.docState === 'reviewed') return { ok: false, errors: ['El documento ya está marcado como Revisado.'] };
+  const kind = sourceKind(d.sourceUrl);
+  if (!kind) return { ok: false, errors: ['El documento no tiene un enlace de Confluence o Google Drive.'] };
+  let docText = null;
+  let version = null;
+  if (kind === 'confluence') {
+    const page = await readConfluenceText(d.sourceUrl);
+    if (page.error) return { ok: false, errors: [page.error] };
+    docText = page.text;
+    version = page.version || null;
+  }
+  const check = validateDocReview(payload?.findingsJson, docText);
+  if (!check.ok) {
+    console.log(`[arex] doc round rejected doc=${doc.deliverableId} errors=${check.errors.length}`);
+    return { ok: false, errors: check.errors.slice(0, 25), howToFix: 'Corrige estos puntos (las evidencias deben ser texto exacto del documento) y vuelve a guardar la ronda.' };
+  }
+  const key = docReviewKey(doc.ref, doc.initiativeId, doc.deliverableId);
+  const record = (await storage.get(key)) || { rounds: [], findings: [] };
+  const n = record.rounds.length + 1;
+  const merged = mergeRound(record.findings, check.findings, n);
+  const round = { n, at: new Date().toISOString(), by: context?.accountId || null, version, verified: kind === 'confluence', maturity: merged.maturity, result: merged.result, counts: merged.counts, open: merged.findings.filter(f => f.status !== 'resuelto').length };
+  await storage.set(key, { rounds: [...record.rounds, round].slice(-30), findings: merged.findings.slice(0, 200) });
+  const projectId = await projectIdOf(doc.ref);
+  await addPending(projectId, { issueKey: `DOC-${String(doc.deliverableId).toUpperCase()}`, kind: 'docreview', docRef: String(payload.docRef).trim(), summary: `Ronda ${n} de "${d.name}"`, count: round.open, createdAt: round.at });
+  console.log(`[arex] doc round saved doc=${doc.deliverableId} round=${n} open=${round.open} new=${merged.counts.nuevos} resolved=${merged.counts.resueltos}`);
+  return { ok: true, message: `Ronda ${n} guardada: ${round.open} hallazgo(s) abiertos (${merged.counts.nuevos} nuevos, ${merged.counts.abiertos} siguen, ${merged.counts.resueltos} resueltos), madurez ${merged.maturity} %, resultado ${merged.result}${kind === 'drive' ? ' (evidencias no verificadas: documento de Google Drive)' : ''}. Se revisa en Test Pulse › Ciclo de vida › 02 Diseñar.` };
+}
+
 /** Text of a Confluence page (source document), read as the user. */
 async function readConfluenceText(url) {
   const id = (String(url).match(/\/pages\/(\d+)/) || String(url).match(/pageId=(\d+)/) || [])[1];
@@ -317,14 +359,42 @@ async function readConfluenceText(url) {
     const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${id}?body-format=storage`, { headers: { Accept: 'application/json' } });
     if (!res.ok) return { error: `Confluence no permitió leer la página (HTTP ${res.status}).` };
     const page = await res.json();
-    return { title: String(page?.title || ''), text: storageToText(page?.body?.storage?.value || '').slice(0, 60000) };
+    return { title: String(page?.title || ''), version: page?.version?.number || null, text: storageToText(page?.body?.storage?.value || '').slice(0, 60000) };
   } catch (e) { return { error: 'No se pudo consultar Confluence.' }; }
 }
+
+// v5.11.0 — rounds of a document in construction.
+const docReviewKey = (ref, initiativeId, deliverableId) => `arexDocReview_${ref}_${initiativeId}_${deliverableId}`;
+const DOC_REVIEW_RULES = [
+  'Análisis estático (shift-left) de un documento EN CONSTRUCCIÓN: analiza lo que ya existe; no penalices secciones que el documento aún no pretende cubrir salvo que sean necesarias (márcalas como Incompleto con impacto acorde).',
+  'Cada hallazgo: tipo, impacto, area responsable (PO, Técnico, Infra, UAT, Negocio, QA), seccion, evidencia (cita TEXTUAL o "(falta)"), descripcion, recomendacion y, si aplica, fuente de la base de conocimiento.',
+  'Revisa previousOpenFindings: si un hallazgo sigue presente, repórtalo de nuevo con la MISMA evidencia (Test Pulse conserva su ID); si ya se corrigió, no lo repitas (Test Pulse lo marca como resuelto).',
+  'Consulta la base de conocimiento antes de afirmar reglas de negocio. No inventes requisitos: lo que no esté se reporta como faltante o duda.',
+  'Guarda la ronda con "Guardar ronda de análisis del documento" (docRef y findingsJson). Si responde ok:false, corrige y vuelve a guardar.'
+];
 
 export async function arexGetDocument(payload, context) {
   const doc = await documentOf(payload?.docRef, context);
   if (doc.error) return { error: doc.error };
   const { deliverable, generated, ref, initiative } = doc;
+  if (deliverable.kind === 'construction') {
+    // Static review in rounds (v5.11.0) instead of backlog generation.
+    const kind = sourceKind(deliverable.sourceUrl);
+    const record = (await storage.get(docReviewKey(ref, doc.initiativeId, doc.deliverableId))) || { rounds: [], findings: [] };
+    const out = {
+      mode: 'review', document: deliverable.name, docType: deliverable.docType || '', initiative: initiative.name,
+      state: deliverable.docState || 'building', areas: deliverable.areas || [], sourceUrl: deliverable.sourceUrl || '', sourceKind: kind,
+      round: record.rounds.length + 1,
+      previousOpenFindings: record.findings.filter(f => f.status !== 'resuelto').map(f => ({ id: f.id, tipo: f.tipo, impacto: f.impacto, area: f.area, seccion: f.seccion, evidencia: f.evidencia })),
+      rules: DOC_REVIEW_RULES, allowedAreas: DOC_AREAS
+    };
+    if (deliverable.docState === 'reviewed') out.stop = 'El documento ya está marcado como Revisado: no hace falta otra ronda.';
+    else if (!kind) out.stop = 'El documento no tiene un enlace de Confluence o Google Drive.';
+    else if (kind === 'confluence') out.content = await readConfluenceText(deliverable.sourceUrl);
+    else out.content = { note: 'Documento de Google Drive: léelo con tu conector de Google Drive usando sourceUrl. Test Pulse no puede verificar las evidencias: cópialas con mucho cuidado.' };
+    console.log(`[arex] doc review read doc=${doc.deliverableId} round=${out.round} source=${kind || 'none'}`);
+    return out;
+  }
   const gate = backlogGate(deliverable, generated);
   const kind = sourceKind(deliverable.sourceUrl);
   const projectId = await projectIdOf(ref);
@@ -512,8 +582,9 @@ export function registerArexResolvers(resolver) {
     if (!list.length) return { items: [] };
     // v5.9.0: backlog proposals belong to a reviewed DOCUMENT (not a Jira issue): they keep their
     // own title and are not looked up in Jira.
-    const docs = list.filter(i => i.kind === 'backlog');
-    const issues = list.filter(i => i.kind !== 'backlog' && KEY_RX.test(String(i.issueKey)));
+    const DOC_KINDS = ['backlog', 'docreview', 'docready'];
+    const docs = list.filter(i => DOC_KINDS.includes(i.kind));
+    const issues = list.filter(i => !DOC_KINDS.includes(i.kind) && KEY_RX.test(String(i.issueKey)));
     let byKey = new Map();
     if (issues.length) {
       const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
@@ -717,6 +788,68 @@ export function registerArexResolvers(resolver) {
     if (!res.ok) return { error: res.status === 403 ? 'No tienes permiso para editar esta incidencia.' : `Jira no guardó el cambio (HTTP ${res.status}).` };
     console.log(`[arex] draft cleared ${issueKey} by=${context?.accountId || 'unknown'}`);
     return { success: true };
+  });
+
+  // v5.11.0 — rounds of a document in construction (opening it marks the latest round as seen).
+  resolver.define('getArexDocReview', async ({ payload, context }) => {
+    const doc = await documentOf(payload?.docRef, context);
+    if (doc.error) return { error: doc.error };
+    const record = (await storage.get(docReviewKey(doc.ref, doc.initiativeId, doc.deliverableId))) || { rounds: [], findings: [] };
+    if (payload?.markSeen) await removePending(await projectIdOf(doc.ref), `DOC-${String(doc.deliverableId).toUpperCase()}`).catch(() => null);
+    return {
+      document: { name: doc.deliverable.name, sourceUrl: doc.deliverable.sourceUrl || '', state: doc.deliverable.docState || 'building', areas: doc.deliverable.areas || [], sourceKind: sourceKind(doc.deliverable.sourceUrl) },
+      rounds: record.rounds, findings: record.findings,
+      canSetState: await canSetDocState(doc.ref, context), canReview: await canEditLifecycle(doc.ref, context)
+    };
+  });
+
+  // Summary of every document in construction of an initiative (state, rounds, open findings).
+  resolver.define('getArexDocReviewStatus', async ({ payload, context }) => {
+    const ref = normalizeProjectRef(payload?.projectId);
+    if (!ref || !(await canAccessProject(ref, context))) throw new AuthorizationError('FORBIDDEN', 'No tienes acceso a este proyecto.');
+    const initiativeId = String(payload?.initiativeId || '');
+    if (!/^[a-z0-9]{6,24}$/i.test(initiativeId)) return { byDeliverable: {} };
+    const ids = (Array.isArray(payload?.deliverableIds) ? payload.deliverableIds : []).map(String).filter(id => /^[a-z0-9]{6,24}$/i.test(id)).slice(0, 60);
+    const out = {};
+    for (const id of ids) {
+      const r = await storage.get(docReviewKey(String(ref), initiativeId, id));
+      const last = r?.rounds?.[r.rounds.length - 1];
+      if (last) out[id] = { rounds: r.rounds.length, open: last.open, maturity: last.maturity, result: last.result, at: last.at };
+    }
+    return { byDeliverable: out };
+  });
+
+  // Building → ready (and back): Lifecycle editors and POs. → reviewed: editors, with no open findings.
+  resolver.define('setConstructionState', async ({ payload, context }) => {
+    const doc = await documentOf(payload?.docRef, context);
+    if (doc.error) return { error: doc.error };
+    const state = String(payload?.state || '');
+    if (!['building', 'ready', 'reviewed'].includes(state)) return { error: 'Estado inválido.' };
+    if (doc.deliverable.kind !== 'construction') return { error: 'El documento no está en construcción.' };
+    if (state === 'reviewed') {
+      if (!(await canEditLifecycle(doc.ref, context))) return { error: 'Solo los editores de Ciclo de vida pueden marcarlo como Revisado.' };
+      const record = await storage.get(docReviewKey(doc.ref, doc.initiativeId, doc.deliverableId));
+      const last = record?.rounds?.[record.rounds.length - 1];
+      if (!last) return { error: 'Haz al menos una ronda de análisis antes de marcarlo como Revisado.' };
+      if (last.open > 0) return { error: `La última ronda tiene ${last.open} hallazgo(s) abierto(s): deben resolverse antes de marcarlo como Revisado.` };
+    } else if (!(await canSetDocState(doc.ref, context))) {
+      return { error: 'Solo los editores de Ciclo de vida y los PO (Configuración › Equipos) pueden cambiar este estado.' };
+    }
+    const key = initiativeKey(doc.ref, doc.initiativeId);
+    const initiative = await storage.get(key);
+    const list = initiative?.phases?.design?.deliverables || [];
+    const target = list.find(x => x.id === doc.deliverableId);
+    if (!target) return { error: 'No encontré el documento.' };
+    target.docState = state; target.docStateBy = context?.accountId || null; target.docStateAt = new Date().toISOString();
+    initiative.updatedAt = target.docStateAt;
+    await storage.set(key, initiative);
+    // "Listo para revisión" appears in Inicio for QA until someone analyses it or it goes back.
+    const projectId = await projectIdOf(doc.ref);
+    const pendingId = `READY-${String(doc.deliverableId).toUpperCase()}`;
+    if (state === 'ready') await addPending(projectId, { issueKey: pendingId, kind: 'docready', docRef: `TPDOC:${doc.ref}:${doc.initiativeId}:${doc.deliverableId}`, summary: `"${doc.deliverable.name}" listo para revisión`, createdAt: target.docStateAt });
+    else await removePending(projectId, pendingId).catch(() => null);
+    console.log(`[arex] doc state doc=${doc.deliverableId} state=${state} by=${context?.accountId || 'unknown'}`);
+    return { success: true, state };
   });
 
   // v5.10.0 — knowledge base of the project (Configuración › AREX 5.0).

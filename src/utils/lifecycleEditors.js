@@ -15,7 +15,9 @@
 
 // v4.24.0: the team each editor belongs to. Findings reports are grouped by these teams in
 // Lifecycle; '' means "no team yet". The labels shown to people live in the UI.
-export const LIFECYCLE_TEAMS = ['dev', 'qa', 'uat'];
+// v5.11.0: 'po' (Product Owners) — together with the editors they mark documents in construction
+// as "Listo para revisión".
+export const LIFECYCLE_TEAMS = ['dev', 'qa', 'uat', 'po'];
 
 /** Returns the team id when it is one of LIFECYCLE_TEAMS, otherwise ''. */
 export const cleanLifecycleTeam = (value) => {

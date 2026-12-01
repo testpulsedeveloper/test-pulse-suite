@@ -1129,3 +1129,8 @@ html[data-color-mode='dark'] .tp5 .tp5-btn--primary, html[data-color-mode='dark'
 .tp5 .tp5-arexcases__detail { display: flex; flex-direction: column; gap: 8px; padding: 4px 12px 12px 40px; border-top: 1px solid var(--tp5-divider); }
 .tp5 .tp5-arexrow { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .tp5 .tp5-arexbtn--sm { padding: 3px 8px; font-size: 11.5px; border-radius: 6px; }
+
+/* v5.11.0 — rounds of a document in construction. */
+.tp5 .tp5-docrounds { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.tp5 .tp5-docround { flex: 0 0 auto; display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid var(--tp5-border); border-radius: 8px; background: var(--tp5-surface); min-width: 150px; }
+.tp5 .tp5-docround.is-last { border-color: var(--tp5-primary-border); background: var(--tp5-primary-subtle); }
