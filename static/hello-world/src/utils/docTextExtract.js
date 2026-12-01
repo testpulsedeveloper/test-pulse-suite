@@ -89,7 +89,9 @@ export async function extractKbText(file) {
   let text = '';
   let sheets = 0;
   if (name.endsWith('.xlsx')) {
-    const mod = await import('read-excel-file/browser');
+    // v5.16.3: the "universal" build. The "browser" one parses the sheets inside a web worker,
+    // and the Forge iframe blocks workers, so the reading never finished.
+    const mod = await import('read-excel-file/universal');
     const all = await (mod.default || mod.readXlsxFile)(file);
     sheets = all.length;
     text = all.map(s => rowsToText(s.data, `Hoja: ${s.sheet}`)).filter(Boolean).join('\n\n');

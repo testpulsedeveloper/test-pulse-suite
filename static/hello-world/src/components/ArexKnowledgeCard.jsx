@@ -57,7 +57,7 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
     if (!file) return;
     setUploading(file.name);
     try {
-      const { text, filename, sheets, truncated } = await extractKbText(file);
+      const { text, filename, sheets, truncated } = await withTimeout(extractKbText(file), 90000, `Leer "${file.name}"`);
       const res = await invoke('saveArexKbFile', { projectId, text, filename, sheets });
       if (!res || res.error) throw new Error(res?.error || 'No se guardó el archivo.');
       setFiles(res.files || []);

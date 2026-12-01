@@ -13,7 +13,7 @@ import { invoke } from './queryClient';
 /** v5.16.2: no step may stay "Leyendo…" forever: after `ms` it fails with a clear message. */
 export const withTimeout = (promise, ms, what) => Promise.race([
   promise,
-  new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} tardó demasiado (más de ${Math.round(ms / 1000)} s). Inténtalo de nuevo o descarga el archivo y súbelo con "Cargar archivo".`)), ms))
+  new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} tardó demasiado (más de ${Math.round(ms / 1000)} s). Inténtalo de nuevo; si es un Excel muy grande, guárdalo como CSV y súbelo con "Cargar archivo".`)), ms))
 ]);
 
 export const SUPPORTED_ATTACHMENT = /\.(xlsx|csv|docx|pdf|txt|md)$/i;
