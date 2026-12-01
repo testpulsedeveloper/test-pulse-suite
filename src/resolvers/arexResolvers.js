@@ -523,6 +523,11 @@ export async function arexSaveBacklog(payload, context) {
 
 // ───────────── v5.10.0: knowledge base + static review ─────────────
 const knowledgeKey = (projectId) => `arexKnowledge_${projectId}`;
+// v5.14.0: knowledge-base FILES (Excel, CSV, Word, PDF…): only their text, extracted in the browser.
+const kbFilesKey = (projectId) => `arexKbFiles_${projectId}`;
+const kbChunkKey = (projectId, id, i) => `arexKbFile_${projectId}_${id}_${i}`;
+const MAX_KB_FILES = 10;
+const KB_CHUNK = 50000;
 const STATIC_PROP = 'testpulse-arex-static';
 const MAX_KB_PAGES = 25;
 const STATIC_RULES = [
@@ -572,7 +577,14 @@ async function knowledgePages(projectId) {
     }));
     pages.push(...batch.filter(Boolean));
   }
-  return { configured: cfg.pages.length, pages };
+  // v5.14.0: uploaded files join the pages (cited by their file name).
+  const files = (await storage.get(kbFilesKey(projectId))) || [];
+  for (const f of files) {
+    const parts = [];
+    for (let i = 0; i < f.chunks; i++) parts.push((await storage.get(kbChunkKey(projectId, f.id, i))) || '');
+    pages.push({ title: `Archivo: ${f.filename}`, url: '', text: parts.join(''), file: true });
+  }
+  return { configured: cfg.pages.length + files.length, pages };
 }
 
 export async function arexSearchKnowledge(payload, context) {
@@ -582,6 +594,7 @@ export async function arexSearchKnowledge(payload, context) {
   if (!question) return { error: 'Indica qué buscar (query).' };
   const { configured, pages } = await knowledgePages(projectId);
   if (!configured) return { results: [], note: 'El proyecto no tiene base de conocimiento configurada (Configuración › AREX 5.0). No afirmes reglas de negocio sin fuente: márcalas como "Pendiente de definición".' };
+  // Files are cited by name (they have no link).
   const results = rankPassages(question, pages, 6);
   console.log(`[arex] knowledge project=${projectId} pages=${pages.length} results=${results.length}`);
   return results.length
@@ -976,8 +989,8 @@ export function registerArexResolvers(resolver) {
   resolver.define('getArexKnowledge', async ({ payload, context }) => {
     const projectId = await projectIdOf(payload?.projectId);
     if (!projectId || !(await canAccessProject(projectId, context))) throw new AuthorizationError('FORBIDDEN', 'No tienes acceso a este proyecto.');
-    const [cfg, canManage] = await Promise.all([storage.get(knowledgeKey(projectId)), canAdministerProject(projectId, context)]);
-    return { knowledge: sanitizeKnowledge(cfg), canManage };
+    const [cfg, canManage, files] = await Promise.all([storage.get(knowledgeKey(projectId)), canAdministerProject(projectId, context), storage.get(kbFilesKey(projectId))]);
+    return { knowledge: sanitizeKnowledge(cfg), canManage, files: files || [] };
   });
   resolver.define('saveArexKnowledge', async ({ payload, context }) => {
     const projectId = await projectIdOf(payload?.projectId);
@@ -987,6 +1000,39 @@ export function registerArexResolvers(resolver) {
     console.log(`[arex] knowledge saved project=${projectId} pages=${clean.pages.length} by=${context?.accountId || 'unknown'}`);
     return { knowledge: clean };
   });
+  // v5.14.0 — knowledge-base files (project administrators).
+  resolver.define('saveArexKbFile', async ({ payload, context }) => {
+    const projectId = await projectIdOf(payload?.projectId);
+    if (!projectId || !(await canAdministerProject(projectId, context))) throw new AuthorizationError('FORBIDDEN', 'Solo un administrador del proyecto puede cambiar la base de conocimiento de AREX.');
+    const text = String(payload?.text || '').slice(0, 200000);
+    if (text.trim().length < 20) return { error: 'El archivo no tiene suficiente texto.' };
+    const files = (await storage.get(kbFilesKey(projectId))) || [];
+    const filename = String(payload?.filename || 'archivo').replace(/[^\w .()\-áéíóúñÁÉÍÓÚÑ]/g, '').slice(0, 120);
+    // Same name = new version of that file (replaces it).
+    const old = files.find(f => f.filename === filename);
+    if (!old && files.length >= MAX_KB_FILES) return { error: `Máximo ${MAX_KB_FILES} archivos en la base de conocimiento; quita alguno primero.` };
+    const id = old ? old.id : Math.random().toString(36).slice(2, 12);
+    const chunks = Math.ceil(text.length / KB_CHUNK);
+    for (let i = 0; i < chunks; i++) await storage.set(kbChunkKey(projectId, id, i), text.slice(i * KB_CHUNK, (i + 1) * KB_CHUNK));
+    if (old) for (let i = chunks; i < old.chunks; i++) await storage.delete(kbChunkKey(projectId, id, i));
+    const entry = { id, filename, sheets: Number(payload?.sheets) || 0, chars: text.length, chunks, uploadedAt: new Date().toISOString(), by: context?.accountId || null };
+    const next = [entry, ...files.filter(f => f.id !== id)];
+    await storage.set(kbFilesKey(projectId), next);
+    console.log(`[arex] kb file saved project=${projectId} chars=${text.length} sheets=${entry.sheets} by=${context?.accountId || 'unknown'}`);
+    return { files: next };
+  });
+  resolver.define('deleteArexKbFile', async ({ payload, context }) => {
+    const projectId = await projectIdOf(payload?.projectId);
+    if (!projectId || !(await canAdministerProject(projectId, context))) throw new AuthorizationError('FORBIDDEN', 'Solo un administrador del proyecto puede cambiar la base de conocimiento de AREX.');
+    const files = (await storage.get(kbFilesKey(projectId))) || [];
+    const f = files.find(x => x.id === String(payload?.id || ''));
+    if (!f) return { files };
+    for (let i = 0; i < f.chunks; i++) await storage.delete(kbChunkKey(projectId, f.id, i));
+    const next = files.filter(x => x.id !== f.id);
+    await storage.set(kbFilesKey(projectId), next);
+    return { files: next };
+  });
+
   // Quick check from Settings: which pages Test Pulse can read for this person, and a sample search.
   resolver.define('testArexKnowledge', async ({ payload, context }) => {
     const projectId = await projectIdOf(payload?.projectId);

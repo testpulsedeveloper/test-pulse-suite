@@ -12,6 +12,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { invoke } from '../utils/queryClient';
+import { extractKbText, KB_FILE_ACCEPT } from '../utils/docTextExtract';
 
 export default function ArexKnowledgeCard({ projectId, addNotification }) {
   const [data, setData] = useState(null);      // { knowledge, canManage }
@@ -21,12 +22,14 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [test, setTest] = useState(null);
+  const [files, setFiles] = useState([]);      // v5.14.0: uploaded knowledge files
+  const [uploading, setUploading] = useState('');
 
   useEffect(() => {
     if (!projectId) return undefined;
     let cancelled = false;
     invoke('getArexKnowledge', { projectId })
-      .then(res => { if (cancelled) return; setData(res); setText((res?.knowledge?.pages || []).map(p => p.url).join('\n')); setChildren(res?.knowledge?.includeChildren !== false); setParentUrl(res?.knowledge?.reportParentUrl || ''); })
+      .then(res => { if (cancelled) return; setData(res); setText((res?.knowledge?.pages || []).map(p => p.url).join('\n')); setChildren(res?.knowledge?.includeChildren !== false); setParentUrl(res?.knowledge?.reportParentUrl || ''); setFiles(res?.files || []); })
       .catch(err => { if (!cancelled) setData({ error: err?.message || String(err) }); });
     return () => { cancelled = true; };
   }, [projectId]);
@@ -46,6 +49,25 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
       addNotification && addNotification({ type: 'error', title: 'No se guardó', description: err?.message || String(err) });
     } finally { setSaving(false); }
   };
+  // v5.14.0: Excel / CSV / Word / PDF in the knowledge base (text extracted in the browser).
+  const uploadKb = async (file) => {
+    if (!file) return;
+    setUploading(file.name);
+    try {
+      const { text, filename, sheets, truncated } = await extractKbText(file);
+      const res = await invoke('saveArexKbFile', { projectId, text, filename, sheets });
+      if (!res || res.error) throw new Error(res?.error || 'No se guardó el archivo.');
+      setFiles(res.files || []);
+      addNotification && addNotification({ type: 'success', title: `Agregado a la base: ${filename}`, description: `${text.length.toLocaleString('es-MX')} caracteres${sheets ? ` de ${sheets} hoja(s)` : ''}${truncated ? ' (se tomaron los primeros 200 mil)' : ''}. Si ya existía un archivo con ese nombre, se reemplazó.` });
+    } catch (err) {
+      addNotification && addNotification({ type: 'error', title: 'No se pudo agregar el archivo', description: err?.message || String(err) });
+    } finally { setUploading(''); }
+  };
+  const removeKb = async (f) => {
+    try { const res = await invoke('deleteArexKbFile', { projectId, id: f.id }); setFiles(res?.files || []); }
+    catch (err) { addNotification && addNotification({ type: 'error', title: 'No se pudo quitar', description: err?.message || String(err) }); }
+  };
+
   const runTest = async () => {
     setTest({ loading: true });
     try { setTest(await invoke('testArexKnowledge', { projectId, query })); }
@@ -62,6 +84,22 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
         <textarea className="tp5-input" rows={4} disabled={!canManage} value={text} onChange={e => setText(e.target.value)} placeholder="https://…atlassian.net/wiki/spaces/…/pages/123456/Glosario" />
       </label>
       <label className="tp5-cfgcheck"><input type="checkbox" disabled={!canManage} checked={children} onChange={e => setChildren(e.target.checked)} /> Incluir sus subpáginas (hasta 25 páginas en total)</label>
+      <div className="tp5-field-label">Archivos (Excel, CSV, Word, PDF) · {files.length} de 10
+        <span className="tp5-subtle tp5-small">Para lo que vive en Google Sheets o Drive: descárgalo como .xlsx / .csv / .docx / .pdf y súbelo aquí. Solo se guarda el texto (las hojas, fila por fila con sus encabezados); el archivo no se sube. Subir uno con el mismo nombre lo reemplaza.</span>
+        {files.map(f => (
+          <span key={f.id} className="tp5-small" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            📄 <strong>{f.filename}</strong>
+            <span className="tp5-subtle">{f.sheets ? `${f.sheets} hoja(s) · ` : ''}{Math.round(f.chars / 1000)} mil caracteres · {String(f.uploadedAt).slice(0, 10)}</span>
+            {canManage && <button type="button" className="tp5-link tp5-link--danger" onClick={() => removeKb(f)}>Quitar</button>}
+          </span>
+        ))}
+        {canManage && (
+          <label className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ alignSelf: 'flex-start', cursor: uploading ? 'wait' : 'pointer' }}>
+            {uploading ? `Leyendo ${uploading}…` : 'Cargar archivo'}
+            <input type="file" accept={KB_FILE_ACCEPT} hidden disabled={!!uploading} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; uploadKb(f); }} />
+          </label>
+        )}
+      </div>
       <label className="tp5-field-label">Página padre para los reportes de hallazgos
         <input className="tp5-input" disabled={!canManage} value={parentUrl} onChange={e => setParentUrl(e.target.value)} placeholder="https://…/wiki/spaces/…/pages/123456/Reportes de hallazgos" />
         <span className="tp5-subtle tp5-small">Ahí se crean los reportes de documentos que no están en Confluence (Google Drive). Los de Confluence se crean como subpágina del propio documento.</span>
@@ -75,8 +113,8 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
       {test?.error && <span className="tp5-tone-danger tp5-small">{test.error}</span>}
       {test && !test.loading && !test.error && (
         <div className="tp5-small" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <span>{test.configured ? `Test Pulse puede leer ${test.readable.length} página(s) para ti:` : 'No hay páginas configuradas.'}</span>
-          {test.readable.slice(0, 25).map(p => <span key={p.url} className="tp5-subtle">· {p.title} ({Math.round(p.chars / 1000)} mil caracteres)</span>)}
+          <span>{test.configured ? `Test Pulse puede leer ${test.readable.length} fuente(s) para ti:` : 'No hay páginas ni archivos configurados.'}</span>
+          {test.readable.slice(0, 35).map((p, i) => <span key={p.url || i} className="tp5-subtle">· {p.title} ({Math.round(p.chars / 1000)} mil caracteres)</span>)}
           {query && (test.results.length
             ? test.results.map((r, i) => <div key={i} className="tp5-arexbanner"><strong>{r.title}</strong>: {r.passage.slice(0, 280)}{r.passage.length > 280 ? '…' : ''}</div>)
             : <span className="tp5-subtle">Ningún fragmento coincide con la pregunta de prueba.</span>)}

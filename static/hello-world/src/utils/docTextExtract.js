@@ -44,3 +44,64 @@ export async function extractDocText(file) {
   if (!text) throw new Error('No se encontró texto en el archivo (si es un PDF escaneado, no tiene texto que leer).');
   return { text: text.slice(0, MAX_DOC_TEXT_CHARS), truncated: text.length > MAX_DOC_TEXT_CHARS, filename: file.name };
 }
+
+// ───────────── v5.14.0: knowledge-base files (spreadsheets too) ─────────────
+export const KB_FILE_ACCEPT = '.xlsx,.csv,.docx,.pdf,.txt,.md';
+const MAX_KB_ROWS = 5000;
+
+/** Rows → readable text: every row becomes "Encabezado: valor · Encabezado: valor", one per
+ *  paragraph, so a search finds THE row (e.g. "Tarjeta: Liverpool VISA · Estatus: A · Aplica: Sí"). */
+export function rowsToText(rows, title) {
+  const clean = (v) => (v === null || v === undefined ? '' : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).replace(/\s+/g, ' ').trim());
+  const list = (rows || []).map(r => (Array.isArray(r) ? r.map(clean) : [])).filter(r => r.some(Boolean));
+  if (!list.length) return '';
+  const head = list[0].map((h, i) => h || `Columna ${i + 1}`);
+  const body = list.slice(1, MAX_KB_ROWS + 1).map(r => r.map((v, i) => (v ? `${head[i] || `Columna ${i + 1}`}: ${v}` : '')).filter(Boolean).join(' · ')).filter(Boolean);
+  return [`## ${title}`, ...body].join('\n\n');
+}
+
+/** Minimal CSV parser (quotes, escaped quotes, commas or semicolons). */
+export function parseCsv(text) {
+  const src = String(text || '').replace(/^﻿/, '');
+  const firstLine = src.split('\n')[0] || '';
+  const sep = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ';' : ',';
+  const rows = []; let row = []; let cell = ''; let quoted = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"' && src[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === sep) { row.push(cell); cell = ''; }
+    else if (ch === '\n') { row.push(cell.replace(/\r$/, '')); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell.replace(/\r$/, '')); rows.push(row); }
+  return rows;
+}
+
+/** Text of a knowledge-base file: spreadsheets row by row, documents as text. */
+export async function extractKbText(file) {
+  if (!file) throw new Error('No se eligió ningún archivo.');
+  if (file.size > MAX_DOC_FILE_BYTES) throw new Error('El archivo pesa más de 15 MB.');
+  const name = String(file.name || '').toLowerCase();
+  let text = '';
+  let sheets = 0;
+  if (name.endsWith('.xlsx')) {
+    const mod = await import('read-excel-file/browser');
+    const all = await (mod.default || mod.readXlsxFile)(file);
+    sheets = all.length;
+    text = all.map(s => rowsToText(s.data, `Hoja: ${s.sheet}`)).filter(Boolean).join('\n\n');
+  } else if (name.endsWith('.csv')) {
+    sheets = 1;
+    text = rowsToText(parseCsv(await file.text()), `Archivo: ${file.name}`);
+  } else if (name.endsWith('.xls')) {
+    throw new Error('El formato .xls (Excel antiguo) no se puede leer: guárdalo como .xlsx o descárgalo de Google Sheets como .xlsx o .csv.');
+  } else {
+    return { ...(await extractDocText(file)), sheets: 0 };
+  }
+  text = text.trim();
+  if (!text) throw new Error('No se encontraron datos en la hoja de cálculo.');
+  return { text: text.slice(0, MAX_DOC_TEXT_CHARS), truncated: text.length > MAX_DOC_TEXT_CHARS, filename: file.name, sheets };
+}
