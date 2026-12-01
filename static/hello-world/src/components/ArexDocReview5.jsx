@@ -82,7 +82,8 @@ export default function ArexDocReview5({ docRef, invoke, addNotification, onClos
     try {
       const res = await invoke('updateConfluenceReport', { docRef });
       if (!res || res.error) throw new Error(res?.error || 'No se pudo actualizar el reporte.');
-      addNotification({ type: 'success', title: `Reporte actualizado en Confluence${res.version ? ` (versión ${res.version})` : ''}`, description: res.addedTables ? 'La página no tenía las tablas de hallazgos: se agregaron al final.' : 'Se actualizaron las tablas de hallazgos; lo escrito a mano se conservó. Usa "Volver a leer" para ver los números.' });
+      addNotification({ type: 'success', title: res.created ? 'Reporte creado en Confluence' : `Reporte actualizado en Confluence${res.version ? ` (versión ${res.version})` : ''}`, description: res.created ? 'Quedó ligado al documento; con cada ronda se actualiza solo.' : 'Se actualizaron las tablas de hallazgos; lo escrito a mano se conservó.' });
+      await load();
       onChanged && onChanged();
     } catch (err) {
       addNotification({ type: 'error', title: 'No se actualizó el reporte', description: err?.message || String(err) });
@@ -167,7 +168,8 @@ export default function ArexDocReview5({ docRef, invoke, addNotification, onClos
             {data.canSetState && doc.state === 'building' && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => setState('ready')}>Listo para revisión</button>}
             {data.canSetState && doc.state === 'ready' && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => setState('building')}>Volver a construcción</button>}
             {data.canReview && doc.state && doc.state !== 'reviewed' && last && last.open === 0 && <button type="button" className="tp5-btn tp5-btn--secondary" disabled={!!busy} onClick={() => setState('reviewed')}>Marcar revisado</button>}
-            {(data.findings || []).length > 0 && data.canReview && data.reportUrl && <button type="button" className="tp5-btn tp5-btn--primary" disabled={!!busy} onClick={updateReport} title="Escribe los hallazgos de AREX (AX-01…) en las tablas del reporte; conserva lo escrito a mano y queda como una versión de la página">{busy === 'confluence' ? 'Actualizando…' : 'Actualizar reporte en Confluence'}</button>}
+            {rounds.length > 0 && data.canReview && <button type="button" className="tp5-btn tp5-btn--primary" disabled={!!busy} onClick={updateReport} title="Con cada ronda el reporte se actualiza solo; este botón lo vuelve a escribir (o lo crea si aún no existe)">{busy === 'confluence' ? 'Guardando…' : data.reportUrl ? 'Actualizar reporte en Confluence' : 'Crear reporte en Confluence'}</button>}
+            {data.reportUrl && <a className="tp5-link" href={data.reportUrl} target="_blank" rel="noreferrer">Ver reporte ↗</a>}
             {(data.findings || []).length > 0 && <button type="button" className="tp5-btn tp5-btn--secondary" onClick={copy}>Copiar reporte</button>}
             <span style={{ marginLeft: 'auto' }} />
             {doc.state !== 'reviewed' && onAnalyze && <button type="button" className="tp5-arexbtn" onClick={() => { onAnalyze(); onClose(); }}>✨ Analizar avance</button>}

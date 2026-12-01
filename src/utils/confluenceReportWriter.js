@@ -116,3 +116,38 @@ export function mergeReportStorage(storage, findings) {
   if (!attentionFound) extra.push(`<h2>Estado de atención de hallazgos</h2><table><tbody>${tr(ATTN_HEAD, true)}${list.map(f => tr([arexReportId(f.id), f.status === 'resuelto' ? 'Cerrado' : 'Abierto', '', f.status === 'resuelto' ? 'No' : 'Sí'])).join('')}</tbody></table>`);
   return { value: body + extra.join(''), detailFound, attentionFound };
 }
+
+/**
+ * v5.12.0 — body of a NEW findings report page (storage format), for a document that has none yet.
+ * The header uses the labels the Test Pulse report reader understands ("Documento analizado",
+ * "Nombre del documento", "Versión", "Proyecto / Iniciativa", "Fecha del análisis", "Resultado
+ * general"), followed by the two findings tables.
+ * @param {Object} meta { docType, documentName, version, initiative, date, result, maturity, sourceUrl }
+ */
+export function newReportStorage(meta, findings) {
+  const line = (label, value) => `<p><strong>${esc(label)}:</strong> ${esc(value || '—')}</p>`;
+  const head = [
+    '<p>Reporte generado y actualizado por Test Pulse · AREX 5.0 en cada ronda de análisis estático. Lo que el equipo escriba en las columnas de respuesta o en otras secciones se conserva.</p>',
+    line('Documento analizado', meta.docType),
+    line('Nombre del documento', meta.documentName),
+    line('Versión', meta.version),
+    line('Proyecto / Iniciativa', meta.initiative),
+    line('Fecha del análisis', meta.date),
+    line('Resultado general', meta.result),
+    meta.sourceUrl ? `<p><strong>Documento fuente:</strong> <a href="${esc(meta.sourceUrl)}">${esc(meta.documentName || meta.sourceUrl)}</a></p>` : ''
+  ].join('');
+  return mergeReportStorage(head, findings).value;
+}
+
+/** Updates the "Fecha del análisis", "Versión" and "Resultado general" lines of the header, if present. */
+export function refreshReportHeader(storage, meta) {
+  let s = String(storage || '');
+  const set = (label, value) => {
+    const rx = new RegExp(`(<p>\\s*<strong>${label}:<\\/strong>)([^<]*)(<\\/p>)`, 'i');
+    if (value && rx.test(s)) s = s.replace(rx, `$1 ${esc(value)}$3`);
+  };
+  set('Fecha del análisis', meta.date);
+  set('Versión', meta.version);
+  set('Resultado general', meta.result);
+  return s;
+}

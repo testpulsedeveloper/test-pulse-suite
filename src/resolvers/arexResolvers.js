@@ -37,7 +37,7 @@ import {
 import { canEditLifecycle, initiativeKey } from './lifecycleResolvers.js';
 import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC_RESULT_LABELS, validateDocReview, mergeRound, DOC_AREAS } from '../utils/arexKnowledge.js';
 import { lifecycleTeamsKey } from '../utils/lifecycleEditors.js';
-import { mergeReportStorage } from '../utils/confluenceReportWriter.js';
+import { mergeReportStorage, newReportStorage, refreshReportHeader } from '../utils/confluenceReportWriter.js';
 
 // v5.8.0: what "generar casos desde una historia" means (sent with the story read).
 const GENERATE_RULES = [
@@ -348,8 +348,65 @@ export async function arexSaveDocReview(payload, context) {
   await storage.set(key, { rounds: [...record.rounds, round].slice(-30), findings: merged.findings.slice(0, 200) });
   const projectId = await projectIdOf(doc.ref);
   await addPending(projectId, { issueKey: `DOC-${String(doc.deliverableId).toUpperCase()}`, kind: 'docreview', docRef: String(payload.docRef).trim(), summary: `Ronda ${n} de "${d.name}"`, count: round.open, createdAt: round.at });
-  console.log(`[arex] doc round saved doc=${doc.deliverableId} round=${n} open=${round.open} new=${merged.counts.nuevos} resolved=${merged.counts.resueltos}`);
-  return { ok: true, message: `Ronda ${n} guardada: ${round.open} hallazgo(s) abiertos (${merged.counts.nuevos} nuevos, ${merged.counts.abiertos} siguen, ${merged.counts.resueltos} resueltos), madurez ${merged.maturity} %, resultado ${merged.result}${kind === 'drive' ? ' (evidencias no verificadas: documento de Google Drive)' : ''}. Se revisa en Test Pulse › Ciclo de vida › 02 Diseñar.` };
+  // v5.12.0: the findings report in Confluence follows every round (created on the first one).
+  let report;
+  try { report = await writeReportForDoc(doc, { rounds: [...record.rounds, round], findings: merged.findings }); }
+  catch (e) { report = { error: e?.message || 'No se pudo escribir el reporte en Confluence.' }; }
+  console.log(`[arex] doc round saved doc=${doc.deliverableId} round=${n} open=${round.open} new=${merged.counts.nuevos} resolved=${merged.counts.resueltos} report=${report.ok ? (report.created ? 'created' : 'updated') : 'failed'}`);
+  const reportNote = report.ok ? (report.created ? ` Se creó el reporte de hallazgos en Confluence: ${report.url}` : ' El reporte de hallazgos en Confluence se actualizó.') : ` La ronda se guardó, pero el reporte en Confluence no se actualizó: ${report.error}`;
+  return { ok: true, message: `Ronda ${n} guardada: ${round.open} hallazgo(s) abiertos (${merged.counts.nuevos} nuevos, ${merged.counts.abiertos} siguen, ${merged.counts.resueltos} resueltos), madurez ${merged.maturity} %, resultado ${merged.result}${kind === 'drive' ? ' (evidencias no verificadas: documento de Google Drive)' : ''}.${reportNote} Se revisa en Test Pulse › Ciclo de vida › 02 Diseñar.` };
+}
+
+/**
+ * v5.12.0 — keeps the findings report in Confluence up to date with the AREX rounds of a document.
+ * If the document has no report page yet, it is CREATED (as a child of the source document when
+ * that is in Confluence, otherwise under the "página padre para los reportes" of Configuración)
+ * and linked to the document. Everything AS THE USER: Confluence decides whether they may create
+ * or edit there. Returns { ok, created, url, version } or { error }.
+ */
+async function writeReportForDoc(doc, record) {
+  const d = doc.deliverable;
+  const round = record.rounds[record.rounds.length - 1];
+  const now = new Date().toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', day: '2-digit', month: '2-digit', year: 'numeric' });
+  const meta = { docType: d.docType || '', documentName: d.name, version: round?.version ? String(round.version) : `Ronda ${round?.n || 1}`, initiative: doc.initiative?.name || '', date: now, result: round?.result || '', sourceUrl: d.sourceUrl || '' };
+  const reportId = pageIdOf(d.url || '');
+  if (reportId) {
+    const getRes = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${reportId}?body-format=storage`, { headers: { Accept: 'application/json' } });
+    if (!getRes.ok) return { error: getRes.status === 404 ? 'La página del reporte no existe o no tienes permiso para verla.' : `Confluence no permitió leer el reporte (HTTP ${getRes.status}).` };
+    const page = await getRes.json();
+    const value = refreshReportHeader(mergeReportStorage(page?.body?.storage?.value || '', record.findings || []).value, meta);
+    const putRes = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${reportId}`, {
+      method: 'PUT', headers: JSON_HEADERS,
+      body: JSON.stringify({ id: String(reportId), status: 'current', title: page.title, body: { representation: 'storage', value }, version: { number: Number(page?.version?.number || 0) + 1, message: `Test Pulse · AREX 5.0: hallazgos de la ronda ${round?.n || ''}` } })
+    });
+    if (!putRes.ok) return { error: putRes.status === 403 ? 'No tienes permiso para editar la página del reporte en Confluence.' : putRes.status === 409 ? 'Alguien editó el reporte al mismo tiempo; vuelve a intentarlo.' : `Confluence no guardó el reporte (HTTP ${putRes.status}).` };
+    const saved = await putRes.json().catch(() => ({}));
+    return { ok: true, created: false, url: d.url, version: saved?.version?.number || null };
+  }
+  // No report yet → create it.
+  const projectId = await projectIdOf(doc.ref);
+  const cfg = sanitizeKnowledge(await storage.get(knowledgeKey(projectId)));
+  const parentId = sourceKind(d.sourceUrl) === 'confluence' ? pageIdOf(d.sourceUrl) : pageIdOf(cfg.reportParentUrl || '');
+  if (!parentId) return { error: 'El documento no tiene página de reporte y no hay dónde crearla: configura la "Página padre para los reportes" en Configuración › AREX 5.0 (o liga una página de reporte al documento).' };
+  const parentRes = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${parentId}`, { headers: { Accept: 'application/json' } });
+  if (!parentRes.ok) return { error: `No se pudo leer la página padre del reporte (HTTP ${parentRes.status}).` };
+  const parent = await parentRes.json();
+  const create = (title) => api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
+    method: 'POST', headers: JSON_HEADERS,
+    body: JSON.stringify({ spaceId: String(parent.spaceId), status: 'current', title, parentId: String(parentId), body: { representation: 'storage', value: newReportStorage(meta, record.findings || []) } })
+  });
+  let res = await create(`Hallazgos · ${d.name}`.slice(0, 255));
+  // A page with that title may already exist in the space: retry once with the date.
+  if (res.status === 400 || res.status === 409) res = await create(`Hallazgos · ${d.name} (${now})`.slice(0, 255));
+  if (!res.ok) return { error: res.status === 403 ? 'No tienes permiso para crear páginas en ese espacio de Confluence.' : `Confluence no creó el reporte (HTTP ${res.status}).` };
+  const page = await res.json();
+  const url = `${page?._links?.base || ''}${page?._links?.webui || ''}` || '';
+  // Link the new report to the document (Ciclo de vida storage).
+  const key = initiativeKey(doc.ref, doc.initiativeId);
+  const initiative = await storage.get(key);
+  const target = initiative?.phases?.design?.deliverables?.find(x => x.id === doc.deliverableId);
+  if (target && url) { target.url = url; initiative.updatedAt = new Date().toISOString(); await storage.set(key, initiative); }
+  return { ok: true, created: true, url, version: page?.version?.number || 1 };
 }
 
 /** Text of a Confluence page (source document), read as the user. */
@@ -813,30 +870,12 @@ export function registerArexResolvers(resolver) {
     const doc = await documentOf(payload?.docRef, context);
     if (doc.error) return { error: doc.error };
     if (!(await canEditLifecycle(doc.ref, context))) return { error: 'Solo los editores de Ciclo de vida pueden actualizar el reporte en Confluence.' };
-    const pageId = pageIdOf(doc.deliverable.url || '');
-    if (!pageId) return { error: 'Liga la página del reporte de hallazgos en Confluence (Editar › enlace al reporte, el completo …/pages/123456/…).' };
     const record = await storage.get(docReviewKey(doc.ref, doc.initiativeId, doc.deliverableId));
     if (!record?.rounds?.length) return { error: 'Aún no hay rondas de AREX que escribir.' };
-    const getRes = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`, { headers: { Accept: 'application/json' } });
-    if (!getRes.ok) return { error: getRes.status === 404 ? 'La página del reporte no existe o no tienes permiso para verla.' : `Confluence no permitió leer la página (HTTP ${getRes.status}).` };
-    const page = await getRes.json();
-    const merged = mergeReportStorage(page?.body?.storage?.value || '', record.findings || []);
-    const round = record.rounds[record.rounds.length - 1];
-    const putRes = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}`, {
-      method: 'PUT', headers: JSON_HEADERS,
-      body: JSON.stringify({
-        id: String(pageId), status: 'current', title: page.title,
-        body: { representation: 'storage', value: merged.value },
-        version: { number: Number(page?.version?.number || 0) + 1, message: `Test Pulse · AREX 5.0: hallazgos de la ronda ${round.n}` }
-      })
-    });
-    if (!putRes.ok) {
-      const msg = putRes.status === 403 ? 'No tienes permiso para editar esa página en Confluence.' : putRes.status === 409 ? 'Alguien editó la página al mismo tiempo; vuelve a intentarlo.' : `Confluence no guardó el cambio (HTTP ${putRes.status}).`;
-      return { error: msg };
-    }
-    const saved = await putRes.json().catch(() => ({}));
-    console.log(`[arex] confluence report updated doc=${doc.deliverableId} page=${pageId} round=${round.n} findings=${(record.findings || []).length} by=${context?.accountId || 'unknown'}`);
-    return { success: true, version: saved?.version?.number || null, addedTables: !merged.detailFound || !merged.attentionFound };
+    const res = await writeReportForDoc(doc, record);
+    if (res.error) return { error: res.error };
+    console.log(`[arex] confluence report ${res.created ? 'created' : 'updated'} doc=${doc.deliverableId} by=${context?.accountId || 'unknown'}`);
+    return { success: true, created: res.created, url: res.url, version: res.version };
   });
 
   // Summary of every document in construction of an initiative (state, rounds, open findings).

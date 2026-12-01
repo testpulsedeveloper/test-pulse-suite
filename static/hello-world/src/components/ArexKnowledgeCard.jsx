@@ -17,6 +17,7 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
   const [data, setData] = useState(null);      // { knowledge, canManage }
   const [text, setText] = useState('');        // one URL per line
   const [children, setChildren] = useState(true);
+  const [parentUrl, setParentUrl] = useState(''); // v5.12.0: where new findings reports are created
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [test, setTest] = useState(null);
@@ -25,7 +26,7 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
     if (!projectId) return undefined;
     let cancelled = false;
     invoke('getArexKnowledge', { projectId })
-      .then(res => { if (cancelled) return; setData(res); setText((res?.knowledge?.pages || []).map(p => p.url).join('\n')); setChildren(res?.knowledge?.includeChildren !== false); })
+      .then(res => { if (cancelled) return; setData(res); setText((res?.knowledge?.pages || []).map(p => p.url).join('\n')); setChildren(res?.knowledge?.includeChildren !== false); setParentUrl(res?.knowledge?.reportParentUrl || ''); })
       .catch(err => { if (!cancelled) setData({ error: err?.message || String(err) }); });
     return () => { cancelled = true; };
   }, [projectId]);
@@ -37,7 +38,7 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
   const save = async () => {
     setSaving(true);
     try {
-      const res = await invoke('saveArexKnowledge', { projectId, knowledge: { pages: text.split('\n').map(s => s.trim()).filter(Boolean), includeChildren: children } });
+      const res = await invoke('saveArexKnowledge', { projectId, knowledge: { pages: text.split('\n').map(s => s.trim()).filter(Boolean), includeChildren: children, reportParentUrl: parentUrl.trim() } });
       setData(prev => ({ ...prev, knowledge: res.knowledge }));
       setText(res.knowledge.pages.map(p => p.url).join('\n'));
       addNotification && addNotification({ type: 'success', title: 'Base de conocimiento guardada', description: `${res.knowledge.pages.length} página(s). Los enlaces que no son páginas de Confluence se descartaron.` });
@@ -61,6 +62,10 @@ export default function ArexKnowledgeCard({ projectId, addNotification }) {
         <textarea className="tp5-input" rows={4} disabled={!canManage} value={text} onChange={e => setText(e.target.value)} placeholder="https://…atlassian.net/wiki/spaces/…/pages/123456/Glosario" />
       </label>
       <label className="tp5-cfgcheck"><input type="checkbox" disabled={!canManage} checked={children} onChange={e => setChildren(e.target.checked)} /> Incluir sus subpáginas (hasta 25 páginas en total)</label>
+      <label className="tp5-field-label">Página padre para los reportes de hallazgos
+        <input className="tp5-input" disabled={!canManage} value={parentUrl} onChange={e => setParentUrl(e.target.value)} placeholder="https://…/wiki/spaces/…/pages/123456/Reportes de hallazgos" />
+        <span className="tp5-subtle tp5-small">Ahí se crean los reportes de documentos que no están en Confluence (Google Drive). Los de Confluence se crean como subpágina del propio documento.</span>
+      </label>
       <div className="tp5-btnrow">
         {canManage && <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" disabled={saving} onClick={save}>{saving ? 'Guardando…' : 'Guardar páginas'}</button>}
         <input className="tp5-input" style={{ maxWidth: 280 }} value={query} onChange={e => setQuery(e.target.value)} placeholder="Pregunta de prueba (opcional)" aria-label="Pregunta de prueba" />

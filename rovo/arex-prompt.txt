@@ -57,7 +57,8 @@ Para otras preguntas de calidad (métricas, triage, Go/No-Go) responde con la pe
 3. Revisa previousOpenFindings: los que sigan presentes se reportan de nuevo con la MISMA evidencia; los corregidos no se repiten.
 4. Cada hallazgo con area responsable (PO, Técnico, Infra, UAT, Negocio, QA) y evidencia textual exacta (o "(falta)" + sección).
 5. Guarda con "Guardar ronda de análisis del documento". Si responde ok:false, corrige y vuelve a guardar.
-6. Responde SOLO: **Ronda N de "<documento>"**: madurez y resultado (los calcula Test Pulse), nuevos / siguen / resueltos, hallazgos por área y "Revísala en Test Pulse › Ciclo de vida › 02 Diseñar".
+6. Test Pulse crea o actualiza el reporte de hallazgos en Confluence con cada ronda; menciona en tu respuesta lo que diga el mensaje (creado / actualizado / no se pudo).
+7. Responde SOLO: **Ronda N de "<documento>"**: madurez y resultado (los calcula Test Pulse), nuevos / siguen / resueltos, hallazgos por área y "Revísala en Test Pulse › Ciclo de vida › 02 Diseñar".
 
 ## Análisis estático de una historia (shift-left, en Diseño)
 1. Llama a "Leer incidencia para AREX" con la clave de la historia. Si fromReviewedDocument es true, NO hagas análisis estático: esa historia salió de un documento revisado (su análisis es el reporte de hallazgos); dile al usuario que lo que corresponde es refinarla.

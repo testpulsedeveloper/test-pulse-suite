@@ -53,3 +53,17 @@ test('a page without report tables gets both tables at the end', () => {
   assert.match(value, /Estado de atención de hallazgos/);
   assert.equal(parseFindingsReport(value).totals.total, 2);
 });
+
+import { newReportStorage, refreshReportHeader } from '../src/utils/confluenceReportWriter.js';
+
+test('a new report page has the header and tables the report reader understands', () => {
+  const body = newReportStorage({ docType: 'BRD', documentName: 'BRD Garantía', version: '7', initiative: 'Iniciativa de ejemplo', date: '01/12/2026', result: 'No apta' }, F);
+  const parsed = parseFindingsReport(body);
+  assert.equal(parsed.recognized, true);
+  assert.equal(parsed.general.documentName, 'BRD Garantía');
+  assert.equal(parsed.general.overallResult, 'No apta');
+  assert.equal(parsed.totals.total, 2);
+  const next = refreshReportHeader(body, { date: '05/12/2026', version: '9', result: 'Apta' });
+  assert.match(next, /Fecha del análisis:<\/strong> 05\/12\/2026/);
+  assert.equal(parseFindingsReport(next).general.overallResult, 'Apta');
+});

@@ -62,7 +62,10 @@ export function rankPassages(question, pages, limit = 6) {
 export function sanitizeKnowledge(raw) {
   const pages = (Array.isArray(raw?.pages) ? raw.pages : []).map(p => String(p?.url || p || '').trim())
     .filter(u => /^https:\/\/[^\s]+\/wiki\/[^\s]*pages\/\d+/i.test(u) || /pageId=\d+/.test(u)).slice(0, 20);
-  return { pages: [...new Set(pages)].map(url => ({ url })), includeChildren: raw?.includeChildren !== false };
+  // v5.12.0: page under which new findings reports are created (documents that are not in Confluence).
+  const parent = String(raw?.reportParentUrl || '').trim();
+  const reportParentUrl = /\/pages\/\d+/.test(parent) || /pageId=\d+/.test(parent) ? parent : '';
+  return { pages: [...new Set(pages)].map(url => ({ url })), includeChildren: raw?.includeChildren !== false, reportParentUrl };
 }
 
 /** Numeric id of a Confluence page link (…/pages/123/… or ?pageId=123). */
