@@ -20,7 +20,13 @@ const cellText = (html) => decode(String(html || '').replace(/<[^>]+>/g, ' ')).r
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const idKey = (id) => norm(id).replace(/[^a-z0-9]/g, '');
-const CLOSED = /\b(cerrad[oa]s?|corregid[oa]s?|resuelt[oa]s?|atendid[oa]s?|solucionad[oa]s?|aclarad[oa]s?|closed|done|fixed)\b/;
+const CLOSED = /\b(cerrad[oa]s?|corregid[oa]s?|resuelt[oa]s?|atendid[oa]s?|solucionad[oa]s?|aclarad[oa]s?|ajustad[oa]s?|closed|done|fixed)\b/;
+// v6.0.0: statuses of the CU2 template ("Pendiente / En revisión / Aclarado / Ajustado"). AREX
+// writes "Pendiente" for an open finding and "Ajustado" when the document was corrected; a status
+// the TEAM typed ("En revisión", "Aclarado"…) is never overwritten by AREX's "Pendiente".
+const AREX_OPEN = 'Pendiente';
+const AREX_FIXED = 'Ajustado';
+const TEAM_KEEPS = /\b(en revision|revision|cerrad[oa]s?|corregid[oa]s?|resuelt[oa]s?|atendid[oa]s?|solucionad[oa]s?|aclarad[oa]s?|ajustad[oa]s?|closed|done|fixed)\b/;
 
 /** "H-07" (AREX internal id) → "AX-07" (id written in Confluence). */
 export const arexReportId = (id) => `AX-${String(id || '').replace(/\D/g, '').padStart(2, '0')}`;
@@ -56,7 +62,7 @@ function detailValues(head, f) {
     if (n.includes('impacto') || n.includes('severidad')) return f.impacto;
     if (n.includes('recomendacion') || n.includes('sugerencia')) return f.recomendacion || '';
     if (n.includes('responsable')) return f.area || '';
-    if (/\b(estado|estatus|status)\b/.test(n)) return f.status === 'resuelto' ? 'Cerrado' : 'Abierto';
+    if (/\b(estado|estatus|status)\b/.test(n)) return f.status === 'resuelto' ? AREX_FIXED : AREX_OPEN;
     return '';
   });
 }
@@ -88,7 +94,7 @@ function rebuildAttention(table, findings) {
     const cells = head.map((_, i) => (old && old.cells[i] !== undefined ? old.cells[i] : ''));
     cells[idCol] = `<p>${esc(id)}</p>`;
     const typed = old ? cellText(old.cells[stCol]) : '';
-    const status = f.status === 'resuelto' ? 'Cerrado' : (CLOSED.test(norm(typed)) ? typed : 'Abierto');
+    const status = f.status === 'resuelto' ? AREX_FIXED : (TEAM_KEEPS.test(norm(typed)) ? typed : AREX_OPEN);
     if (stCol >= 0) cells[stCol] = `<p>${esc(status)}</p>`;
     if (adjCol >= 0 && !cellText(cells[adjCol])) cells[adjCol] = `<p>${f.status === 'resuelto' ? 'No' : 'Sí'}</p>`;
     return `<tr>${cells.map(c => `<td>${/^\s*<p\b/i.test(c) ? c : `<p>${c}</p>`}</td>`).join('')}</tr>`;
@@ -113,7 +119,7 @@ export function mergeReportStorage(storage, findings) {
   });
   const extra = [];
   if (!detailFound) extra.push(`<h2>Detalle de hallazgos</h2><table><tbody>${tr(DETAIL_HEAD, true)}${list.map(f => `<tr>${detailValues(DETAIL_HEAD, f).map(v => `<td><p>${esc(v)}</p></td>`).join('')}</tr>`).join('')}</tbody></table>`);
-  if (!attentionFound) extra.push(`<h2>Estado de atención de hallazgos</h2><table><tbody>${tr(ATTN_HEAD, true)}${list.map(f => tr([arexReportId(f.id), f.status === 'resuelto' ? 'Cerrado' : 'Abierto', '', f.status === 'resuelto' ? 'No' : 'Sí'])).join('')}</tbody></table>`);
+  if (!attentionFound) extra.push(`<h2>Estado de atención de hallazgos</h2><table><tbody>${tr(ATTN_HEAD, true)}${list.map(f => tr([arexReportId(f.id), f.status === 'resuelto' ? AREX_FIXED : AREX_OPEN, '', f.status === 'resuelto' ? 'No' : 'Sí'])).join('')}</tbody></table>`);
   return { value: body + extra.join(''), detailFound, attentionFound };
 }
 

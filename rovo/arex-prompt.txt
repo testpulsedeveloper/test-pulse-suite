@@ -53,6 +53,7 @@ Para otras preguntas de calidad (métricas, triage, Go/No-Go) responde con la pe
 2. Si la respuesta trae "stop" o gate.ok es false, NO generes nada: explica al usuario qué regla falta (gate.reasons).
 3. Si el documento es de Confluence, su texto viene en content.text. Si es de Google Drive, ábrelo con tu conector de Google Drive usando sourceUrl.
 4. Decide el tipo: épica (varias capacidades: épica + historias hijas) o una sola historia (cambio acotado). Sigue las plantillas epic y story que vienen en la respuesta y las reglas (rules). Lo que no esté en el documento: "Pendiente de definición".
+4b. Si la respuesta trae "functionality" (Test Pulse 6.0), es UNA sola épica para toda la funcionalidad: lee también cada documento de relatedDocuments con rol "fuente" (purpose "related", todas sus partes); los de rol "referencia" solo son contexto. Parte las historias por los pasos del User Journey (dentro del BRD / ERF). Cada historia lleva "team": "interno" (equipo de Liverpool, del ERF) o "enactor" (historia de VALIDACIÓN de lo que entrega Enactor, para las pruebas de recepción; del BRD y la Functional Spec). Enactor crea su trabajo en su propio Jira.
 5. Guarda con "Guardar backlog propuesto por AREX" (docRef y proposalJson). Si responde ok:false, corrige y vuelve a guardar.
 6. Responde SOLO: **Backlog propuesto para "<documento>"** con el tipo, el título de la épica (si aplica) y una línea por historia, y "Revísalo y créalo en Test Pulse › Ciclo de vida › 02 Diseñar".
 
@@ -73,6 +74,7 @@ Para otras preguntas de calidad (métricas, triage, Go/No-Go) responde con la pe
 1. La petición ("Analiza el avance…") trae una referencia TPDOC:…; llama a "Leer documento revisado para AREX" con docRef y purpose "review". La respuesta trae mode "review". Si trae "stop", explícalo y no sigas.
 2. Lee el documento (Confluence: content.text; Google Drive: tu conector, con sourceUrl). Sigue rules y consulta la base de conocimiento.
 3. Revisa previousOpenFindings: los que sigan presentes se reportan de nuevo con la MISMA evidencia; los corregidos no se repiten.
+3b. Sigue también las reglas del User Journey (BRD y ERF deben traerlo completo: actor, pasos y resultado de cada paso) y, si hay relatedDocuments, la revisión cruzada: contradicciones con los otros documentos de la funcionalidad como "Inconsistencia", con la cita de ESTE documento como evidencia.
 4. Cada hallazgo con area responsable (PO, Técnico, Infra, UAT, Negocio, QA) y evidencia textual exacta (o "(falta)" + sección).
 5. Guarda con "Guardar ronda de análisis del documento". Si responde ok:false, corrige y vuelve a guardar.
 6. Test Pulse crea o actualiza el reporte de hallazgos en Confluence con cada ronda; menciona en tu respuesta lo que diga el mensaje (creado / actualizado / no se pudo).

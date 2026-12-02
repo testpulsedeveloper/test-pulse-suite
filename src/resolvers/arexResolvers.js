@@ -38,7 +38,9 @@ import {
 import { canEditLifecycle, initiativeKey } from './lifecycleResolvers.js';
 import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC_RESULT_LABELS, validateDocReview, mergeRound, DOC_AREAS, splitParts } from '../utils/arexKnowledge.js';
 import { lifecycleTeamsKey } from '../utils/lifecycleEditors.js';
-import { mergeReportStorage, newReportStorage, refreshReportHeader } from '../utils/confluenceReportWriter.js';
+import { mergeReportStorage, refreshReportHeader } from '../utils/confluenceReportWriter.js';
+import { fillTemplate, DEFAULT_TEMPLATE } from '../utils/reportWorkspace.js';
+import { groupFeatures, featureGate, featureKeyOf, docTypeOf, docClosed, DEV_TYPES, ENACTOR_LABEL, USER_JOURNEY_TYPES } from '../utils/designFeatures.js';
 
 // v5.8.0: what "generar casos desde una historia" means (sent with the story read).
 const GENERATE_RULES = [
@@ -317,6 +319,14 @@ const BACKLOG_RULES = [
   'Todo se crea como BORRADOR pendiente de refinamiento (Definición de Ready), en el mismo proyecto. El análisis estático ya se hizo: es el reporte de hallazgos del documento.',
   'Guarda la propuesta con "Guardar backlog propuesto por AREX" (docRef y proposalJson). Si responde ok:false, corrige y vuelve a guardar.'
 ];
+// v6.0.0: ONE epic per functionality, generated from ALL its documents.
+const FEATURE_BACKLOG_RULES = [
+  'Es UNA sola épica para toda la funcionalidad: lee también cada documento de relatedDocuments con rol "fuente" (llama a "Leer documento revisado para AREX" con su docRef y purpose "related", todas sus partes). Los de rol "referencia" son solo contexto: no generes alcance a partir de ellos.',
+  'Qué aporta cada documento: BRD = qué y para qué (alcance, reglas, valor, fuera de alcance); Functional Spec = cómo se comporta para el usuario (de ahí salen los criterios de aceptación / escenarios); ERF = desarrollo interno de Liverpool (integraciones, servicios, datos); ERT = requisitos no funcionales, integraciones, restricciones y dependencias.',
+  'Parte las historias siguiendo los pasos del User Journey (viene dentro del BRD y/o del ERF): idealmente una historia por paso, sin huecos entre pasos.',
+  'Cada historia lleva "team": "interno" (la construye el equipo de Liverpool, sale del ERF) o "enactor" (historia de VALIDACIÓN de lo que entrega Enactor, para las pruebas de recepción en Liverpool; sale del BRD y la Functional Spec). Enactor crea su trabajo en su propio Jira: aquí solo se valida su entrega.',
+  'Si dos documentos se contradicen, no elijas uno: escribe la regla como "Pendiente de definición" y menciona la contradicción.'
+];
 
 /** Initiative + deliverable of a document reference, read from Test Pulse's storage. */
 async function documentOf(docRef, context) {
@@ -329,6 +339,42 @@ async function documentOf(docRef, context) {
   if (!initiative || !deliverable) return { error: 'No encontré el documento revisado: puede que lo hayan quitado de la iniciativa.' };
   const generated = await storage.get(backlogKey(ref, initiativeId, deliverableId));
   return { ref, initiativeId, deliverableId, initiative, deliverable, generated };
+}
+
+/**
+ * v6.0.0 — the FUNCTIONALITY a document belongs to (all the documents of phase 02 with the same
+ * "Funcionalidad revisada" name) and the docRef of each of its documents.
+ */
+function featureOfDoc(doc) {
+  const docs = doc.initiative?.phases?.design?.deliverables || [];
+  const feature = groupFeatures(docs, doc.initiative?.features).find(f => f.key === featureKeyOf(doc.deliverable.name));
+  const refOf = (d) => `TPDOC:${doc.ref}:${doc.initiativeId}:${d.id}`;
+  return feature ? { ...feature, refOf } : null;
+}
+/** Other documents of the same functionality, as the agent sees them. */
+function relatedDocsOf(doc, feature) {
+  if (!feature) return [];
+  const feeding = new Set(feature.feeding.map(d => d.id));
+  return feature.docs.filter(d => d.id !== doc.deliverableId).map(d => ({
+    docRef: feature.refOf(d), name: d.name, docType: docTypeOf(d.docType) || d.docType || '',
+    role: feeding.has(d.id) ? 'fuente' : 'referencia', closed: docClosed(d)
+  }));
+}
+/**
+ * v6.0.0 — may the backlog (the EPIC of the functionality) be generated from this document?
+ * With a tipo de desarrollo, the rules are those of the functionality (every required document
+ * closed, ERT closed if it exists, no epic yet); without it, the rules of a single document.
+ */
+function docBacklogGate(doc, hasFile) {
+  const feature = featureOfDoc(doc);
+  if (feature && feature.devType) {
+    const gate = featureGate(feature);
+    const reasons = [...gate.reasons];
+    if (!feature.feeding.some(d => sourceKind(d.sourceUrl)) && !hasFile) reasons.push('Ningún documento de la funcionalidad tiene enlace (Confluence o Google Drive) ni archivo cargado.');
+    if (doc.generated && doc.generated.status === 'created') reasons.push(`El backlog de este documento ya se generó (${(doc.generated.keys || []).join(', ')}).`);
+    return { ok: reasons.length === 0, reasons, feature };
+  }
+  return { ...backlogGate(doc.deliverable, doc.generated, hasFile), feature };
 }
 
 /** Can this person mark a document in construction as ready / back to construction? Lifecycle
@@ -409,9 +455,12 @@ async function writeReportForDoc(doc, record) {
   const parentRes = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${parentId}`, { headers: { Accept: 'application/json' } });
   if (!parentRes.ok) return { error: `No se pudo leer la página padre del reporte (HTTP ${parentRes.status}).` };
   const parent = await parentRes.json();
+  // v6.0.0: a new report is built on the team's TEMPLATE (CU2), not the old minimal page.
+  const tpl = await reportTemplateBody(projectId);
+  const body = mergeReportStorage(fillTemplate(tpl.body, { documentType: d.docType || '', documentName: d.name, version: meta.version, initiative: meta.initiative, date: now, sourceUrl: d.sourceUrl || '', result: meta.result || 'EN ANÁLISIS' }), record.findings || []).value;
   const create = (title) => api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
     method: 'POST', headers: JSON_HEADERS,
-    body: JSON.stringify({ spaceId: String(parent.spaceId), status: 'current', title, parentId: String(parentId), body: { representation: 'storage', value: newReportStorage(meta, record.findings || []) } })
+    body: JSON.stringify({ spaceId: String(parent.spaceId), status: 'current', title, parentId: String(parentId), body: { representation: 'storage', value: body } })
   });
   let res = await create(`Hallazgos · ${d.name}`.slice(0, 255));
   // A page with that title may already exist in the space: retry once with the date.
@@ -425,6 +474,27 @@ async function writeReportForDoc(doc, record) {
   const target = initiative?.phases?.design?.deliverables?.find(x => x.id === doc.deliverableId);
   if (target && url) { target.url = url; initiative.updatedAt = new Date().toISOString(); await storage.set(key, initiative); }
   return { ok: true, created: true, url, version: page?.version?.number || 1 };
+}
+
+// Page id of the team template "Template de Hallazgos de QA Estático para Documentación
+// Funcional" (space CU2), used when Configuración › AREX 5.0 has no other template page.
+const DEFAULT_TEMPLATE_PAGE_ID = '2718892142';
+/**
+ * v6.0.0 — body of the findings-report TEMPLATE: the page configured in Configuración › AREX 5.0,
+ * else the CU2 template, else the built-in copy (same sections) when the page cannot be read.
+ * Returns { body, source: 'confluence' | 'builtin', cfg }.
+ */
+async function reportTemplateBody(projectId) {
+  const cfg = sanitizeKnowledge(await storage.get(knowledgeKey(projectId)));
+  const id = pageIdOf(cfg.reportTemplateUrl || '') || DEFAULT_TEMPLATE_PAGE_ID;
+  try {
+    const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${id}?body-format=storage`, { headers: { Accept: 'application/json' } });
+    if (res.ok) {
+      const body = (await res.json())?.body?.storage?.value || '';
+      if (/<table\b/i.test(body)) return { body, source: 'confluence', cfg };
+    }
+  } catch (_) { /* fall back to the built-in copy */ }
+  return { body: DEFAULT_TEMPLATE, source: 'builtin', cfg };
 }
 
 // v5.13.0 — text of an UPLOADED document file (extracted in the browser; the file is not kept),
@@ -500,6 +570,21 @@ const DOC_REVIEW_RULES = [
   'Consulta la base de conocimiento antes de afirmar reglas de negocio. No inventes requisitos: lo que no esté se reporta como faltante o duda.',
   'Guarda la ronda con "Guardar ronda de análisis del documento" (docRef y findingsJson). Si responde ok:false, corrige y vuelve a guardar.'
 ];
+/**
+ * v6.0.0 — extra review rules: the User Journey inside the BRD / ERF, and the cross-document check
+ * against the other documents of the same functionality.
+ */
+function reviewExtraRules(deliverable, feature) {
+  const rules = [];
+  const type = docTypeOf(deliverable.docType);
+  if (USER_JOURNEY_TYPES.includes(type)) {
+    rules.push(`Este ${type} debe traer su USER JOURNEY: actor, pasos en orden y resultado esperado de cada paso. Si falta o está incompleto, repórtalo como tipo "Incompleto" (vacío de información), seccion "User Journey", impacto Alto, area PO.`);
+  }
+  if (feature && feature.docs.length > 1) {
+    rules.push('Revisión cruzada: lee los documentos de relatedDocuments (llama a "Leer documento revisado para AREX" con su docRef y purpose "related") y reporta como tipo "Inconsistencia" (contradicción entre documentos) cada regla, monto, flujo o paso del User Journey que choque con ESTE documento. La evidencia es la cita textual de ESTE documento; en la descripción menciona el otro documento y su sección.');
+  }
+  return rules;
+}
 
 /**
  * v5.15.0 — one part of a long document for the agent. A document longer than ~35 000 characters
@@ -514,6 +599,11 @@ function documentPart(text, partInput, mode) {
     out.readingInstruction = part < total
       ? `El documento fuente tiene ${total} partes y estás leyendo la ${part}. Antes de guardar la sugerencia, vuelve a llamar a "Leer incidencia para AREX" con el mismo issueKey y part ${part + 1}, hasta la parte ${total}.`
       : `Esta es la última parte del documento fuente (${part} de ${total}). Ya puedes guardar la sugerencia.`;
+  } else if (total > 1 && mode === 'related') {
+    // v6.0.0: another document of the same functionality.
+    out.readingInstruction = part < total
+      ? `Este documento relacionado tiene ${total} partes y estás leyendo la ${part}. Vuelve a llamar a "Leer documento revisado para AREX" con el mismo docRef, purpose "related" y part ${part + 1}, hasta la parte ${total}.`
+      : `Esta es la última parte del documento relacionado (${part} de ${total}).`;
   } else if (total > 1) {
     out.readingInstruction = part < total
       ? `Este documento tiene ${total} partes y estás leyendo la ${part}. Antes de ${mode === 'review' ? 'guardar la ronda' : 'guardar la propuesta'}, vuelve a llamar a "Leer documento revisado para AREX" con el mismo docRef${mode === 'review' ? ', purpose "review"' : ''} y part ${part + 1}, hasta leer la parte ${total}. Luego guarda UNA sola ${mode === 'review' ? 'ronda con los hallazgos de todo el documento' : 'propuesta con todo el documento'}.`
@@ -526,6 +616,18 @@ export async function arexGetDocument(payload, context) {
   const doc = await documentOf(payload?.docRef, context);
   if (doc.error) return { error: doc.error };
   const { deliverable, generated, ref, initiative } = doc;
+  const feature = featureOfDoc(doc);
+  // v6.0.0: another document of the same functionality, read only for its text (no rules).
+  if (payload?.purpose === 'related') {
+    const src = await sourceTextOf(doc);
+    const out = { mode: 'related', document: deliverable.name, docType: docTypeOf(deliverable.docType) || deliverable.docType || '', sourceUrl: deliverable.sourceUrl || '' };
+    if (src?.text) out.content = { ...documentPart(src.text, payload?.part, 'related'), from: src.from === 'file' ? `archivo cargado en Test Pulse: ${src.filename}` : 'Confluence' };
+    else if (src?.error) out.content = { error: src.error };
+    else if (sourceKind(deliverable.sourceUrl) === 'drive') out.content = { note: 'Documento de Google Drive: léelo con tu conector de Google Drive usando sourceUrl.' };
+    else out.content = { note: 'El documento no tiene enlace ni archivo cargado.' };
+    console.log(`[arex] related doc read doc=${doc.deliverableId}`);
+    return out;
+  }
   // v5.11.1: rounds also work on an existing reviewed document (purpose 'review'), not only on
   // documents registered as 'en construcción'.
   // v5.18.0: a reviewed document in construction can also be read for the backlog (purpose 'backlog').
@@ -538,7 +640,10 @@ export async function arexGetDocument(payload, context) {
       state: deliverable.kind === 'construction' ? (deliverable.docState || 'building') : 'reviewing', areas: deliverable.areas || [], sourceUrl: deliverable.sourceUrl || '', sourceKind: kind,
       round: record.rounds.length + 1,
       previousOpenFindings: record.findings.filter(f => f.status !== 'resuelto').map(f => ({ id: f.id, tipo: f.tipo, impacto: f.impacto, area: f.area, seccion: f.seccion, evidencia: f.evidencia })),
-      rules: DOC_REVIEW_RULES, allowedAreas: DOC_AREAS
+      rules: [...DOC_REVIEW_RULES, ...reviewExtraRules(deliverable, feature)], allowedAreas: DOC_AREAS,
+      // v6.0.0: the other documents of the same functionality, for the cross-document check.
+      functionality: feature ? { name: feature.name, devType: feature.devType ? DEV_TYPES[feature.devType].label : 'sin definir' } : null,
+      relatedDocuments: relatedDocsOf(doc, feature)
     };
     const src = await sourceTextOf(doc);
     if (deliverable.kind === 'construction' && deliverable.docState === 'reviewed') out.stop = 'El documento ya está marcado como Revisado: no hace falta otra ronda.';
@@ -552,17 +657,23 @@ export async function arexGetDocument(payload, context) {
     return out;
   }
   const file = await readDocFile(doc);
-  const gate = backlogGate(deliverable, generated, Boolean(file));
+  const fullGate = docBacklogGate(doc, Boolean(file));
+  const gate = { ok: fullGate.ok, reasons: fullGate.reasons };
   const kind = sourceKind(deliverable.sourceUrl);
   const projectId = await projectIdOf(ref);
   const templates = await projectTemplates(projectId);
+  const withFeature = Boolean(feature && feature.devType);
   const out = {
     document: deliverable.name, docType: deliverable.docType || '', initiative: initiative.name,
     sourceUrl: deliverable.sourceUrl || '', sourceKind: kind,
     review: { totals: deliverable.report?.totals || null, maturityPct: deliverable.report?.maturityPct ?? null },
     gate, templates: { epic: templateForAgent('epic', templates.epic), story: templateForAgent('story', templates.story) },
-    rules: BACKLOG_RULES
+    rules: withFeature ? [...BACKLOG_RULES, ...FEATURE_BACKLOG_RULES] : BACKLOG_RULES
   };
+  if (withFeature) {
+    out.functionality = { name: feature.name, devType: DEV_TYPES[feature.devType].label, devTypeHint: DEV_TYPES[feature.devType].hint, defaultTeam: feature.devType === 'enactor' ? 'enactor' : feature.devType === 'interno' ? 'interno' : 'interno o enactor según el documento' };
+    out.relatedDocuments = relatedDocsOf(doc, feature);
+  }
   if (!gate.ok) out.stop = 'No generes el backlog: el documento no cumple las reglas (gate.reasons). Explícale al usuario qué falta.';
   else if (kind === 'confluence') {
     const page = await readConfluenceText(deliverable.sourceUrl);
@@ -577,11 +688,21 @@ export async function arexGetDocument(payload, context) {
 export async function arexSaveBacklog(payload, context) {
   const doc = await documentOf(payload?.docRef, context);
   if (doc.error) return { ok: false, errors: [doc.error] };
-  const gate = backlogGate(doc.deliverable, doc.generated, Boolean(await storage.get(docTextMetaKey(doc.ref, doc.initiativeId, doc.deliverableId))));
-  if (!gate.ok) return { ok: false, errors: gate.reasons, howToFix: 'El documento no cumple las reglas; no se puede guardar el backlog.' };
+  const gate = docBacklogGate(doc, Boolean(await storage.get(docTextMetaKey(doc.ref, doc.initiativeId, doc.deliverableId))));
+  if (!gate.ok) return { ok: false, errors: gate.reasons, howToFix: 'La funcionalidad o el documento no cumple las reglas; no se puede guardar el backlog.' };
   const projectId = await projectIdOf(doc.ref);
   const templates = await projectTemplates(projectId);
   const check = validateBacklogProposal(templates, payload?.proposalJson);
+  // v6.0.0: who builds each story. Enactor / Interno functionalities have a single team; a mixed
+  // one needs it said story by story.
+  const devType = gate.feature?.devType || '';
+  if (check.ok && check.proposal.type === 'epic') {
+    for (const [i, st] of check.proposal.stories.entries()) {
+      if (!st.team && devType === 'enactor') st.team = 'enactor';
+      if (!st.team && devType === 'interno') st.team = 'interno';
+      if (!st.team && devType === 'mixto') { check.ok = false; check.errors.push(`Historia ${i + 1}: indica "team": "interno" (equipo de Liverpool, del ERF) o "enactor" (validación de lo que entrega Enactor, del BRD / Functional Spec).`); }
+    }
+  }
   if (!check.ok) {
     console.log(`[arex] backlog rejected doc=${doc.deliverableId} errors=${check.errors.length}`);
     return { ok: false, errors: check.errors.slice(0, 25), howToFix: 'Corrige estos puntos y vuelve a llamar a "Guardar backlog propuesto por AREX" con la propuesta completa.' };
@@ -890,7 +1011,9 @@ export function registerArexResolvers(resolver) {
     const p = v.proposal;
     return {
       document: { name: doc.deliverable.name, sourceUrl: doc.deliverable.sourceUrl || '' },
-      gate: backlogGate(doc.deliverable, null),
+      gate: (({ ok, reasons }) => ({ ok, reasons }))(docBacklogGate(doc, true)),
+      // v6.0.0: the functionality the epic is for (its stories show who builds them).
+      functionality: (() => { const f = featureOfDoc(doc); return f && f.devType ? { name: f.name, devType: f.devType, devTypeLabel: DEV_TYPES[f.devType].label } : null; })(),
       proposal: p.type === 'epic'
         ? { type: 'epic', epic: view('epic', p.epic), stories: p.stories.map((st, i) => ({ index: i, ...view('story', st) })) }
         : { type: 'story', story: view('story', p.story) }
@@ -905,7 +1028,7 @@ export function registerArexResolvers(resolver) {
     if (!(await canEditLifecycle(doc.ref, context))) return { error: 'Solo los editores de Ciclo de vida de este proyecto pueden crear el backlog.' };
     const v = doc.generated;
     if (!v || v.status !== 'pending') return { error: 'La propuesta ya no está disponible.' };
-    const gate = backlogGate(doc.deliverable, null);
+    const gate = docBacklogGate(doc, true);
     if (!gate.ok) return { error: gate.reasons.join(' ') };
     const projectId = await projectIdOf(doc.ref);
     const templates = await projectTemplates(projectId);
@@ -921,10 +1044,13 @@ export function registerArexResolvers(resolver) {
     if (!storyType && (p.type === 'story' || (p.stories || []).length)) return { error: 'El proyecto no tiene un tipo de incidencia de historia disponible para ti.' };
     const chosen = p.type === 'epic' ? new Set((Array.isArray(payload?.storyIndexes) ? payload.storyIndexes : []).map(Number)) : null;
     const labels = [DRAFT_LABEL, GENERATED_LABEL];
+    // v6.0.0: the epic is linked to EVERY source document of its functionality.
+    const sourceLinks = (gate.feature?.devType ? gate.feature.feeding : [doc.deliverable]).filter(d => d.sourceUrl).map(d => ({ url: d.sourceUrl, title: `${docTypeOf(d.docType) || 'Documento'} revisado: ${d.name}` }));
     const create = async (typeId, item, kind, parentKey) => {
       const fields = {
         project: { id: String(projectId) }, issuetype: { id: String(typeId) },
-        summary: item.summary, description: sectionsToAdf(templates[kind], item.sections), labels,
+        // v6.0.0: validation stories of what Enactor delivers carry their own label.
+        summary: item.summary, description: sectionsToAdf(templates[kind], item.sections), labels: item.team === 'enactor' ? [...labels, ENACTOR_LABEL] : labels,
         ...(parentKey ? { parent: { key: parentKey } } : {})
       };
       const res = await api.asUser().requestJira(route`/rest/api/3/issue`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ fields }) });
@@ -934,11 +1060,11 @@ export function registerArexResolvers(resolver) {
         throw new Error(`Jira no creó "${item.summary}": ${msg}`);
       }
       const key = (await res.json()).key;
-      // Link back to the source document (shown as a web link in the Jira issue).
-      if (doc.deliverable.sourceUrl) {
+      // Link back to the source document(s) (shown as web links in the Jira issue).
+      for (const link of sourceLinks) {
         await api.asUser().requestJira(route`/rest/api/3/issue/${key}/remotelink`, {
           method: 'POST', headers: JSON_HEADERS,
-          body: JSON.stringify({ object: { url: doc.deliverable.sourceUrl, title: `Documento revisado: ${doc.deliverable.name}`.slice(0, 255) } })
+          body: JSON.stringify({ object: { url: link.url, title: link.title.slice(0, 255) } })
         }).catch(() => null);
       }
       return key;
@@ -964,6 +1090,11 @@ export function registerArexResolvers(resolver) {
     const initiative = await storage.get(key);
     if (initiative) {
       if (created.epic) initiative.epicKeys = [...new Set([...(initiative.epicKeys || []), created.epic])];
+      // v6.0.0: the epic becomes THE epic of the functionality (shown in its "Del documento a pruebas").
+      if (created.epic) {
+        const fk = featureKeyOf(doc.deliverable.name);
+        initiative.features = { ...(initiative.features || {}), [fk]: { ...((initiative.features || {})[fk] || {}), epicKey: created.epic, updatedAt: new Date().toISOString(), updatedBy: context?.accountId || null } };
+      }
       else if (created.stories.length) initiative.storyKeys = [...new Set([...(initiative.storyKeys || []), ...created.stories])];
       initiative.updatedAt = new Date().toISOString();
       await storage.set(key, initiative);
@@ -1336,3 +1467,6 @@ export function registerArexResolvers(resolver) {
     return { success: true };
   });
 }
+
+// v6.0.0: helpers shared with designResolvers.js (findings report workspace, functionalities).
+export { projectIdOf, documentOf, originKey, knowledgeKey, featureOfDoc, reportTemplateBody, JSON_HEADERS };

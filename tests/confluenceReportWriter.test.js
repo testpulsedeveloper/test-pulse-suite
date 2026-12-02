@@ -36,7 +36,7 @@ test('only the report tables change; manual rows, answers and closing statuses a
   assert.doesNotMatch(value, /De una ronda anterior/); // old AREX rows are replaced
   assert.match(value, /AX-01[\s\S]*Falta el monto mínimo/);
   assert.match(value, /<td><p>AX-01<\/p><\/td><td><p>Aclarado<\/p><\/td><td><p>El PO respondió<\/p><\/td>/); // team status + answer win
-  assert.match(value, /<td><p>AX-02<\/p><\/td><td><p>Cerrado<\/p><\/td>/);
+  assert.match(value, /<td><p>AX-02<\/p><\/td><td><p>Ajustado<\/p><\/td>/);
 });
 
 test('the updated page is still read by the Test Pulse report parser', () => {

@@ -112,7 +112,7 @@ const mapColumns = (headerCells) => {
 // Words that mean a finding needs no further action.
 // "Aclarado" is the status the team writes in section 9 ("Estado de atención de hallazgos") when
 // the document owner has answered the finding, so it also counts as attended.
-const CLOSED_PATTERN = /\b(cerrad[oa]s?|corregid[oa]s?|resuelt[oa]s?|atendid[oa]s?|solucionad[oa]s?|aclarad[oa]s?|closed|done|fixed)\b/;
+const CLOSED_PATTERN = /\b(cerrad[oa]s?|corregid[oa]s?|resuelt[oa]s?|atendid[oa]s?|solucionad[oa]s?|aclarad[oa]s?|ajustad[oa]s?|closed|done|fixed)\b/;
 
 /**
  * Makes finding IDs comparable between tables: "H01", "h-01" and "H 01" are the same finding.

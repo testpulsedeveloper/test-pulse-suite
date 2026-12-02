@@ -37,6 +37,7 @@ import {
   mergeLifecyclePeople
 } from '../utils/lifecycleEditors.js';
 import { jqlQuote } from '../utils/jqlHelpers.js';
+import { sanitizeFeatures, ENACTOR_LABEL } from '../utils/designFeatures.js';
 import { extractConfluencePageId, parseFindingsReport } from '../utils/confluenceFindingsParser.js';
 import { readXlsx } from '../utils/xlsxReader.js';
 import { evaluateTestPlan } from '../utils/testPlanChecklist.js';
@@ -160,6 +161,9 @@ function sanitizeDeliverable(raw, stored, accountId) {
     if (clean.docState === 'reviewed') clean.status = 'delivered';
     if (stored?.docStateBy) { clean.docStateBy = stored.docStateBy; clean.docStateAt = stored.docStateAt; }
   }
+  // v6.0.0: "Cerrar análisis" (every finding attended + QA conclusion). Only the closeReportAnalysis
+  // resolver sets or clears it; the browser can never send it.
+  if ((kind === 'findings' || kind === 'construction') && stored?.analysis?.closedAt) clean.analysis = stored.analysis;
   // Keep the last report read from Confluence only while the link still points to the same page.
   if (kind === 'findings' && stored?.report && stored.url === url) {
     clean.report = compactReport(stored.report);
@@ -208,6 +212,9 @@ function sanitizeInitiative(raw, stored, accountId) {
     // v4.24.0: stories without an epic shown in phase 03 next to the epics.
     storyKeys: [...new Set((Array.isArray(raw?.storyKeys) ? raw.storyKeys : []).map(issueKeyOf).filter(Boolean))].slice(0, MAX_LOOSE_STORIES),
     phases,
+    // v6.0.0: data of each functionality of phase 02 (tipo de desarrollo, linked epic). Written
+    // only by the saveDesignFeature / linkFeatureEpic resolvers, never taken from the browser.
+    features: sanitizeFeatures(stored?.features),
     createdAt: stored?.createdAt || now,
     createdBy: stored?.createdBy || accountId || null,
     updatedAt: now,
@@ -247,7 +254,7 @@ const projectKeyPart = (projectId) => {
  * @param {string} url - Link to the Confluence page.
  * @returns {Promise<Object>}
  */
-async function readFindingsReport(url) {
+export async function readFindingsReport(url) {
   const fetchedAt = new Date().toISOString();
   const pageId = extractConfluencePageId(url);
   if (!pageId) {
@@ -689,7 +696,9 @@ async function computeProgress(epicKeys, storyKeys = [], teamByAccount = new Map
     }
     const group = epic || loose;
     const storyEntry = group && epic
-      ? { key: story.key, summary: text(story?.fields?.summary, 160), status: text(story?.fields?.status?.name, 40), draft: isDraft(story), fromDoc: fromDoc(story), ae: aeOf(story), cases: 0, uatCases: 0, runs: noRuns() }
+      ? { key: story.key, summary: text(story?.fields?.summary, 160), status: text(story?.fields?.status?.name, 40), draft: isDraft(story), fromDoc: fromDoc(story), ae: aeOf(story),
+        // v6.0.0: validation story of what ENACTOR delivers (reception tests), not internal work.
+        enactor: (story?.fields?.labels || []).includes(ENACTOR_LABEL), cases: 0, uatCases: 0, runs: noRuns() }
       : null;
     if (storyEntry) epic.storyList.push(storyEntry);
     const targets = [group, storyEntry].filter(Boolean);

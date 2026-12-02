@@ -136,7 +136,7 @@ modules:
           title: Propósito
           type: string
           required: false
-          description: '"review" para el análisis estático por rondas; "backlog" para generar el backlog. Si la petición dice "Analiza el avance", usa review.'
+          description: '"review" análisis estático por rondas; "backlog" generar la épica de la funcionalidad; "related" leer otro documento de la misma funcionalidad (docRef de relatedDocuments).'
         part:
           title: Parte
           type: integer
@@ -157,7 +157,7 @@ modules:
           title: Propuesta (JSON)
           type: string
           required: true
-          description: '{"type":"epic","epic":{"summary","sections"},"stories":[{"summary","sections"}]} o {"type":"story","story":{"summary","sections"}}, con los ids de las plantillas.'
+          description: '{"type":"epic","epic":{"summary","sections"},"stories":[{"summary","team":"interno|enactor","sections"}]} o {"type":"story","story":{"summary","sections"}}, con ids de las plantillas.'
     # v5.10.0: grounding (project knowledge base) and static review of a story.
     - key: arex-search-knowledge
       name: Consultar base de conocimiento de AREX

@@ -30,6 +30,9 @@ import GoNoGoCard from '../components/GoNoGoCard';
 import { summarizeInitiative } from '../utils/initiativeSummary';
 import { openArexChat, arexOpenNotice } from '../utils/arex';
 import { backlogGate } from '../utils/arexGate';
+// v6.0.0: functionalities of phase 02 (same rules as the server) and the findings report workspace.
+import { groupFeatures, featureGate, featureNextStep, DEV_TYPES, DEV_TYPE_IDS, docTypeOf, docClosed } from '../utils/designFeatures';
+import ReportWorkspace5 from '../components/ReportWorkspace5';
 import { extractDocText, extractKbText, DOC_FILE_ACCEPT, KB_FILE_ACCEPT } from '../utils/docTextExtract';
 import { listPageAttachments, downloadAttachment, pageIdOfUrl, withTimeout } from '../utils/confluenceAttachments';
 
@@ -67,6 +70,8 @@ const TEAM_LABELS = { dev: 'Dev', qa: 'QA', uat: 'UAT', po: 'PO' };
 const TEAM_ORDER = ['po', 'dev', 'qa', 'uat', ''];
 // How the reviewed documents of phase 02 are listed.
 const GROUP_MODES = [
+  // v6.0.0: the functionality is the unit of phase 02 (its documents, its tipo de desarrollo, its epic).
+  { id: 'feature', label: 'Funcionalidad' },
   { id: 'team', label: 'Equipo' },
   { id: 'user', label: 'Usuario' },
   { id: 'none', label: 'Sin agrupar' }
@@ -602,6 +607,12 @@ const LifecycleView = ({ ctx }) => {
   // { status: 'pending' | 'created', keys, count }) for the documents that have a source link.
   const [backlogById, setBacklogById] = useState({});
   const [roundsById, setRoundsById] = useState({}); // v5.11.0: "initId:docId" → last round
+  // v6.0.0: findings report workspace being shown ({ initiativeId, docRef, d }), the filter of
+  // functionalities ('all' | 'next') and the "Ligar épica existente" boxes (featureKey → text).
+  const [workspace, setWorkspace] = useState(null);
+  const [featureFilter, setFeatureFilter] = useState('all');
+  const [epicInput, setEpicInput] = useState({});
+  const [featureBusy, setFeatureBusy] = useState('');
   useEffect(() => {
     if (!ctx.newDesign || !isActive || !selectedProjectId) return undefined;
     let cancelled = false;
@@ -771,9 +782,114 @@ const LifecycleView = ({ ctx }) => {
       </span>
     );
   };
+  // ─── v6.0.0: functionalities of phase 02 ───
+  /** Functionalities of an initiative (documents grouped by "Funcionalidad revisada"). */
+  const featuresOf = (initiative) => groupFeatures(deliverablesOf(initiative, 'design'), initiative.features);
+  const featureOfDeliverable = (initiative, d) => featuresOf(initiative).find(f => f.docs.some(x => x.id === d.id)) || null;
+  /** The document whose docRef asks AREX for the epic: the BRD, else the first source document. */
+  const primaryDoc = (f) => f.feeding.find(d => docTypeOf(d.docType) === 'BRD') || f.feeding.find(d => docTypeOf(d.docType) === 'ERF') || f.feeding[0] || null;
+  const openWorkspace = (initiative, d) => setWorkspace({ initiativeId: initiative.id, docRef: docRefOf(initiative, d), d });
+  /** Server call for a functionality; on success the initiative and its Jira figures reload. */
+  const featureCall = async (name, payload, okTitle) => {
+    setFeatureBusy(`${payload.featureKey}:${name}`);
+    try {
+      const res = await invoke(name, { projectId: selectedProjectId, ...payload });
+      if (!res || res.error) throw new Error(res?.error || 'No se guardó.');
+      if (okTitle) addNotification({ type: 'success', title: okTitle });
+      reloadAll();
+      return res;
+    } catch (err) {
+      addNotification({ type: 'error', title: 'No se pudo guardar', description: err?.message || String(err) });
+      return null;
+    } finally { setFeatureBusy(''); }
+  };
+
+  /** Header of a functionality: tipo de desarrollo, required documents and "Del documento a pruebas". */
+  const featureHeader = (initiative, f) => {
+    const gate = featureGate(f);
+    const next = featureNextStep(f);
+    const busyHere = (name) => featureBusy === `${f.key}:${name}`;
+    const primary = primaryDoc(f);
+    const pendingProposal = primary ? backlogById[`${initiative.id}:${primary.id}`] : null;
+    const progress = progressById[initiative.id];
+    const epic = f.epicKey ? (progress?.epics || []).find(e => e.key === f.epicKey) : null;
+    const stories = epic?.storyList || [];
+    const dor = stories.filter(st => !st.draft).length;
+    const withCases = stories.filter(st => st.cases > 0).length;
+    const enactor = stories.filter(st => st.enactor).length;
+    const closedDocs = f.feeding.filter(docClosed).length;
+    const chip = (r) => {
+      const state = !r.docs.length ? ['falta', 'danger', '✗'] : r.ok ? ['cerrado', 'success', '✓'] : ['abierto', 'warning', '•'];
+      return <span key={r.type} className={`tp5-loz tp5-loz--${state[1]}`} title={`${r.type}: ${state[0]}`}>{state[2]} {r.type}</span>;
+    };
+    const generateEpic = () => askArex(`Genera la épica de la funcionalidad "${f.name}" a partir de sus documentos revisados (docRef ${docRefOf(initiative, primary)}, purpose backlog): lee también los documentos relacionados, parte las historias por el User Journey, indica el team de cada historia, usa las plantillas del proyecto y guarda la propuesta.`, `DOC-${String(primary.id).toUpperCase()}`);
+    const step = (label, value, tone, action) => (
+      <div className={`tp5-feat__step tp5-feat__step--${tone}`}>
+        <span className="tp5-feat__steplabel">{tone === 'success' ? '✓ ' : ''}{label}</span>
+        <span className="tp5-small">{value}</span>
+        {action}
+      </div>
+    );
+    return (
+      <div className="tp5-feat">
+        <div className="tp5-feat__head">
+          <strong className="tp5-ellipsis">{f.name}</strong>
+          <span className="tp5-subtle tp5-small">{f.docs.length} documento{f.docs.length === 1 ? '' : 's'}</span>
+          {canEdit ? (
+            <select className="tp5-select tp5-feat__type" aria-label={`Tipo de desarrollo de ${f.name}`} value={f.devType} disabled={busyHere('saveDesignFeature')}
+              title={f.devType ? DEV_TYPES[f.devType].hint : 'Indica quién desarrolla para saber qué documentos se requieren'}
+              onChange={e => featureCall('saveDesignFeature', { initiativeId: initiative.id, featureKey: f.key, devType: e.target.value || null })}>
+              <option value="">Tipo de desarrollo…</option>
+              {DEV_TYPE_IDS.map(id => <option key={id} value={id}>{DEV_TYPES[id].label}</option>)}
+            </select>
+          ) : <span className="tp5-loz tp5-loz--neutral">{f.devType ? DEV_TYPES[f.devType].label : 'Sin tipo de desarrollo'}</span>}
+          {f.required.map(chip)}
+          {f.feeding.filter(d => docTypeOf(d.docType) === 'ERT').map(d => <span key={d.id} className={`tp5-loz tp5-loz--${docClosed(d) ? 'success' : 'warning'}`}>{docClosed(d) ? '✓' : '•'} ERT</span>)}
+          {next && <span className="tp5-loz tp5-loz--brand" style={{ marginLeft: 'auto' }}>Siguiente: {next.label}</span>}
+        </div>
+        {f.devType && (
+          <div className="tp5-feat__track" aria-label="Del documento a pruebas">
+            {step('Documentos', `${closedDocs}/${f.feeding.length} cerrados`, f.closedAll && !f.missing.length ? 'success' : 'warning', null)}
+            {step('Épica', f.epicKey || (pendingProposal?.status === 'pending' ? 'Propuesta lista' : 'Sin épica'), f.epicKey ? 'success' : gate.ok ? 'info' : 'neutral', (
+              <span className="tp5-feat__acts">
+                {f.epicKey && <button type="button" className="tp5-link" onClick={() => openLink(`/browse/${f.epicKey}`)}>Abrir ↗</button>}
+                {!f.epicKey && pendingProposal?.status === 'pending' && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(docRefOf(initiative, primary), 'backlog', () => { setArexTick(t => t + 1); reloadAll(); })}>Ver épica propuesta</button>}
+                {!f.epicKey && pendingProposal?.status !== 'pending' && primary && (
+                  <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" disabled={!gate.ok} style={gate.ok ? undefined : { opacity: 0.5, cursor: 'not-allowed' }} title={gate.ok ? 'AREX lee todos los documentos de la funcionalidad y propone UNA épica con sus historias' : gate.reasons.join(' ')} onClick={generateEpic}><span className="tp5-spark" aria-hidden="true">✨</span>Generar épica</button>
+                )}
+                {canEdit && !f.epicKey && (
+                  <span className="tp5-feat__link">
+                    <input className="tp5-input" aria-label="Clave de la épica existente" placeholder="Ligar existente: CUQ-123" value={epicInput[f.key] || ''} onChange={e => setEpicInput(v => ({ ...v, [f.key]: e.target.value }))} />
+                    <button type="button" className="tp5-btn tp5-btn--sm tp5-btn--secondary" disabled={!String(epicInput[f.key] || '').trim() || busyHere('linkFeatureEpic')}
+                      onClick={async () => { if (await featureCall('linkFeatureEpic', { initiativeId: initiative.id, featureKey: f.key, epicKey: epicInput[f.key] }, 'Épica ligada a la funcionalidad')) setEpicInput(v => ({ ...v, [f.key]: '' })); }}>Ligar</button>
+                  </span>
+                )}
+                {canEdit && f.epicKey && <button type="button" className="tp5-link tp5-link--danger" disabled={busyHere('linkFeatureEpic')} onClick={() => featureCall('linkFeatureEpic', { initiativeId: initiative.id, featureKey: f.key, epicKey: '' }, 'Épica desligada')}>Desligar</button>}
+              </span>
+            ))}
+            {step('Historias', !f.epicKey ? '—' : !epic ? 'Cargando…' : `${stories.length} · ${dor} con DoR${enactor ? ` · ${enactor} Enactor` : ''}`, !epic ? 'neutral' : stories.length && dor === stories.length ? 'success' : 'info', f.epicKey && epic && (
+              <span className="tp5-feat__acts">
+                <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={() => askArex(`Genera las historias que le faltan a la épica ${f.epicKey}: compara su alcance, criterios y documento fuente con sus historias actuales, propón solo las que faltan con la plantilla del proyecto y guarda la propuesta.`, f.epicKey)}><span className="tp5-spark" aria-hidden="true">✨</span>Faltantes</button>
+                {dor < stories.length && <button type="button" className="tp5-btn tp5-btn--sm tp5-btn--secondary" onClick={() => setV5Phase('build')}>Refinar {stories.length - dor}</button>}
+              </span>
+            ))}
+            {step('Casos', !epic ? '—' : `${epic.cases} · ${withCases}/${stories.length} historias`, !epic ? 'neutral' : stories.length && withCases === stories.length ? 'success' : 'info', epic && withCases < stories.length && (
+              <span className="tp5-feat__acts"><button type="button" className="tp5-btn tp5-btn--sm tp5-btn--secondary" onClick={() => setV5Phase('build')}>Generar en Construir</button></span>
+            ))}
+            {step('Plan', 'Pendiente', 'neutral', null)}
+          </div>
+        )}
+        {f.devType && !f.epicKey && !gate.ok && <span className="tp5-subtle tp5-small tp5-feat__why">{gate.reasons.join(' ')}</span>}
+      </div>
+    );
+  };
+
   /** v5.18.0: "✨ Generar backlog" of a reviewed document or of a document in construction marked
    *  Revisado (same rules, checked again by the server). */
   const backlogControl = (initiative, d) => {
+    // v6.0.0: when the document belongs to a functionality with a tipo de desarrollo, its ONE
+    // epic is generated from the functionality (header of the group), never per document.
+    if (featureOfDeliverable(initiative, d)?.devType) return null;
     const st = backlogById[`${initiative.id}:${d.id}`];
     if (st?.status === 'created') return <span className="tp5-subtle tp5-small">Backlog generado: <strong>{(st.keys || []).join(', ')}</strong></span>;
     if (st?.status === 'pending' && ctx.openArexItem) return <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(docRefOf(initiative, d), 'backlog', () => setArexTick(t => t + 1))}>Ver backlog propuesto</button>;
@@ -881,7 +997,8 @@ const LifecycleView = ({ ctx }) => {
   };
 
   const [groupMode, setGroupMode] = useState(() => {
-    try { return localStorage.getItem('tp_lifecycle_group') || 'team'; } catch (e) { return 'team'; }
+    // v6.0.0: a new key, so everybody starts once on "Funcionalidad" (their old choice was "Equipo").
+    try { return localStorage.getItem('tp_lifecycle_group_v6') || 'feature'; } catch (e) { return 'feature'; }
   });
   const [loadError, setLoadError] = useState('');
   const [expandedId, setExpandedId] = useState(null);
@@ -1329,7 +1446,7 @@ const LifecycleView = ({ ctx }) => {
 
   const changeGroupMode = (mode) => {
     setGroupMode(mode);
-    try { localStorage.setItem('tp_lifecycle_group', mode); } catch (e) { /* private window: not remembered */ }
+    try { localStorage.setItem('tp_lifecycle_group_v6', mode); } catch (e) { /* private window: not remembered */ }
   };
 
   /** Team of a person from the team lists in Settings ('' when unknown). */
@@ -1678,6 +1795,8 @@ const LifecycleView = ({ ctx }) => {
           <StateTag runs={story.runs || noRuns} />
           {draftMark(story)}
           {aeMark(story)}
+          {/* v6.0.0: validation story of what Enactor delivers (reception tests). */}
+          {ctx.newDesign && story.enactor && <span className="tp5-loz tp5-loz--brand" style={{ flex: '0 0 auto' }} title="Historia de validación de lo que entrega Enactor (pruebas de recepción); Enactor lleva su desarrollo en su propio Jira">VALIDACIÓN ENACTOR</span>}
           {arexActions(story.key, false, story)}
         </div>
       ));
@@ -1711,6 +1830,9 @@ const LifecycleView = ({ ctx }) => {
         <StateTag runs={item.runs || noRuns} />
         {draftMark(item)}
         {!isEpic && aeMark(item)}
+        {ctx.newDesign && !isEpic && item.enactor && <span className="tp5-loz tp5-loz--brand" style={{ flex: '0 0 auto' }}>VALIDACIÓN ENACTOR</span>}
+        {/* v6.0.0: an epic no functionality of 02 Diseñar points to (link it from there). */}
+        {ctx.newDesign && isEpic && !featuresOf(initiative).some(f => f.epicKey === item.key) && <span className="tp5-loz tp5-loz--warning" style={{ flex: '0 0 auto' }} title="Ninguna funcionalidad de 02 Diseñar tiene ligada esta épica: lígala con «Ligar existente» en su funcionalidad">SIN DOCUMENTO DE ORIGEN</span>}
         {arexActions(item.key, isEpic, item, true)}
         {canEdit && (
           <button type="button" style={{ ...styles.linkBtn, color: '#AE2A19' }} disabled={!!busy}
@@ -2155,7 +2277,13 @@ const LifecycleView = ({ ctx }) => {
     const isAdding = editing && editing.initiativeId === initiative.id && editing.phaseId === phase.id && !editing.deliverable;
     // Groups exactly as the classic view builds them (team / user / none).
     const groups = new Map();
-    docs.forEach(d => {
+    // v6.0.0: by functionality, with its header (tipo de desarrollo, documents, epic…).
+    const features = featuresOf(initiative);
+    const needing = features.filter(f => featureNextStep(f));
+    if (groupMode === 'feature') {
+      features.filter(f => featureFilter === 'all' || featureNextStep(f)).forEach(f => groups.set(f.key, { id: f.key, label: '', feature: f, items: f.docs }));
+    }
+    if (groupMode !== 'feature') docs.forEach(d => {
       let id = 'all'; let label = '';
       if (groupMode === 'team') { id = teamOfDeliverable(d); label = TEAM_LABELS[id] ? TEAM_LABELS[id] : 'Sin equipo'; if (!TEAM_LABELS[id]) id = ''; }
       else if (groupMode === 'user') { id = d.createdBy || ''; label = authorName(d.createdBy) || 'Sin registro de quién lo agregó'; }
@@ -2194,7 +2322,8 @@ const LifecycleView = ({ ctx }) => {
                 <div className="tp5-subtle tp5-small">AREX 5.0 analiza el documento mientras se construye; cada análisis es una ronda que compara con la anterior (hallazgos nuevos, que siguen y resueltos) e indica qué área debe atender cada uno. Al cerrar, el reporte se copia a Confluence como siempre.</div>
                 <div className="tp5-docrow__actions">
                   {/* v5.18.1: the findings report that AREX keeps up to date in Confluence. */}
-                  {(r?.reportUrl || d.url) && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => openLink(r?.reportUrl || d.url)}>Ver reporte en Confluence ↗</button>}
+                  {/* v6.0.0: the report is worked on inside Test Pulse (and saved to Confluence). */}
+                  <button type="button" className="tp5-btn tp5-btn--sm tp5-btn--primary" onClick={() => openWorkspace(initiative, d)}>{(r?.reportUrl || d.url) ? 'Atender hallazgos' : 'Crear reporte'}</button>
                   {d.docState !== 'reviewed' && (d.sourceUrl || r?.file) && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}><span className="tp5-spark" aria-hidden="true">✨</span>Analizar avance</button>}
                   {d.docState !== 'reviewed' && loadControl(initiative, d, r?.file)}
                   {ctx.openArexItem && r?.rounds && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
@@ -2231,6 +2360,8 @@ const LifecycleView = ({ ctx }) => {
                 {d.notes && <span className="tp5-subtle">{d.notes}</span>}
               </div>
               <div className="tp5-docrow__actions">
+                {/* v6.0.0: work on the report (or create it from the template) without leaving Test Pulse. */}
+                {ctx.newDesign && <button type="button" className="tp5-btn tp5-btn--sm tp5-btn--primary" onClick={() => openWorkspace(initiative, d)}>{d.url ? 'Atender hallazgos' : 'Crear reporte desde la plantilla'}</button>}
                 {ctx.newDesign && (() => {
                   // v5.11.1: static review in rounds also for an existing reviewed document.
                   const ref = docRefOf(initiative, d);
@@ -2286,14 +2417,30 @@ const LifecycleView = ({ ctx }) => {
               <button type="button" className="tp5-link" onClick={() => setAllDocs(initiative, phase.id, !docs.every(d => openRows[`${initiative.id}:doc:${d.id}`]))}>{docs.every(d => openRows[`${initiative.id}:doc:${d.id}`]) ? 'Contraer todos' : 'Expandir todos'}</button>
             </div>
             <div className="tp5-docrow__head"><span /><span>Funcionalidad revisada</span><span>Documento (del reporte)</span><span>Responsable · entrega</span><span>Hallazgos</span><span style={{ textAlign: 'right' }}>Estado</span></div>
+            {groupMode === 'feature' && needing.length > 0 && (
+              <div className="tp5-feat__notice">
+                <span><strong>{needing.length}</strong> {needing.length === 1 ? 'funcionalidad necesita' : 'funcionalidades necesitan'} un siguiente paso</span>
+                <span role="group" aria-label="Mostrar" className="tp5-seg tp5-seg--sm">
+                  <button type="button" aria-pressed={featureFilter === 'all'} className={featureFilter === 'all' ? 'is-on' : undefined} onClick={() => setFeatureFilter('all')}>Todas ({features.length})</button>
+                  <button type="button" aria-pressed={featureFilter === 'next'} className={featureFilter === 'next' ? 'is-on' : undefined} onClick={() => setFeatureFilter('next')}>Necesitan un paso ({needing.length})</button>
+                </span>
+              </div>
+            )}
             {ordered.map(g => (
-              <div key={g.id || 'none'} className="tp5-docgroup">
+              <div key={g.id || 'none'} className={`tp5-docgroup${g.feature ? ' tp5-docgroup--feature' : ''}`}>
+                {g.feature && featureHeader(initiative, g.feature)}
                 {g.label && <div className="tp5-docgroup__label"><strong>{g.label}</strong> · {g.items.length} {g.items.length === 1 ? 'reporte' : 'reportes'}
                   {groupMode === 'team' && !g.id && <span className="tp5-subtle"> · {noTeamNote(peopleWithoutTeam(g.items, (d) => ({ id: d.createdBy || '', label: authorName(d.createdBy) })))}</span>}</div>}
                 {g.items.map(row)}
               </div>
             ))}
           </>
+        )}
+        {/* v6.0.0: workspace of a findings report (create from the template, attend, close). */}
+        {workspace && workspace.initiativeId === initiative.id && (
+          <ReportWorkspace5 docRef={workspace.docRef} invoke={invoke} addNotification={addNotification} openLink={openLink}
+            onClose={() => setWorkspace(null)} onChanged={reloadAll}
+            onAnalyze={workspace.d.sourceUrl || roundsById[`${initiative.id}:${workspace.d.id}`]?.file ? () => askArex(arexAnalyzePrompt(workspace.docRef), `DOC-${String(workspace.d.id).toUpperCase()}`) : null} />
         )}
       </>
     );

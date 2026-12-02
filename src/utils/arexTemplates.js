@@ -541,6 +541,10 @@ export function validateBacklogProposal(templates, raw) {
     const seen = new Set();
     const stories = list.slice(0, MAX_BACKLOG_STORIES).map((st, i) => {
       const item = one(st, 'story', `Historia ${i + 1}${st?.summary ? ` (${String(st.summary).slice(0, 40)})` : ''}`);
+      // v6.0.0: who builds it — "interno" (Liverpool's development team) or "enactor" (validation
+      // story of what Enactor delivers, for reception tests). '' when the proposal does not say.
+      const team = norm(st?.team || st?.equipo);
+      item.team = team.startsWith('enactor') ? 'enactor' : team.startsWith('intern') ? 'interno' : '';
       if (item.summary && seen.has(norm(item.summary))) errors.push(`Historia ${i + 1}: título duplicado.`);
       seen.add(norm(item.summary));
       return item;

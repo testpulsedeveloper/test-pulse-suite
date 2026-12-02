@@ -65,7 +65,11 @@ export function sanitizeKnowledge(raw) {
   // v5.12.0: page under which new findings reports are created (documents that are not in Confluence).
   const parent = String(raw?.reportParentUrl || '').trim();
   const reportParentUrl = /\/pages\/\d+/.test(parent) || /pageId=\d+/.test(parent) ? parent : '';
-  return { pages: [...new Set(pages)].map(url => ({ url })), includeChildren: raw?.includeChildren !== false, reportParentUrl };
+  // v6.0.0: page of the findings-report TEMPLATE new reports are created from (empty = the CU2
+  // template "Template de Hallazgos de QA Estático para Documentación Funcional").
+  const tpl = String(raw?.reportTemplateUrl || '').trim();
+  const reportTemplateUrl = /\/pages\/\d+/.test(tpl) || /pageId=\d+/.test(tpl) ? tpl : '';
+  return { pages: [...new Set(pages)].map(url => ({ url })), includeChildren: raw?.includeChildren !== false, reportParentUrl, reportTemplateUrl };
 }
 
 /** Numeric id of a Confluence page link (…/pages/123/… or ?pageId=123). */
