@@ -1863,6 +1863,58 @@ const readCycleIndex = async (cycleId, preloadedShard0 = undefined) => {
   return allEntries;
 };
 
+/**
+ * v6.1.6 — indexes of MANY cycles at once. `issues` come from a JQL search that already brought
+ * the `execution` property (part 0). A cycle with more than SHARD_SIZE cases keeps the rest in
+ * `execution_1`, `execution_2`… Reading them cycle by cycle cost 1 listing + 1 call per part; here
+ * one search brings parts 1-5 of up to 100 cycles (Jira returns at most 5 properties per search),
+ * then 6-10 for the cycles still full, and so on.
+ * Returns Map<cycleId, entries|null>. Cycles it could not settle (search error) are left out, so
+ * the caller falls back to readCycleIndex for them.
+ */
+async function readCycleIndexesBatch(issues) {
+  const out = new Map();
+  const pending = []; // { id, entries }
+  for (const issue of issues || []) {
+    const id = String(issue.id);
+    const raw = issue.properties ? issue.properties['execution'] : undefined;
+    if (raw === undefined) continue;                 // property not requested: caller decides
+    if (raw === null) { out.set(id, null); continue; } // never indexed
+    const arr = Array.isArray(raw) ? raw : (Array.isArray(raw?.value) ? raw.value : null);
+    if (!arr) continue;
+    const entries = _normalizeShard(arr);
+    if (arr.length < SHARD_SIZE) { out.set(id, entries); continue; }
+    pending.push({ id, entries });
+  }
+  for (let first = 1; pending.length > 0 && first <= 100; first += 5) {
+    const props = [0, 1, 2, 3, 4].map(i => _shardProp(first + i));
+    const byId = new Map();
+    for (let i = 0; i < pending.length; i += 100) {
+      const ids = pending.slice(i, i + 100).map(p => p.id);
+      const found = await fetchAllIssues(`id in (${ids.join(',')})`, ['summary'], null, props, 2);
+      if (!Array.isArray(found)) return out;
+      for (const f of found) byId.set(String(f.id), f);
+    }
+    const stillFull = [];
+    for (const p of pending) {
+      const issue = byId.get(p.id);
+      if (!issue) continue; // not returned: the caller reads it on its own
+      let full = true;
+      for (const prop of props) {
+        const raw = issue.properties?.[prop];
+        const arr = Array.isArray(raw) ? raw : (Array.isArray(raw?.value) ? raw.value : null);
+        if (!arr || arr.length === 0) { full = false; break; }
+        p.entries.push(..._normalizeShard(arr));
+        if (arr.length < SHARD_SIZE) { full = false; break; }
+      }
+      if (full) stillFull.push(p); else out.set(p.id, p.entries);
+    }
+    pending.length = 0;
+    pending.push(...stillFull);
+  }
+  return out;
+}
+
 const _putShard = async (cycleId, shard, shardEntries) => {
   const propName = _shardProp(shard);
   const doPut = () => jiraRequester().requestJira(
@@ -2954,10 +3006,15 @@ resolver.define('getExecutionReport', async ({ payload }) => {
   const hasMore = !fetchAll && (numOffset + numLimit < allIssues.length);
   const nextOffset = numOffset + numLimit;
   
+  // v6.1.6: the extra index parts of big cycles are read IN BATCH (one search per 100 cycles and
+  // 5 parts) instead of 1 + N calls per cycle.
+  const batchedIndexes = await readCycleIndexesBatch(targetIssues);
   const cycles = await mapWithConcurrency(targetIssues, 4, async (issue) => {
     const { planId, schedule, closure } = extractCyclePlanAndSchedule(issue);
     const preloadedShard0 = issue.properties ? (issue.properties['execution'] ?? null) : undefined;
-    let rawExecution = (await readCycleIndex(issue.id, preloadedShard0)) ?? [];
+    let rawExecution = (batchedIndexes.has(String(issue.id))
+      ? batchedIndexes.get(String(issue.id))
+      : await readCycleIndex(issue.id, preloadedShard0)) ?? [];
     
     // Deduplicate by test case key and ID so count strictly matches Planning & Execution
     const seenTc = new Set();

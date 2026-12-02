@@ -28,7 +28,10 @@ import { kvs as storage } from '@forge/kvs';
  *    the version timestamp so the next report open always reflects fresh data.
  */
 
-const REPORT_TTL_MS = 3 * 60 * 1000; // 3 minutes TTL for warm snapshots
+// v6.1.6: 30 minutes (was 3). Any change to a cycle / execution already invalidates the snapshot
+// (project version keys), so a longer TTL only skips recomputing data that did not change —
+// each recompute was ~36 Jira calls of the app's hourly quota.
+const REPORT_TTL_MS = 30 * 60 * 1000;
 const MAX_L1_ENTRIES = 16;
 const KVS_CHUNK_CHARS = 140000; // ~140 KB per KVS key (safe margin below 240 KB limit)
 const MAX_KVS_CHUNKS = 10; // Up to ~1.4 MB serialized snapshot in L2 KVS
