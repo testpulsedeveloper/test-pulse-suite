@@ -217,11 +217,19 @@ export default function PlanningView({ ctx }) {
                             // Forge's 25 s limit (25 per call was timing out).
                             const CHUNK_SIZE = 10;
                             let allAddedTests = [];
+                            // v6.1.1: Jira's call limit is SHARED by the whole app on the site, so
+                            // a big add must not leave everybody without Test Pulse. A batch that
+                            // fails is retried with a growing pause (marked as a retry, so the
+                            // server checks for runs a timed-out call already created); if it
+                            // still fails, the add STOPS and the cases left stay selected, ready
+                            // to "Añadir" again in a minute (nothing is shown as added that wasn't).
+                            let stoppedAt = -1;
+                            let stopError = null;
                             for (let i = 0; i < testsToAdd.length; i += CHUNK_SIZE) {
                               const chunk = testsToAdd.slice(i, i + CHUNK_SIZE);
-                              let retries = 2;
                               let bRes = null;
-                              while (retries >= 0) {
+                              let lastErr = null;
+                              for (let attempt = 0; attempt < 3; attempt++) {
                                 try {
                                   bRes = await invoke('addBulkTestsToCycle', {
                                     cycleId: selectedCycle.id,
@@ -229,23 +237,22 @@ export default function PlanningView({ ctx }) {
                                     projectId: selectedProjectId,
                                     config: projectConfig,
                                     testCases: chunk,
-                                    skipIndexWrite: true
+                                    skipIndexWrite: true,
+                                    isRetry: attempt > 0
                                   });
                                   break;
                                 } catch (errChunk) {
-                                  retries--;
-                                  if (retries < 0) {
-                                    console.warn('[addBulkTestsToCycle] Chunk error:', errChunk);
-                                  } else {
-                                    await new Promise(r => setTimeout(r, 600));
-                                  }
+                                  lastErr = errChunk;
+                                  console.warn('[addBulkTestsToCycle] Chunk error:', errChunk?.message || errChunk);
+                                  if (attempt < 2) await new Promise(r => setTimeout(r, attempt === 0 ? 4000 : 12000));
                                 }
                               }
-                              if (bRes && bRes.addedTests) {
-                                allAddedTests = allAddedTests.concat(bRes.addedTests);
-                              }
+                              if (!bRes) { stoppedAt = i; stopError = lastErr; break; }
+                              if (bRes.addedTests) allAddedTests = allAddedTests.concat(bRes.addedTests);
                               setAddingProgress({ current: Math.min(i + CHUNK_SIZE, testsToAdd.length), total: testsToAdd.length });
                             }
+                            const notAdded = stoppedAt >= 0 ? testsToAdd.slice(stoppedAt) : [];
+                            if (stoppedAt >= 0) testsToAdd = testsToAdd.slice(0, stoppedAt);
 
                             if (allAddedTests.length > 0) {
                               try {
@@ -298,11 +305,17 @@ export default function PlanningView({ ctx }) {
                               setSelectedCycle(c => (c && String(c.id) === cycleIdStr ? { ...c, testCount: newArr.length } : c));
                             }
 
-                            setSelectedTestsForCycle([]);
-                            addNotification({
+                            // The cases that could not be added stay selected: "Añadir" resumes them.
+                            setSelectedTestsForCycle(notAdded.map(tc => String(tc.id)));
+                            if (testsToAdd.length > 0) addNotification({
                               type: 'success',
                               title: `${testsToAdd.length} caso${testsToAdd.length !== 1 ? 's' : ''} añadido${testsToAdd.length !== 1 ? 's' : ''} al ciclo`,
                               description: `Asignados a "${selectedCycle.name || selectedCycle.summary || selectedCycle.key}".`
+                            });
+                            if (notAdded.length > 0) addNotification({
+                              type: 'warning',
+                              title: `Faltan ${notAdded.length} caso${notAdded.length !== 1 ? 's' : ''} por añadir`,
+                              description: `Jira está limitando las llamadas de Test Pulse${stopError?.message ? ` (${String(stopError.message).slice(0, 120)})` : ''}. Se detuvo para no dejar sin servicio a los demás; los casos que faltan siguen seleccionados: espera un minuto y vuelve a pulsar «Añadir».`
                             });
 
                             setTimeout(async () => {

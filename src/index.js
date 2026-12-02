@@ -1876,6 +1876,9 @@ async function unlinkIssueFromCycle(runIssueId, cycleId, knownLinks = null) {
   }
 }
 
+// Cycles already stamped with testpulse-v2 by this function instance (see the end of the function).
+const stampedV2Cycles = new Set();
+
 async function createTestRunsInJiraForCycle({ projectId, cycleId, cycleKey, testCases, config, skipCandidateSearch = false }) {
   const testRunType = config?.testRunType || 'Test Run';
   if (!testCases || testCases.length === 0) return [];
@@ -2039,7 +2042,40 @@ async function createTestRunsInJiraForCycle({ projectId, cycleId, cycleKey, test
 
   // Step 2: Fresh creation for test cases that did not have prior executions
   if (testCasesToCreate.length > 0) {
-    const snapshots = await mapWithConcurrency(testCasesToCreate, 3, tc => getTestCaseSnapshot(tc.id || tc.key));
+    // v6.1.1: ONE search reads every case of the batch (it was one read per case).
+    const snapshots = await getTestCaseSnapshots(testCasesToCreate.map(tc => tc.id || tc.key));
+
+    // The run's data (testpulse-run-data) does not depend on the run itself, so it is built first
+    // and saved IN the creation call (Jira accepts entity properties on create). That was one more
+    // Jira call per run.
+    const runDataOf = (tc, idx) => {
+      const tcSnapshot = snapshots[idx];
+      const executionType = tcSnapshot?.executionType || tc.executionType || 'Manual';
+      return stampRunDataV2({
+        testCaseId: String(tc.id),
+        testCaseKey: tc.key || '',
+        cycleId: String(cycleId),
+        cycleKey: cycleKey || String(cycleId),
+        executionType,
+        status: 'Not Run',
+        iterations: [],
+        comment: '',
+        executedBy: null,
+        executedAt: null,
+        evidences: [],
+        snapshot: {
+          testCaseId: tc.id,
+          testCaseKey: tc.key,
+          testCaseSummary: tc.summary,
+          testCaseDescription: tcSnapshot?.renderedDescription || null,
+          executionType,
+          capturedAt: Date.now()
+        }
+      }, projectId);
+    };
+    const runDatas = testCasesToCreate.map(runDataOf);
+    // Which runs got their property in the creation call (else it is written afterwards).
+    const propertySaved = testCasesToCreate.map(() => false);
 
     const issueUpdates = testCasesToCreate.map((tc, idx) => {
       const tcSnapshot = snapshots[idx];
@@ -2050,31 +2086,41 @@ async function createTestRunsInJiraForCycle({ projectId, cycleId, cycleKey, test
           summary: `[Run] ${tc.key || tc.id}: ${tc.summary || 'Test Case'}`.substring(0, 255),
           issuetype: { name: testRunType },
           description: adfDesc
-        }
+        },
+        properties: [{ key: 'testpulse-run-data', value: runDatas[idx] }]
       };
     });
 
     let bulkCreatedIssues = [];
+    let withProperties = true;
     try {
-      let bulkRes = await api.asUser().requestJira(route`/rest/api/3/issue/bulk`, {
+      const bulkCreate = () => api.asUser().requestJira(route`/rest/api/3/issue/bulk`, {
         method: 'POST',
         headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify({ issueUpdates })
       });
-
+      let bulkRes = await bulkCreate();
+      if (!bulkRes.ok && bulkRes.status === 400) {
+        // Safety net: if this Jira rejects properties on create, create without them (they are
+        // written one by one afterwards, as before).
+        issueUpdates.forEach(u => { delete u.properties; });
+        withProperties = false;
+        bulkRes = await bulkCreate();
+      }
       if (!bulkRes.ok && testRunType !== 'Task') {
         // Fallback to Task if testRunType fails
         issueUpdates.forEach(u => { u.fields.issuetype = { name: 'Task' }; });
-        bulkRes = await api.asUser().requestJira(route`/rest/api/3/issue/bulk`, {
-          method: 'POST',
-          headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ issueUpdates })
-        });
+        bulkRes = await bulkCreate();
       }
 
       if (bulkRes.ok) {
         const bulkData = await bulkRes.json();
         bulkCreatedIssues = bulkData.issues || [];
+        // Every run came back (no item failed) → each one already has its property. If some
+        // item failed, positions may shift, so properties are written afterwards as before.
+        if (withProperties && !(bulkData.errors || []).length && bulkCreatedIssues.length === testCasesToCreate.length) {
+          testCasesToCreate.forEach((_, i) => { propertySaved[i] = true; });
+        }
       } else {
         const errText = await bulkRes.text();
         console.warn(`[createTestRunsInJiraForCycle] Bulk create failed: ${bulkRes.status} ${errText}, falling back to single creations`);
@@ -2153,12 +2199,14 @@ async function createTestRunsInJiraForCycle({ projectId, cycleId, cycleKey, test
         // 1. Primary link: Link Test Run to Cycle (with retries)
         await linkTwoIssues(runIssue.id, cycleId, 'Relates');
 
-        // 2. Set Test Run metadata property
-        await api.asUser().requestJira(route`/rest/api/3/issue/${runIssue.id}/properties/testpulse-run-data`, {
-          method: 'PUT',
-          headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
-          body: JSON.stringify(stampRunDataV2(runData, projectId))
-        }).catch(() => {});
+        // 2. Set Test Run metadata property — only when it was not saved in the creation call.
+        if (!propertySaved[idx] || runIssue !== bulkCreatedIssues[idx]) {
+          await api.asUser().requestJira(route`/rest/api/3/issue/${runIssue.id}/properties/testpulse-run-data`, {
+            method: 'PUT',
+            headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify(stampRunDataV2(runData, projectId))
+          }).catch(() => {});
+        }
 
         // 3. Secondary link: Link Test Run to Test Case
         if (tc.id) {
@@ -2189,12 +2237,16 @@ async function createTestRunsInJiraForCycle({ projectId, cycleId, cycleKey, test
     });
   }
 
-  // Stamp testpulse-v2 on cycle
-  await api.asUser().requestJira(route`/rest/api/3/issue/${cycleId}/properties/testpulse-v2`, {
-    method: 'PUT',
-    headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ enabled: true, migratedAt: Date.now() })
-  }).catch(() => {});
+  // Stamp testpulse-v2 on cycle (v6.1.1: once per cycle while this function instance lives,
+  // not once per batch of 10 cases).
+  if (!stampedV2Cycles.has(String(cycleId))) {
+    const ok = await api.asUser().requestJira(route`/rest/api/3/issue/${cycleId}/properties/testpulse-v2`, {
+      method: 'PUT',
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: true, migratedAt: Date.now() })
+    }).then(r => r.ok).catch(() => false);
+    if (ok) stampedV2Cycles.add(String(cycleId));
+  }
 
   return createdRuns;
 }
@@ -3123,7 +3175,7 @@ async function findExistingRunsInCycle(cycleId) {
 }
 
 resolver.define('addBulkTestsToCycle', async ({ payload }) => {
-  const { cycleId, testCases, config, projectId, cycleKey, skipIndexWrite } = payload;
+  const { cycleId, testCases, config, projectId, cycleKey, skipIndexWrite, isRetry } = payload;
 
   let lightWeightIndex = (await readCycleIndex(cycleId)) ?? [];
   // Only skip TCs that already have a tracked run in the lightweight index
@@ -3133,7 +3185,10 @@ resolver.define('addBulkTestsToCycle', async ({ payload }) => {
   // Cases that already got a run in this cycle (e.g. by a call that timed out before the
   // frontend retried it) are reported back as added instead of being created again.
   const alreadyCreated = [];
-  if (newTests.length > 0) {
+  // v6.1.1: this lookup reads EVERY run of the cycle (100 per page): in a cycle with 800 runs that
+  // was 8 extra Jira calls per batch of 10 cases. It only matters when the browser RETRIES a batch
+  // that may have been created by a call that timed out, so only retries pay for it now.
+  if (newTests.length > 0 && isRetry) {
     const existingRuns = await findExistingRunsInCycle(cycleId);
     newTests = newTests.filter(tc => {
       const hit = existingRuns.get(String(tc.id));
@@ -5224,24 +5279,46 @@ const buildSnapshotSections = (fieldMap, fields, renderedFields) => {
   return { adfNodes, html, included };
 };
 
-const getTestCaseSnapshot = async (testCaseIdOrKey) => {
-  if (!testCaseIdOrKey) return null;
-  try {
-    const fieldMap = await resolveSnapshotFieldIds();
-    const extraIds = [...fieldMap.precondition, ...fieldMap.steps, ...fieldMap.expected].map(f => f.id);
-    const fieldList = [
-      'description',
-      'summary',
-      'issuetype',
-      'project',
-      DEFAULT_CUSTOM_FIELDS.executionType,
-      DEFAULT_CUSTOM_FIELDS.testLevel,
-      DEFAULT_CUSTOM_FIELDS.testType,
-      ...extraIds
-    ].join(',');
-    const tcRes = await api.asUser().requestJira(route`/rest/api/3/issue/${testCaseIdOrKey}?fields=${fieldList}&expand=renderedFields`);
-    if (tcRes.ok) {
-      const tcData = await tcRes.json();
+/** Fields a run snapshot needs (description, steps, preconditions, expected results…). */
+const snapshotFieldList = (fieldMap) => [
+  'description',
+  'summary',
+  'issuetype',
+  'project',
+  DEFAULT_CUSTOM_FIELDS.executionType,
+  DEFAULT_CUSTOM_FIELDS.testLevel,
+  DEFAULT_CUSTOM_FIELDS.testType,
+  ...[...fieldMap.precondition, ...fieldMap.steps, ...fieldMap.expected].map(f => f.id)
+];
+
+/**
+ * v6.1.1 — snapshots of SEVERAL test cases with ONE Jira search (`issuekey in (…)`, which takes
+ * ids and keys), in the same order as `idsOrKeys`. A case the search does not return (null) is
+ * read on its own, as before, so nothing is lost if the search fails.
+ */
+const getTestCaseSnapshots = async (idsOrKeys) => {
+  const list = (idsOrKeys || []).map(v => String(v || ''));
+  const out = list.map(() => null);
+  const valid = [...new Set(list.filter(v => /^(\d+|[A-Z][A-Z0-9_]*-\d+)$/i.test(v)))];
+  if (valid.length > 0) {
+    try {
+      const fieldMap = await resolveSnapshotFieldIds();
+      const issues = await fetchAllIssues(`issuekey in (${valid.join(',')})`, snapshotFieldList(fieldMap), 'renderedFields', null, 2);
+      const byRef = new Map();
+      for (const issue of issues || []) { byRef.set(String(issue.id), issue); byRef.set(String(issue.key).toUpperCase(), issue); }
+      list.forEach((ref, i) => {
+        const issue = byRef.get(ref.toUpperCase());
+        if (issue) out[i] = snapshotFromIssue(issue, fieldMap);
+      });
+    } catch (e) {
+      console.warn('[getTestCaseSnapshots] batch read failed, reading one by one:', e?.message);
+    }
+  }
+  return mapWithConcurrency(list, 3, (ref, i) => (out[i] || getTestCaseSnapshot(ref)));
+};
+
+/** Snapshot of a test case from its issue (fields + renderedFields). */
+function snapshotFromIssue(tcData, fieldMap) {
       const executionType = extractExecutionTypeFromFields(tcData.fields);
 
       const baseAdf = ensureValidAdf(tcData.fields?.description, tcData.fields?.summary);
@@ -5264,7 +5341,15 @@ const getTestCaseSnapshot = async (testCaseIdOrKey) => {
         executionType: executionType || 'Manual',
         rawFields: tcData.fields || {}
       };
-    }
+}
+
+const getTestCaseSnapshot = async (testCaseIdOrKey) => {
+  if (!testCaseIdOrKey) return null;
+  try {
+    const fieldMap = await resolveSnapshotFieldIds();
+    const fieldList = snapshotFieldList(fieldMap).join(',');
+    const tcRes = await api.asUser().requestJira(route`/rest/api/3/issue/${testCaseIdOrKey}?fields=${fieldList}&expand=renderedFields`);
+    if (tcRes.ok) return snapshotFromIssue(await tcRes.json(), fieldMap);
   } catch (e) {
     console.warn(`[getTestCaseSnapshot] Error for ${testCaseIdOrKey}:`, e.message);
   }
