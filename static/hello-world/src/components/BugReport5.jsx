@@ -200,6 +200,15 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
     const v = values[f.fieldId];
     if (!f.supported) return <span className="tp5-subtle tp5-small">Este campo solo se llena en el formulario de Jira.</span>;
     if (['option', 'priority', 'version', 'option-with-child'].includes(f.shape)) {
+      // v6.1.7: Jira gave no values for this list in this project (e.g. "*Severity" in a project
+      // whose field context has no options). Say so, instead of an empty "Sin definir" list.
+      if (f.shape !== 'priority' && f.options.length === 0) {
+        return (
+          <span className="tp5-subtle tp5-small" role="note">
+            Jira no tiene opciones de «{f.name}» configuradas para este proyecto. Pide a un administrador de Jira que las agregue al contexto del campo; mientras tanto, el bug se crea sin este dato.
+          </span>
+        );
+      }
       return (
         <select className="tp5-select tp5-select--full" value={v || ''} aria-label={f.name} onChange={e => setV(f.fieldId, e.target.value)}>
           <option value="">{f.required ? 'Selecciona…' : 'Sin definir'}</option>
