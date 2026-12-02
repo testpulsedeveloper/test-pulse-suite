@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '6.1.8'}`;
+const APP_VERSION = `v${packageJson.version || '6.1.9'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -2078,6 +2078,7 @@ Then el sistema valida la identidad.
     let errorCount = 0;
     const allErrors = [];
     const createdIssueIds = [];
+    let trimmedTitles = 0; // v6.1.9: titles over Jira's 255-character limit, cut with "…"
 
     // Reverse map: find which CSV column is mapped to 'summary', 'description', etc.
     const findMappedHeader = (jiraFieldId) => {
@@ -2098,13 +2099,25 @@ Then el sistema valida la identidad.
         };
         
         // Add mapped summary (or fallback)
-        const summaryText = summaryCol ? r.all[summaryCol] : r.summary;
-        if (summaryText) fields.summary = summaryText;
+        // v6.1.9: Jira accepts at most 255 characters in the title (it rejected the whole row).
+        // A longer one is cut at the last word that fits, with "…", and the FULL title goes at
+        // the start of the description, so nothing written in the Excel is lost.
+        const rawSummary = String((summaryCol ? r.all[summaryCol] : r.summary) || '').replace(/\s+/g, ' ').trim();
+        let fullTitleNote = '';
+        if (rawSummary.length > 255) {
+          const cut = rawSummary.slice(0, 254);
+          const atSpace = cut.lastIndexOf(' ');
+          fields.summary = `${(atSpace > 180 ? cut.slice(0, atSpace) : cut).trim()}…`;
+          fullTitleNote = `Título completo: ${rawSummary}`;
+          trimmedTitles++;
+        } else if (rawSummary) {
+          fields.summary = rawSummary;
+        }
 
         // Add mapped description (or fallback)
         const descText = descCol ? r.all[descCol] : r.description;
         // Si el campo esta vacio pero Jira lo exige, mandamos un espacio en blanco para que no falle.
-        fields.description = textToAdf(descText || " ");
+        fields.description = textToAdf([fullTitleNote, descText].filter(Boolean).join('\n\n') || " ");
 
         // Add other mapped fields, considering their schema types (e.g. options need {value: "x"})
         Object.entries(bulkFieldMapping).forEach(([header, fieldId]) => {
@@ -2190,14 +2203,14 @@ Then el sistema valida la identidad.
         break; // stop loop
       }
       
-            if (allErrors.length > 0 && issues && issues.length > 0) {
-        const debugInfo = {
-          payload: issues[0].fields,
+      // v6.1.9: technical detail for support goes to the browser console only (it used to be
+      // shown on screen with the whole content of a case).
+      if (allErrors.length > 0 && issues && issues.length > 0) {
+        console.warn('[bulkCreateTestCases] debug', {
+          fieldIds: Object.keys(issues[0].fields || {}),
           schemaKeysLen: Object.keys(bulkFieldSchema).length,
-          schema10534: bulkFieldSchema['customfield_10534'] ? "EXISTS" : "MISSING",
-          raw_schema: bulkFieldSchema['customfield_10534']
-        };
-        allErrors.push({ message: "DEBUG (Envia foto de esto a Gustavo): " + JSON.stringify(debugInfo) });
+          executionTypeField: bulkFieldSchema['customfield_10534'] ? 'EXISTS' : 'MISSING'
+        });
       }
     }
 
@@ -2206,6 +2219,9 @@ Then el sistema valida la identidad.
       await invoke('bulkLinkToFolder', { issueIds: createdIssueIds, folderId: bulkTargetFolder });
     }
 
+    if (trimmedTitles > 0) {
+      addNotification({ type: 'info', title: `${trimmedTitles} título${trimmedTitles === 1 ? '' : 's'} recortado${trimmedTitles === 1 ? '' : 's'} a 255 caracteres`, description: 'Jira no acepta títulos más largos. El título completo quedó al inicio de la descripción de cada caso.' });
+    }
     setBulkErrors(allErrors);
     setBulkStatus(errorCount === 0 ? 'done' : 'error');
     
