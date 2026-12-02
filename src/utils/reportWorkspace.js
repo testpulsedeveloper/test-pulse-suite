@@ -145,6 +145,21 @@ const GENERAL = [
 
 // ── sections (by heading) ─────────────────────────────────────────────────────────────────
 
+// Sections 4 and 7 written by Test Pulse carry this note; only those (or empty / "[placeholder]"
+// ones) are rewritten, so text the team wrote by hand in an existing report is never lost.
+const GEN_NOTE = 'Generado por Test Pulse con el estado de los hallazgos; se actualiza cada vez que se guarda.';
+const genBody = (inner) => `${inner}<p><em>${esc(GEN_NOTE)}</em></p>`;
+/** Body text of a section ('' when missing), to decide whether Test Pulse may rewrite it. */
+function sectionText(html, headingRx) {
+  const heads = [...String(html).matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)];
+  const i = heads.findIndex(m => headingRx.test(norm(cellText(m[2]))));
+  if (i < 0) return null;
+  const level = Number(heads[i][1]);
+  const next = heads.slice(i + 1).find(m => Number(m[1]) <= level);
+  return cellText(html.slice(heads[i].index + heads[i][0].length, next ? next.index : html.length));
+}
+const mayRewrite = (text) => text !== null && (!text.trim() || /^\[/.test(text.trim()) || text.includes(GEN_NOTE));
+
 /** Replaces the body of the section whose heading matches `headingRx` (up to the next heading of
  *  the same or a higher level). Returns { html, found }. */
 function setSection(html, headingRx, bodyHtml) {
@@ -224,7 +239,7 @@ export function executiveSummary(findings) {
   const serious = open.filter(f => /^(critico|alto)/.test(norm(f.impact))).length;
   return `Se identificaron ${list.length} hallazgo${list.length === 1 ? '' : 's'} (${phrase(count('type'))}). ` +
     `Por impacto: ${phrase(count('impact'))}. ` +
-    (open.length ? `Quedan ${open.length} por atender${serious ? `, ${serious} de impacto crítico o alto` : ''}.` : 'Todos los hallazgos están atendidos.');
+    (open.length ? `${open.length === 1 ? 'Queda' : 'Quedan'} ${open.length} por atender${serious ? `, ${serious} de impacto crítico o alto` : ''}.` : 'Todos los hallazgos están atendidos.');
 }
 
 /** Section 7 "Preguntas abiertas para definición": the open findings grouped by who must answer. */
@@ -329,8 +344,8 @@ export function applyReportChanges(storage, changes = {}) {
   // Sections 4 and 7, from the findings as they are AFTER the changes.
   if (changes.summaries) {
     const now = readReportWorkspace(html).findings;
-    html = setSection(html, /resumen ejecutivo/, `<p>${esc(executiveSummary(now))}</p>`).html;
-    html = setSection(html, /preguntas abiertas/, questionsHtml(now)).html;
+    if (mayRewrite(sectionText(html, /resumen ejecutivo/))) html = setSection(html, /resumen ejecutivo/, genBody(`<p>${esc(executiveSummary(now))}</p>`)).html;
+    if (mayRewrite(sectionText(html, /preguntas abiertas/))) html = setSection(html, /preguntas abiertas/, genBody(questionsHtml(now))).html;
   }
 
   // Section 10 and "Resultado general".
@@ -365,6 +380,9 @@ export function fillTemplate(template, meta = {}) {
   set('Fecha del análisis', meta.date);
   if (meta.sourceUrl) set('Fuente del documento', { text: meta.documentName || meta.sourceUrl, url: meta.sourceUrl });
   set('Resultado general', meta.result || 'EN ANÁLISIS');
+  // Sections 4 and 7 of a NEW report are Test Pulse's (the template only has examples there).
+  html = setSection(html, /resumen ejecutivo/, genBody(`<p>${esc(executiveSummary([]))}</p>`)).html;
+  html = setSection(html, /preguntas abiertas/, genBody(questionsHtml([]))).html;
   // Example rows ("[H-001] | [Ambigüedad / …]") of both tables go away.
   for (const t of tablesOf(html).reverse()) {
     if (!kindOf(t.html)) continue;

@@ -238,7 +238,7 @@ export default function ReportWorkspace5({ docRef, invoke, addNotification, onCl
 
               {tab === 'questions' && (
                 <div className="tp5-ws__list">
-                  <span className="tp5-subtle tp5-small">Lo que cada área debe aclarar (hallazgos por atender). Se escribe en la sección 7 del reporte al guardar.</span>
+                  <span className="tp5-subtle tp5-small">Lo que cada área debe aclarar (hallazgos por atender). Al guardar se escribe en la sección 7 del reporte, salvo que el equipo ya la haya escrito a mano: esa no se toca.</span>
                   {pending.length === 0 && <span className="tp5-small">Sin preguntas abiertas: todos los hallazgos están atendidos.</span>}
                   {[...new Set(pending.map(f => f.owner || 'Sin responsable'))].map(role => (
                     <div key={role} className="tp5-ws__role">

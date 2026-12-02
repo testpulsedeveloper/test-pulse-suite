@@ -12,7 +12,7 @@ import { parseFindingsReport } from '../src/utils/confluenceFindingsParser.js';
 import { newReportStorage } from '../src/utils/confluenceReportWriter.js';
 
 const PAGE = '<h1>1. Datos generales</h1><ul><li><p><strong>Documento analizado:</strong> BRD</p></li><li><p><strong>Resultado general:</strong> CON OBSERVACIONES</p></li></ul>'
-  + '<h1>4. Resumen ejecutivo de hallazgos</h1><p>Texto viejo</p>'
+  + '<h1>4. Resumen ejecutivo de hallazgos</h1><p>[Agregar un resumen breve]</p>'
   + '<h1>5. Detalle</h1><table><tbody><tr><th>ID</th><th>Tipo de hallazgo</th><th>Sección / referencia</th><th>Descripción del hallazgo</th><th>Impacto</th><th>Sugerencia de QA</th><th>Responsable de aclaración</th></tr>'
   + '<tr><td><p>H-001</p></td><td><p>Ambigüedad</p></td><td><p>2.1</p></td><td><p>No define el plazo</p></td><td><p>Alto</p></td><td><p>Indicar plazo</p></td><td><p>PO</p></td></tr>'
   + '<tr><td><p>AX-02</p></td><td><p>Vacío de información</p></td><td><p>User Journey</p></td><td><p>Falta el recorrido</p></td><td><p>Medio</p></td><td><p>Agregar pasos</p></td><td><p>Funcional</p></td></tr></tbody></table>'
@@ -58,9 +58,14 @@ test('new manual findings get the next H-NNN id in both tables', () => {
 
 test('summaries and closing lines', () => {
   const { value } = applyReportChanges(PAGE, { summaries: true, close: { conclusion: 'Puede continuar', nextAction: 'Emitir nueva versión', result: 'HALLAZGOS ATENDIDOS' } });
-  assert.doesNotMatch(value, /Texto viejo/);
+  assert.doesNotMatch(value, /Agregar un resumen breve/);
   assert.match(value, /Se identificaron 2 hallazgos/);
-  assert.match(value, /<strong>PO<\/strong>/);
+  // Section 7 had text written by the team ("Ejemplo"): it is kept, never overwritten.
+  assert.match(value, /<p>Ejemplo<\/p>/);
+  assert.doesNotMatch(value, /<strong>PO<\/strong>/);
+  // Once Test Pulse wrote a section, later saves keep it up to date.
+  const again = applyReportChanges(value, { rows: [{ id: 'H-001', status: 'Aclarado' }], summaries: true }).value;
+  assert.match(again, /Queda 1 por atender/);
   const ws = readReportWorkspace(value);
   assert.equal(ws.conclusion, 'Puede continuar');
   assert.equal(ws.general.result, 'HALLAZGOS ATENDIDOS');
@@ -75,6 +80,7 @@ test('fills the template and removes example rows', () => {
   assert.equal(ws.general.result, 'EN ANÁLISIS');
   assert.equal(ws.findings.length, 0);
   assert.doesNotMatch(html, /\[H-001\]/);
+  assert.match(html, /Generado por Test Pulse/);
   assert.match(html, /href="https:\/\/x\.atlassian\.net/);
 });
 
