@@ -1943,21 +1943,74 @@ const _putShard = async (cycleId, shard, shardEntries) => {
   return false;
 };
 
+/** One entry of a cycle index as it is stored (same shape for full and partial writes). */
+const cleanIndexEntry = (e) => ({
+  id: String(e.id || e.testCaseId || ''),
+  key: e.key || e.testCaseKey || '',
+  testCaseKey: e.testCaseKey || e.key || '',
+  testRunId: e.testRunId || null,
+  testRunKey: e.testRunKey || null,
+  summary: typeof e.summary === 'string' ? e.summary.slice(0, 160) : '',
+  status: e.status || 'Not Run',
+  executionType: e.executionType || 'Manual',
+  linkedBugs: trimBugsForIndex(e.linkedBugs || [])
+});
+
+/** Bucket of a status in the `execution-meta` summary of a cycle. */
+const metaBucketOf = (status) => {
+  const st = normalizeJiraStatus(status);
+  return st === 'Passed' ? 'passed' : st === 'Failed' ? 'failed' : st === 'Blocked' ? 'blocked' : st === 'Not Run' ? 'notRun' : 'other';
+};
+
+/**
+ * v6.1.8 — changes ONE entry of a cycle index in place. Saving a result used to read every part
+ * of the index and write every part back plus the summary (~12-25 Jira calls in a big cycle) for
+ * a single row. Now: list the parts (1), read them until the row is found, write only that part
+ * (1) and adjust the cycle summary by one (2). Returns false when the row is not found or the
+ * index looks odd, so the caller can use the full rewrite as before.
+ */
+async function updateIndexEntryInPlace(cycleId, matchFn, mutateFn) {
+  const shards = await listCycleShards(cycleId);
+  if (!Array.isArray(shards) || shards[0] !== 0) return false;
+  for (let shard = 0; shard < shards.length && shards[shard] === shard; shard++) {
+    const r = await _fetchShard(cycleId, shard);
+    if (r.missing || r.error || !Array.isArray(r.value)) return false;
+    const entries = _normalizeShard(r.value);
+    const idx = entries.findIndex(matchFn);
+    if (idx < 0) continue;
+    const before = metaBucketOf(entries[idx].status);
+    mutateFn(entries[idx]);
+    const after = metaBucketOf(entries[idx].status);
+    const ok = await _putShard(cycleId, shard, entries.map(cleanIndexEntry));
+    if (!ok) return false;
+    if (before !== after) {
+      try {
+        const res = await jiraRequester().requestJira(route`/rest/api/3/issue/${cycleId}/properties/execution-meta`);
+        if (res.ok) {
+          const meta = { ...((await res.json())?.value || {}) };
+          if (typeof meta.total === 'number') {
+            meta[before] = Math.max(0, (Number(meta[before]) || 0) - 1);
+            meta[after] = (Number(meta[after]) || 0) + 1;
+            meta.updatedAt = Date.now();
+            await jiraRequester().requestJira(route`/rest/api/3/issue/${cycleId}/properties/execution-meta`, {
+              method: 'PUT', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(meta)
+            });
+          }
+        }
+      } catch (metaErr) {
+        console.warn('[updateIndexEntryInPlace] execution-meta adjust failed:', metaErr?.message);
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
 const writeCycleIndex = async (cycleId, entries) => {
   // ALWAYS write at least shard 0, even for empty arrays.
   // An empty shard 0 is the "explicitly cleared" sentinel that prevents
   // getCycleExecutionSummary Tier 2 from resurrecting deleted tests via exec_ scan.
-  const cleanEntries = (entries || []).map(e => ({
-    id: String(e.id || e.testCaseId || ''),
-    key: e.key || e.testCaseKey || '',
-    testCaseKey: e.testCaseKey || e.key || '',
-    testRunId: e.testRunId || null,
-    testRunKey: e.testRunKey || null,
-    summary: typeof e.summary === 'string' ? e.summary.slice(0, 160) : '',
-    status: e.status || 'Not Run',
-    executionType: e.executionType || 'Manual',
-    linkedBugs: trimBugsForIndex(e.linkedBugs || [])
-  }));
+  const cleanEntries = (entries || []).map(cleanIndexEntry);
 
   const shardCount = cleanEntries.length === 0 ? 1 : Math.ceil(cleanEntries.length / SHARD_SIZE);
   const existingShards = await listCycleShards(cycleId);
@@ -4160,19 +4213,25 @@ resolver.define('updateTestStatus', async ({ payload, context }) => {
       );
     }
 
-    // 2e. Update lightweight index on Cycle
-    secondaryTasks.push(
-      updateLightweightIndex(cycleId, (lw) => {
-        const item = lw.find(l => String(l.id) === String(testId) || String(l.testRunId) === String(targetRunId));
-        if (item) {
-          item.status = newStatus;
-          item.linkedBugs = trimBugsForIndex(newLinkedBugs);
-          item.executedBy = newExecutedBy;
-          if (newLockedAt) item.lockedAt = newLockedAt;
-        }
-        return lw;
-      })
-    );
+    // 2e. Update lightweight index on Cycle — v6.1.8: only the part that holds this row (the
+    // full rewrite is kept as a fallback when the row cannot be found that way).
+    const matchRow = (l) => String(l.id) === String(testId) || String(l.testRunId) === String(targetRunId);
+    const mutateRow = (item) => {
+      item.status = newStatus;
+      item.linkedBugs = trimBugsForIndex(newLinkedBugs);
+      item.executedBy = newExecutedBy;
+      if (newLockedAt) item.lockedAt = newLockedAt;
+    };
+    secondaryTasks.push((async () => {
+      const done = await updateIndexEntryInPlace(cycleId, matchRow, mutateRow).catch(() => false);
+      if (!done) {
+        await updateLightweightIndex(cycleId, (lw) => {
+          const item = lw.find(matchRow);
+          if (item) mutateRow(item);
+          return lw;
+        });
+      }
+    })());
 
     // 2f. Delete residual legacy exec_ property on the cycle issue only once per V2 Test Run
     if (!currentProp._v2Clean) {
@@ -4530,7 +4589,9 @@ resolver.define('getTestCaseHistory', async ({ payload }) => {
     // opening, the most expensive read of the app). Runs are linked to their case since they are
     // created, so the fallback only runs when the link search found NO run at all (legacy cases).
     try {
-      if (targetProjectId && historyMap.size === 0 && Date.now() - startedAt < TIME_BUDGET_MS) {
+      // v6.1.8: also skipped for cases that simply were never executed (most cases without runs),
+      // which paid ~40 calls for nothing. Only an explicit request (legacyScan) runs it.
+      if (targetProjectId && historyMap.size === 0 && payload?.legacyScan === true && Date.now() - startedAt < TIME_BUDGET_MS) {
         const cycleType = config?.testCycleType || 'Test Cycle';
         const cycleJql = `project = ${jqlQuote(targetProjectId)} AND issuetype = ${jqlQuote(cycleType)} ORDER BY created DESC`;
         const page = await fetchJqlPage(cycleJql, ['summary'], null, null, null, 100);
