@@ -33,6 +33,7 @@ import { backlogGate } from '../utils/arexGate';
 // v6.0.0: functionalities of phase 02 (same rules as the server) and the findings report workspace.
 import { groupFeatures, featureGate, featureNextStep, DEV_TYPES, DEV_TYPE_IDS, docTypeOf, docClosed } from '../utils/designFeatures';
 import ReportWorkspace5 from '../components/ReportWorkspace5';
+import DesignDocForm5 from '../components/DesignDocForm5';
 import { extractDocText, extractKbText, DOC_FILE_ACCEPT, KB_FILE_ACCEPT } from '../utils/docTextExtract';
 import { listPageAttachments, downloadAttachment, pageIdOfUrl, withTimeout } from '../utils/confluenceAttachments';
 
@@ -816,7 +817,7 @@ const LifecycleView = ({ ctx }) => {
     const stories = epic?.storyList || [];
     const dor = stories.filter(st => !st.draft).length;
     const withCases = stories.filter(st => st.cases > 0).length;
-    const enactor = stories.filter(st => st.enactor).length;
+    const provider = stories.filter(st => st.provider).length;
     const closedDocs = f.feeding.filter(docClosed).length;
     const chip = (r) => {
       const state = !r.docs.length ? ['falta', 'danger', '✗'] : r.ok ? ['cerrado', 'success', '✓'] : ['abierto', 'warning', '•'];
@@ -835,6 +836,8 @@ const LifecycleView = ({ ctx }) => {
         <div className="tp5-feat__head">
           <strong className="tp5-ellipsis">{f.name}</strong>
           <span className="tp5-subtle tp5-small">{f.docs.length} documento{f.docs.length === 1 ? '' : 's'}</span>
+          {/* v6.1.0: add another document (BRD, Functional Spec…) to THIS functionality. */}
+          {canEdit && <button type="button" className="tp5-link" onClick={() => setEditing({ initiativeId: initiative.id, phaseId: 'design', prefillName: f.name })}>+ Documento</button>}
           {canEdit ? (
             <select className="tp5-select tp5-feat__type" aria-label={`Tipo de desarrollo de ${f.name}`} value={f.devType} disabled={busyHere('saveDesignFeature')}
               title={f.devType ? DEV_TYPES[f.devType].hint : 'Indica quién desarrolla para saber qué documentos se requieren'}
@@ -867,7 +870,7 @@ const LifecycleView = ({ ctx }) => {
                 {canEdit && f.epicKey && <button type="button" className="tp5-link tp5-link--danger" disabled={busyHere('linkFeatureEpic')} onClick={() => featureCall('linkFeatureEpic', { initiativeId: initiative.id, featureKey: f.key, epicKey: '' }, 'Épica desligada')}>Desligar</button>}
               </span>
             ))}
-            {step('Historias', !f.epicKey ? '—' : !epic ? 'Cargando…' : `${stories.length} · ${dor} con DoR${enactor ? ` · ${enactor} Enactor` : ''}`, !epic ? 'neutral' : stories.length && dor === stories.length ? 'success' : 'info', f.epicKey && epic && (
+            {step('Historias', !f.epicKey ? '—' : !epic ? 'Cargando…' : `${stories.length} · ${dor} con DoR${provider ? ` · ${provider} de proveedor` : ''}`, !epic ? 'neutral' : stories.length && dor === stories.length ? 'success' : 'info', f.epicKey && epic && (
               <span className="tp5-feat__acts">
                 <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={() => askArex(`Genera las historias que le faltan a la épica ${f.epicKey}: compara su alcance, criterios y documento fuente con sus historias actuales, propón solo las que faltan con la plantilla del proyecto y guarda la propuesta.`, f.epicKey)}><span className="tp5-spark" aria-hidden="true">✨</span>Faltantes</button>
                 {dor < stories.length && <button type="button" className="tp5-btn tp5-btn--sm tp5-btn--secondary" onClick={() => setV5Phase('build')}>Refinar {stories.length - dor}</button>}
@@ -1247,7 +1250,7 @@ const LifecycleView = ({ ctx }) => {
 
   const handleSaveDeliverable = async (initiative, phaseId, deliverableIn) => {
     // v5.13.1: the document file text travels apart (never inside the initiative).
-    const { _docFile: docFile, ...deliverable } = deliverableIn || {};
+    const { _docFile: docFile, _openReport: _ignored, ...deliverable } = deliverableIn || {};
     const idsBefore = new Set(deliverablesOf(initiative, phaseId).map(x => x.id));
     // Only this deliverable travels to the server (v4.23.6); the rest of the initiative is
     // taken from what is stored, so reports added meanwhile are kept.
@@ -1274,6 +1277,9 @@ const LifecycleView = ({ ctx }) => {
         item.kind === 'testplan' && (deliverable.id ? item.id === deliverable.id : item.issueKey === deliverable.issueKey && !item.report));
       if (target) refreshFindings(saved, target.id, false);
     }
+    // v6.1.0: the saved initiative and the id of the deliverable (new or edited), for follow-ups.
+    const savedId = deliverable.id || deliverablesOf(saved, phaseId).find(x => !idsBefore.has(x.id))?.id || null;
+    return { saved, id: savedId };
   };
 
   /**
@@ -1795,8 +1801,8 @@ const LifecycleView = ({ ctx }) => {
           <StateTag runs={story.runs || noRuns} />
           {draftMark(story)}
           {aeMark(story)}
-          {/* v6.0.0: validation story of what Enactor delivers (reception tests). */}
-          {ctx.newDesign && story.enactor && <span className="tp5-loz tp5-loz--brand" style={{ flex: '0 0 auto' }} title="Historia de validación de lo que entrega Enactor (pruebas de recepción); Enactor lleva su desarrollo en su propio Jira">VALIDACIÓN ENACTOR</span>}
+          {/* v6.0.0: validation story of what the provider delivers (reception tests). */}
+          {ctx.newDesign && story.provider && <span className="tp5-loz tp5-loz--brand" style={{ flex: '0 0 auto' }} title="Historia de validación de lo que entrega el proveedor (pruebas de recepción en Liverpool); el proveedor lleva su desarrollo en su propio Jira">VALIDACIÓN PROVEEDOR</span>}
           {arexActions(story.key, false, story)}
         </div>
       ));
@@ -1830,7 +1836,7 @@ const LifecycleView = ({ ctx }) => {
         <StateTag runs={item.runs || noRuns} />
         {draftMark(item)}
         {!isEpic && aeMark(item)}
-        {ctx.newDesign && !isEpic && item.enactor && <span className="tp5-loz tp5-loz--brand" style={{ flex: '0 0 auto' }}>VALIDACIÓN ENACTOR</span>}
+        {ctx.newDesign && !isEpic && item.provider && <span className="tp5-loz tp5-loz--brand" style={{ flex: '0 0 auto' }}>VALIDACIÓN PROVEEDOR</span>}
         {/* v6.0.0: an epic no functionality of 02 Diseñar points to (link it from there). */}
         {ctx.newDesign && isEpic && !featuresOf(initiative).some(f => f.epicKey === item.key) && <span className="tp5-loz tp5-loz--warning" style={{ flex: '0 0 auto' }} title="Ninguna funcionalidad de 02 Diseñar tiene ligada esta épica: lígala con «Ligar existente» en su funcionalidad">SIN DOCUMENTO DE ORIGEN</span>}
         {arexActions(item.key, isEpic, item, true)}
@@ -2296,7 +2302,8 @@ const LifecycleView = ({ ctx }) => {
 
     const row = (d) => {
       if (editing && editing.initiativeId === initiative.id && editing.deliverable?.id === d.id) {
-        return <DeliverableForm key={d.id} phase={phase} initial={d} saving={busy === 'deliverable'}
+        // v6.1.0: the short form of phase 02 (functionality, type, stage, document).
+        return <DesignDocForm5 key={d.id} initial={d} featureNames={features.map(f => f.name)} saving={busy === 'deliverable'}
           onCancel={() => setEditing(null)} onSave={(form) => handleSaveDeliverable(initiative, phase.id, { ...form, id: d.id })} />;
       }
       const open = Boolean(openRows[`${initiative.id}:doc:${d.id}`]);
@@ -2397,10 +2404,19 @@ const LifecycleView = ({ ctx }) => {
           <span role="group" aria-label="Agrupar por" className="tp5-seg">
             {GROUP_MODES.map(m => <button key={m.id} type="button" aria-pressed={groupMode === m.id} className={groupMode === m.id ? 'is-on' : undefined} onClick={() => changeGroupMode(m.id)}>{m.label}</button>)}
           </span>
-          {canEdit && !isAdding && <button type="button" className="tp5-btn tp5-btn--primary" onClick={() => setEditing({ initiativeId: initiative.id, phaseId: phase.id })}>+ Agregar funcionalidad</button>}
+          {canEdit && !isAdding && <button type="button" className="tp5-btn tp5-btn--primary" onClick={() => setEditing({ initiativeId: initiative.id, phaseId: phase.id })}>+ Agregar documento</button>}
         </div>
-        {isAdding && <DeliverableForm phase={phase} saving={busy === 'deliverable'} onCancel={() => setEditing(null)} defaultTeam={myTeam} onSave={(form) => handleSaveDeliverable(initiative, phase.id, form)} />}
-        {docs.length === 0 ? <div className="tp5-subtle tp5-small">Sin documentos revisados todavía.</div> : (
+        {isAdding && (
+          <DesignDocForm5 key={editing.prefillName || 'new'} prefillName={editing.prefillName || ''} featureNames={features.map(f => f.name)} saving={busy === 'deliverable'} defaultTeam={myTeam}
+            onCancel={() => setEditing(null)}
+            onSave={async (form) => {
+              const res = await handleSaveDeliverable(initiative, phase.id, form);
+              // A document ready for QA without a report → straight to "Crear reporte" (CU2 template).
+              const created = res?.id && deliverablesOf(res.saved, phase.id).find(x => x.id === res.id);
+              if (form._openReport && created) setWorkspace({ initiativeId: res.saved.id, docRef: docRefOf(res.saved, created), d: created });
+            }} />
+        )}
+        {docs.length === 0 ? <div className="tp5-subtle tp5-small">Sin documentos todavía. Agrega el primero (BRD, ERF, Functional Spec…) con «+ Agregar documento».</div> : (
           <>
             <div className="tp5-design5__counters">
               <div><strong>{totals.documents}</strong><span>Documentos</span></div>

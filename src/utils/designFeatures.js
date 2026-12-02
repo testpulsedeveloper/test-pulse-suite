@@ -8,7 +8,7 @@
  *
  *   Tipo de desarrollo   Required documents                  User Journey
  *   ──────────────────   ─────────────────────────────────   ─────────────────────
- *   Enactor              BRD + Functional Spec               inside the BRD
+ *   Proveedor            BRD + Functional Spec               inside the BRD
  *   Interno              ERF                                 inside the ERF
  *   Mixto                BRD + Functional Spec + ERF         inside the BRD and ERF
  *
@@ -28,9 +28,10 @@
 
 /** Development types of a functionality and the document types each one requires. */
 export const DEV_TYPES = {
-  enactor: { label: 'Enactor', required: ['BRD', 'Functional Spec'], hint: 'Desarrollo de Enactor: BRD + Functional Spec (el User Journey va dentro del BRD).' },
+  // v6.1.0: "Proveedor" (Enactor or any other vendor; was "Enactor" in 6.0, still read).
+  proveedor: { label: 'Proveedor', required: ['BRD', 'Functional Spec'], hint: 'Lo desarrolla un proveedor (por ejemplo Enactor): BRD + Functional Spec (el User Journey va dentro del BRD).' },
   interno: { label: 'Interno', required: ['ERF'], hint: 'Desarrollo interno de Liverpool: ERF (el User Journey va dentro del ERF).' },
-  mixto: { label: 'Mixto', required: ['BRD', 'Functional Spec', 'ERF'], hint: 'Enactor e interno: BRD + Functional Spec + ERF (User Journey dentro del BRD y del ERF).' }
+  mixto: { label: 'Mixto', required: ['BRD', 'Functional Spec', 'ERF'], hint: 'Proveedor e interno: BRD + Functional Spec + ERF (User Journey dentro del BRD y del ERF).' }
 };
 export const DEV_TYPE_IDS = Object.keys(DEV_TYPES);
 
@@ -41,8 +42,12 @@ export const REFERENCE_TYPES = ['Historia de Usuario', 'Otro'];
 /** Document types whose User Journey section AREX checks in every review round. */
 export const USER_JOURNEY_TYPES = ['BRD', 'ERF'];
 
-/** Label of the stories that represent what ENACTOR delivers (acceptance / reception tests). */
-export const ENACTOR_LABEL = 'tp-entrega-enactor';
+/** Label of the stories that represent what a PROVIDER delivers (reception tests in Liverpool). */
+export const PROVIDER_LABEL = 'tp-entrega-proveedor';
+/** Every label that marks such a story (6.0.0 used "tp-entrega-enactor"). */
+export const PROVIDER_LABELS = [PROVIDER_LABEL, 'tp-entrega-enactor'];
+/** 6.0.0 stored the type as "enactor": it is the same as "proveedor". */
+export const devTypeOf = (value) => (value === 'enactor' ? 'proveedor' : DEV_TYPE_IDS.includes(value) ? value : '');
 
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
 
@@ -104,7 +109,7 @@ export function groupFeatures(deliverables, features) {
   const meta = features && typeof features === 'object' ? features : {};
   return [...map.values()].map(f => {
     const m = meta[f.key] || {};
-    const devType = DEV_TYPE_IDS.includes(m.devType) ? m.devType : '';
+    const devType = devTypeOf(m.devType);
     const requiredTypes = devType ? DEV_TYPES[devType].required : [];
     const byType = (type) => f.docs.filter(d => docTypeOf(d.docType) === type);
     const required = requiredTypes.map(type => {
@@ -136,7 +141,7 @@ export function groupFeatures(deliverables, features) {
 export function featureGate(feature) {
   const reasons = [];
   const f = feature || {};
-  if (!f.devType) reasons.push('Indica el tipo de desarrollo de la funcionalidad (Enactor, Interno o Mixto) para saber qué documentos se requieren.');
+  if (!f.devType) reasons.push('Indica el tipo de desarrollo de la funcionalidad (Proveedor, Interno o Mixto) para saber qué documentos se requieren.');
   for (const r of f.required || []) {
     if (!r.docs.length) reasons.push(`Falta el ${r.type}: agrégalo a la funcionalidad.`);
     else if (!r.ok) reasons.push(`El análisis del ${r.type} no está cerrado: atiende todos sus hallazgos y usa "Cerrar análisis".`);
@@ -174,7 +179,7 @@ export function sanitizeFeatures(raw) {
   for (const [key, v] of Object.entries(raw).slice(0, 300)) {
     if (!/^[a-z0-9-]{1,60}$/.test(key) || !v || typeof v !== 'object') continue;
     const item = {};
-    if (DEV_TYPE_IDS.includes(v.devType)) item.devType = v.devType;
+    if (devTypeOf(v.devType)) item.devType = devTypeOf(v.devType);
     const epic = String(v.epicKey || '').trim().toUpperCase();
     if (/^[A-Z][A-Z0-9_]*-\d+$/.test(epic)) item.epicKey = epic;
     if (v.updatedAt) item.updatedAt = String(v.updatedAt).slice(0, 40);

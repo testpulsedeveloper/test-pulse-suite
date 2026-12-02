@@ -30,9 +30,9 @@ test('closed analysis: explicit close, reviewed construction, legacy delivered r
   assert.equal(docClosed(openReport('a1b2c4', 'X', 'BRD')), false);
 });
 
-test('documents group by functionality and Enactor requires BRD + Functional Spec', () => {
+test('documents group by functionality and Proveedor requires BRD + Functional Spec', () => {
   const docs = [closedReport('aaaaaa1', 'Pedidos grandes', 'BRD'), openReport('aaaaaa2', 'pedidos grandes', 'Functional Spec'), closedReport('aaaaaa3', 'Otra cosa', 'ERF')];
-  const [f, other] = groupFeatures(docs, { 'pedidos-grandes': { devType: 'enactor' } });
+  const [f, other] = groupFeatures(docs, { 'pedidos-grandes': { devType: 'proveedor' } });
   assert.equal(f.docs.length, 2);
   assert.equal(other.devType, '');
   const gate = featureGate(f);
@@ -65,4 +65,10 @@ test('features are sanitised on the server', () => {
   const out = sanitizeFeatures({ 'ok-key': { devType: 'mixto', epicKey: 'abc-7' }, 'BAD KEY': { devType: 'mixto' }, x: { devType: 'otro' } });
   assert.deepEqual(Object.keys(out), ['ok-key']);
   assert.equal(out['ok-key'].epicKey, 'ABC-7');
+});
+
+test('6.0.0 type "enactor" is read as "proveedor"', () => {
+  const [f] = groupFeatures([closedReport('dddddd1', 'Q', 'BRD')], { q: { devType: 'enactor' } });
+  assert.equal(f.devType, 'proveedor');
+  assert.equal(sanitizeFeatures({ q: { devType: 'enactor' } }).q.devType, 'proveedor');
 });

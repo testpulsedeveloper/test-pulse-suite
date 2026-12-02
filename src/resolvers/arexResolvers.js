@@ -40,7 +40,7 @@ import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC
 import { lifecycleTeamsKey } from '../utils/lifecycleEditors.js';
 import { mergeReportStorage, refreshReportHeader } from '../utils/confluenceReportWriter.js';
 import { fillTemplate, DEFAULT_TEMPLATE } from '../utils/reportWorkspace.js';
-import { groupFeatures, featureGate, featureKeyOf, docTypeOf, docClosed, DEV_TYPES, ENACTOR_LABEL, USER_JOURNEY_TYPES } from '../utils/designFeatures.js';
+import { groupFeatures, featureGate, featureKeyOf, docTypeOf, docClosed, DEV_TYPES, PROVIDER_LABEL, USER_JOURNEY_TYPES } from '../utils/designFeatures.js';
 
 // v5.8.0: what "generar casos desde una historia" means (sent with the story read).
 const GENERATE_RULES = [
@@ -324,7 +324,7 @@ const FEATURE_BACKLOG_RULES = [
   'Es UNA sola épica para toda la funcionalidad: lee también cada documento de relatedDocuments con rol "fuente" (llama a "Leer documento revisado para AREX" con su docRef y purpose "related", todas sus partes). Los de rol "referencia" son solo contexto: no generes alcance a partir de ellos.',
   'Qué aporta cada documento: BRD = qué y para qué (alcance, reglas, valor, fuera de alcance); Functional Spec = cómo se comporta para el usuario (de ahí salen los criterios de aceptación / escenarios); ERF = desarrollo interno de Liverpool (integraciones, servicios, datos); ERT = requisitos no funcionales, integraciones, restricciones y dependencias.',
   'Parte las historias siguiendo los pasos del User Journey (viene dentro del BRD y/o del ERF): idealmente una historia por paso, sin huecos entre pasos.',
-  'Cada historia lleva "team": "interno" (la construye el equipo de Liverpool, sale del ERF) o "enactor" (historia de VALIDACIÓN de lo que entrega Enactor, para las pruebas de recepción en Liverpool; sale del BRD y la Functional Spec). Enactor crea su trabajo en su propio Jira: aquí solo se valida su entrega.',
+  'Cada historia lleva "team": "interno" (la construye el equipo de Liverpool, sale del ERF) o "proveedor" (historia de VALIDACIÓN de lo que entrega el proveedor, p. ej. Enactor, para las pruebas de recepción en Liverpool; sale del BRD y la Functional Spec). El proveedor lleva su desarrollo en su propio Jira: aquí solo se valida su entrega.',
   'Si dos documentos se contradicen, no elijas uno: escribe la regla como "Pendiente de definición" y menciona la contradicción.'
 ];
 
@@ -671,7 +671,7 @@ export async function arexGetDocument(payload, context) {
     rules: withFeature ? [...BACKLOG_RULES, ...FEATURE_BACKLOG_RULES] : BACKLOG_RULES
   };
   if (withFeature) {
-    out.functionality = { name: feature.name, devType: DEV_TYPES[feature.devType].label, devTypeHint: DEV_TYPES[feature.devType].hint, defaultTeam: feature.devType === 'enactor' ? 'enactor' : feature.devType === 'interno' ? 'interno' : 'interno o enactor según el documento' };
+    out.functionality = { name: feature.name, devType: DEV_TYPES[feature.devType].label, devTypeHint: DEV_TYPES[feature.devType].hint, defaultTeam: feature.devType === 'proveedor' ? 'proveedor' : feature.devType === 'interno' ? 'interno' : 'interno o proveedor según el documento' };
     out.relatedDocuments = relatedDocsOf(doc, feature);
   }
   if (!gate.ok) out.stop = 'No generes el backlog: el documento no cumple las reglas (gate.reasons). Explícale al usuario qué falta.';
@@ -693,14 +693,14 @@ export async function arexSaveBacklog(payload, context) {
   const projectId = await projectIdOf(doc.ref);
   const templates = await projectTemplates(projectId);
   const check = validateBacklogProposal(templates, payload?.proposalJson);
-  // v6.0.0: who builds each story. Enactor / Interno functionalities have a single team; a mixed
+  // v6.0.0: who builds each story. Proveedor / Interno functionalities have a single team; a mixed
   // one needs it said story by story.
   const devType = gate.feature?.devType || '';
   if (check.ok && check.proposal.type === 'epic') {
     for (const [i, st] of check.proposal.stories.entries()) {
-      if (!st.team && devType === 'enactor') st.team = 'enactor';
+      if (!st.team && devType === 'proveedor') st.team = 'proveedor';
       if (!st.team && devType === 'interno') st.team = 'interno';
-      if (!st.team && devType === 'mixto') { check.ok = false; check.errors.push(`Historia ${i + 1}: indica "team": "interno" (equipo de Liverpool, del ERF) o "enactor" (validación de lo que entrega Enactor, del BRD / Functional Spec).`); }
+      if (!st.team && devType === 'mixto') { check.ok = false; check.errors.push(`Historia ${i + 1}: indica "team": "interno" (equipo de Liverpool, del ERF) o "proveedor" (validación de lo que entrega el proveedor, del BRD / Functional Spec).`); }
     }
   }
   if (!check.ok) {
@@ -1049,8 +1049,8 @@ export function registerArexResolvers(resolver) {
     const create = async (typeId, item, kind, parentKey) => {
       const fields = {
         project: { id: String(projectId) }, issuetype: { id: String(typeId) },
-        // v6.0.0: validation stories of what Enactor delivers carry their own label.
-        summary: item.summary, description: sectionsToAdf(templates[kind], item.sections), labels: item.team === 'enactor' ? [...labels, ENACTOR_LABEL] : labels,
+        // v6.0.0: validation stories of what the provider delivers carry their own label.
+        summary: item.summary, description: sectionsToAdf(templates[kind], item.sections), labels: item.team === 'proveedor' ? [...labels, PROVIDER_LABEL] : labels,
         ...(parentKey ? { parent: { key: parentKey } } : {})
       };
       const res = await api.asUser().requestJira(route`/rest/api/3/issue`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ fields }) });

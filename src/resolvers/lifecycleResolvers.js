@@ -37,7 +37,7 @@ import {
   mergeLifecyclePeople
 } from '../utils/lifecycleEditors.js';
 import { jqlQuote } from '../utils/jqlHelpers.js';
-import { sanitizeFeatures, ENACTOR_LABEL } from '../utils/designFeatures.js';
+import { sanitizeFeatures, PROVIDER_LABELS } from '../utils/designFeatures.js';
 import { extractConfluencePageId, parseFindingsReport } from '../utils/confluenceFindingsParser.js';
 import { readXlsx } from '../utils/xlsxReader.js';
 import { evaluateTestPlan } from '../utils/testPlanChecklist.js';
@@ -697,8 +697,8 @@ async function computeProgress(epicKeys, storyKeys = [], teamByAccount = new Map
     const group = epic || loose;
     const storyEntry = group && epic
       ? { key: story.key, summary: text(story?.fields?.summary, 160), status: text(story?.fields?.status?.name, 40), draft: isDraft(story), fromDoc: fromDoc(story), ae: aeOf(story),
-        // v6.0.0: validation story of what ENACTOR delivers (reception tests), not internal work.
-        enactor: (story?.fields?.labels || []).includes(ENACTOR_LABEL), cases: 0, uatCases: 0, runs: noRuns() }
+        // v6.0.0: validation story of what a PROVIDER delivers (reception tests), not internal work.
+        provider: (story?.fields?.labels || []).some(l => PROVIDER_LABELS.includes(l)), cases: 0, uatCases: 0, runs: noRuns() }
       : null;
     if (storyEntry) epic.storyList.push(storyEntry);
     const targets = [group, storyEntry].filter(Boolean);

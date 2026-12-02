@@ -157,7 +157,7 @@ modules:
           title: Propuesta (JSON)
           type: string
           required: true
-          description: '{"type":"epic","epic":{"summary","sections"},"stories":[{"summary","team":"interno|enactor","sections"}]} o {"type":"story","story":{"summary","sections"}}, con ids de las plantillas.'
+          description: '{"type":"epic","epic":{"summary","sections"},"stories":[{"summary","team":"interno|proveedor","sections"}]} o {"type":"story","story":{"summary","sections"}}, con ids de las plantillas.'
     # v5.10.0: grounding (project knowledge base) and static review of a story.
     - key: arex-search-knowledge
       name: Consultar base de conocimiento de AREX

@@ -1259,3 +1259,16 @@ html[data-color-mode='dark'] .tp5 .tp5-aibtn--grad { background: linear-gradient
 .tp5 .tp5-ws__role ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 html[data-color-mode='dark'] .tp5 .tp5-ws__status--warning { color: #F5CD47; }
 html[data-color-mode='dark'] .tp5 .tp5-ws__status--success { color: #7EE2B8; }
+
+/* v6.1.0 — short form of a document of phase 02 (functionality, type, stage, document). */
+.tp5 .tp5-ddf { display: flex; flex-direction: column; gap: 14px; padding: 16px; margin: 8px 0; border: 1px solid var(--tp5-primary-border); border-radius: 12px; background: var(--tp5-surface); }
+.tp5 .tp5-ddf__row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+.tp5 .tp5-ddf__grow { flex: 1 1 260px; min-width: 0; }
+.tp5 .tp5-ddf__types { flex-wrap: wrap; height: auto; }
+.tp5 .tp5-ddf__stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+.tp5 .tp5-ddf__stage { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--tp5-border); border-radius: 10px; background: var(--tp5-surface); color: var(--tp5-text); font: 13px var(--tp5-font); cursor: pointer; }
+.tp5 .tp5-ddf__stage span { color: var(--tp5-text-subtle); }
+.tp5 .tp5-ddf__stage.is-on { border-color: var(--tp5-primary); background: var(--tp5-primary-subtle); box-shadow: 0 0 0 1px var(--tp5-primary) inset; }
+.tp5 .tp5-ddf__source { display: flex; gap: 8px; align-items: center; }
+.tp5 .tp5-ddf__source .tp5-input { flex: 1 1 auto; min-width: 0; }
+.tp5 .tp5-ddf__note { padding: 8px 12px; border-radius: 8px; background: var(--tp5-bg); }
