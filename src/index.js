@@ -171,7 +171,9 @@ function recordJiraOutageFailure(reason) {
 // When Jira warns that the quota is almost used (X-RateLimit-NearLimit), heavy jobs slow down.
 const RATE_LIMIT_KEY = 'jira-rate-limit';
 const RATE_LIMIT_MIN_PAUSE_MS = 15 * 1000;
-const RATE_LIMIT_MAX_PAUSE_MS = 10 * 60 * 1000;
+// Jira's quota is HOURLY (it answered `jira-quota-global-based` with a reset at the next hour), so
+// the pause honours up to one hour instead of retrying every few minutes.
+const RATE_LIMIT_MAX_PAUSE_MS = 60 * 60 * 1000;
 const __rateLimit = { openUntil: 0, reason: '', nearUntil: 0, checkedAt: 0, lastLogAt: 0, lastNearLogAt: 0, sharedUntil: 0 };
 
 /** Header of a Jira response (case-insensitive), or ''. */
