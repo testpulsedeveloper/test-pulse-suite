@@ -42,6 +42,7 @@ import {
   LIST_BATCH_SIZE,
   LoadMoreSentinel
 } from './components/CommonComponents';
+import { titleAdvice, TITLE_MAX } from './utils/titleRule';
 import { invoke, queryClient, clearPersistentCache, findFoldersBackup, discardFoldersBackup, dropFoldersFromCache, invalidateModuleCache } from './utils/queryClient';
 import { extractEpicAndRequirement } from './utils/traceabilityHelpers';
 // v4.23.1: editing a Test Case directly in the side panel of Design.
@@ -50,7 +51,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '6.1.10'}`;
+const APP_VERSION = `v${packageJson.version || '6.2.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -3992,6 +3993,21 @@ Then el sistema valida la identidad.
               </div>
             )}
 
+            {/* v6.2.0: titles that break the team's rule (short, no lists, no all caps). Only a
+                warning: the upload is never blocked here (Jira's own limit is 255 characters). */}
+            {bulkPreview.length > 0 && bulkStatus !== 'uploading' && (() => {
+              const summaryHeader = Object.keys(bulkFieldMapping || {}).find(h => bulkFieldMapping[h] === 'summary');
+              const flagged = bulkPreview
+                .map((r, i) => ({ row: i + 1, title: summaryHeader ? r.all?.[summaryHeader] : r.summary }))
+                .filter(x => !titleAdvice(x.title).ok);
+              if (!flagged.length) return null;
+              return (
+                <div role="note" style={{ margin: '0 0 0.75rem', padding: '0.6rem 0.8rem', borderRadius: '8px', background: 'var(--tp5-warning-bg, #FFF7D6)', border: '1px solid var(--tp5-warning-border, #F5CD47)', color: 'var(--jira-text, #172B4D)', fontSize: '0.85rem' }}>
+                  <strong>{flagged.length} título{flagged.length === 1 ? '' : 's'} no sigue{flagged.length === 1 ? '' : 'n'} el estándar</strong> (filas {flagged.slice(0, 8).map(f => f.row).join(', ')}{flagged.length > 8 ? '…' : ''}).
+                  {' '}El título dice <em>qué se prueba</em> en una línea breve (máximo {TITLE_MAX} caracteres), p. ej. «[CRM Clienteling] Campos obligatorios del registro de cliente»; la lista de lo que se valida va en los pasos o la tabla de datos. Puedes subirlos así, pero conviene corregirlos en el Excel.
+                </div>
+              );
+            })()}
             {/* Botones de acción */}
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button

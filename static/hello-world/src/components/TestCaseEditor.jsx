@@ -22,6 +22,7 @@ import RichAdfEditor from './RichAdfEditor';
 import { isAdfEmpty } from '../utils/adfEditor';
 import { invoke } from '../utils/queryClient';
 import { SearchableSelect } from './CommonComponents';
+import { titleAdvice } from '../utils/titleRule';
 
 // What the description box suggests when it is empty: the layout of the CSV template.
 const DESCRIPTION_PLACEHOLDER = [
@@ -272,7 +273,16 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
 
             <div style={{ gridColumn: '1 / -1' }}>
               <label style={styles.label}>Resumen *</label>
-              <input style={styles.input} value={form.summary} onChange={set('summary')} maxLength={255} autoFocus placeholder="Título del caso de prueba" />
+              <input style={styles.input} value={form.summary} onChange={set('summary')} maxLength={255} autoFocus placeholder="[Módulo] Qué se prueba + condición clave" />
+              {/* v6.2.0: the team's title rule (short, no lists, no all caps). Warns, never blocks. */}
+              {(() => {
+                const advice = titleAdvice(form.summary);
+                return advice.ok ? null : (
+                  <div role="note" style={{ ...styles.warning, marginTop: '6px' }}>
+                    {advice.warnings.join(' ')} Ejemplo: «[CRM Clienteling] Campos obligatorios del registro de cliente».
+                  </div>
+                );
+              })()}
             </div>
 
             <div style={{ gridColumn: '1 / -1' }}>

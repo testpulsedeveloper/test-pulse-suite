@@ -22,6 +22,9 @@
  * No imports and no network: unit tested with `node --test` (tests/arexTemplates.test.js).
  */
 
+// v6.2.0: short test-case titles (shared with the screen).
+import { titleAdvice, TITLE_RULE_FOR_AGENT } from './titleRule.js';
+
 export const AREX_KINDS = ['case', 'story', 'epic', 'bug'];
 export const AREX_KIND_LABELS = { case: 'Caso de prueba', story: 'Historia de usuario', epic: 'Épica', bug: 'Bug (desde un Run fallido)' };
 export const AREX_SECTION_KINDS = ['field', 'text', 'list', 'steps', 'table', 'gherkin', 'feature'];
@@ -262,6 +265,8 @@ export function templateForAgent(kind, template) {
     kind, title: AREX_KIND_LABELS[kind], guidance: template.guidance,
     sections: template.sections.map(x => ({ id: x.id, label: x.label, required: x.required, format: KIND_HELP[x.kind], hint: x.hint })),
     ...(template.requireOneOf ? { atLeastOneOf: template.requireOneOf } : {}),
+    // v6.2.0: how a test-case title must look (Test Pulse rejects titles that break it).
+    ...(kind === 'case' ? { titleRule: TITLE_RULE_FOR_AGENT } : {}),
     howToSave: 'Llama a la acción "Guardar sugerencia de AREX" con issueKey, kind y sectionsJson = objeto JSON {"<id>": "<texto>"} usando EXACTAMENTE los ids de arriba. Si Test Pulse responde con errores, corrígelos y vuelve a guardar.'
   };
 }
@@ -437,6 +442,9 @@ export function validateCaseBatch(template, raw, existing = []) {
     const summary = clean(c?.summary, 255);
     if (!summary) { errors.push(`${name}: falta el título (summary).`); return; }
     if (seen.has(norm(summary))) errors.push(`${name}: ya existe un caso con ese título en la historia o en esta propuesta. No dupliques casos.`);
+    // v6.2.0: titles follow the team's rule (short, "[Módulo] comportamiento + condición").
+    const advice = titleAdvice(summary);
+    if (!advice.ok) errors.push(`${name}: el título no sigue el estándar. ${advice.warnings.join(' ')} Usa "[Módulo] comportamiento + condición clave" y pasa la lista de lo que se valida a los pasos o la tabla de datos.`);
     seen.add(norm(summary));
     const coverage = coverageOf(c?.coverage);
     if (!coverage) { errors.push(`${name}: coverage debe ser happy, negative o edge.`); return; }

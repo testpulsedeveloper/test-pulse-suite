@@ -40,6 +40,7 @@ import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC
 import { lifecycleTeamsKey } from '../utils/lifecycleEditors.js';
 import { mergeReportStorage, refreshReportHeader } from '../utils/confluenceReportWriter.js';
 import { fillTemplate, DEFAULT_TEMPLATE } from '../utils/reportWorkspace.js';
+import { titleAdvice, TITLE_RULE_FOR_AGENT } from '../utils/titleRule.js';
 import { groupFeatures, featureGate, featureKeyOf, docTypeOf, docClosed, DEV_TYPES, PROVIDER_LABEL, USER_JOURNEY_TYPES } from '../utils/designFeatures.js';
 
 // v5.8.0: what "generar casos desde una historia" means (sent with the story read).
@@ -254,6 +255,11 @@ export async function arexSaveSuggestion(payload, context) {
     }
     const lost = [...lostContentErrors(template, beforeSections, check.sections), ...(kind === 'case' ? coverageChangeErrors(beforeSections, check.sections) : [])];
     if (lost.length) { check.ok = false; check.errors.push(...lost); }
+  }
+  // v6.2.0: a new title for a test case must follow the team's rule (short, no lists).
+  if (kind === 'case' && String(payload?.summary || '').trim()) {
+    const advice = titleAdvice(payload.summary);
+    if (!advice.ok) { check.ok = false; check.errors.push(`summary: el título no sigue el estándar. ${advice.warnings.join(' ')} ${TITLE_RULE_FOR_AGENT}`); }
   }
   if (!check.ok) {
     console.log(`[arex] rejected ${issueKey} kind=${kind} errors=${check.errors.length}`);
