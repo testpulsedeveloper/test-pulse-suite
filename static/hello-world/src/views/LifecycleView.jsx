@@ -59,7 +59,9 @@ const IMPACT_ORDER = ['Crítico', 'Alto', 'Medio', 'Bajo', 'N/A', 'Sin clasifica
 const IMPACT_COLOR = { 'Crítico': '#AE2A19', 'Alto': '#C9372C', 'Medio': '#B65C02', 'Bajo': '#216E4E', 'N/A': '#626F86', 'Sin clasificar': '#626F86' };
 
 // A report read from Confluence is considered fresh for 15 minutes.
-const REPORT_FRESH_MS = 15 * 60 * 1000;
+// v6.1.5: findings reports are read again only after 12 h (or with "Actualizar"), not on every
+// visit to Ciclo de vida.
+const REPORT_FRESH_MS = 12 * 60 * 60 * 1000;
 
 // Figures of phases 03 and 04 before Jira answers (or when the initiative has no epics).
 const EMPTY_RUNS = { total: 0, passed: 0, failed: 0, blocked: 0, notRun: 0, other: 0 };

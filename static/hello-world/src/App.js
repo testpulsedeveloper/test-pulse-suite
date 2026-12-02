@@ -42,7 +42,7 @@ import {
   LIST_BATCH_SIZE,
   LoadMoreSentinel
 } from './components/CommonComponents';
-import { invoke, queryClient, clearPersistentCache, findFoldersBackup, discardFoldersBackup, dropFoldersFromCache } from './utils/queryClient';
+import { invoke, queryClient, clearPersistentCache, findFoldersBackup, discardFoldersBackup, dropFoldersFromCache, invalidateModuleCache } from './utils/queryClient';
 import { extractEpicAndRequirement } from './utils/traceabilityHelpers';
 // v4.23.1: editing a Test Case directly in the side panel of Design.
 import { useTestCaseInlineEdit, EditableCaseTitle, EditableCaseDescription, EditableCaseDetailRich, EditableCaseProperties, EditLink } from './components/TestCaseInlineEdit';
@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '6.1.4'}`;
+const APP_VERSION = `v${packageJson.version || '6.1.5'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -1592,8 +1592,10 @@ function App() {
         tripOnOverload(err);
       }
     };
-    const id = setInterval(tick, 60_000);
-    return () => clearInterval(id);
+    // v6.1.5: no periodic refresh any more (it was ~6 Jira calls per minute per person in
+    // Ejecución). The tester's own results update on screen; others' with the refresh button.
+    void tick;
+    return undefined;
   }, [activeTab, selectedCycle?.id]);
 
   // Preload execution summaries for cycles of the active Plan without triggering 429 bursts:
@@ -1677,11 +1679,8 @@ function App() {
     if (!reportData.cycles || reportData.cycles.length === 0 || !reportData._loadedAt) {
       loadReportData(null, null, false);
     }
-    const intervalId = setInterval(() => {
-      if (document.hidden || isCircuitBroken()) return;
-      loadReportData(null, null, true); // Silent background auto-sync
-    }, 900_000);
-    return () => clearInterval(intervalId);
+    // v6.1.5: no silent 15-minute re-sync: Calidad refreshes with the refresh button.
+    return undefined;
   }, [activeTab]);
 
   // Helper to determine if a test case is automated
@@ -2549,10 +2548,14 @@ Then el sistema valida la identidad.
               onClick={async () => {
                 setIsRefreshing(true);
                 try {
-                  perCycleCacheRef.current = {};
-                  perCycleDeletedRef.current = {};
-                  clearPersistentCache();
-                  queryClient.invalidateQueries();
+                  // v6.1.5: refresh ONLY the module being shown (Calidad refreshes Calidad, and so
+                  // on). Wiping every cache made each module reload from Jira again on its next
+                  // visit, spending the app's hourly Jira quota.
+                  if (activeTab === 'execution' || activeTab === 'planning') {
+                    perCycleCacheRef.current = {};
+                    perCycleDeletedRef.current = {};
+                  }
+                  invalidateModuleCache(activeTab);
 
                   if (activeTab === 'lifecycle') {
                     // v4.31.1: Lifecycle loads its own data; the shared button now asks it to
@@ -8494,7 +8497,7 @@ Then el sistema valida la identidad.
         planId: selectedPlanId,
         schedule: schedulePayload
       });
-      clearPersistentCache();
+      invalidateModuleCache('planning'); // v6.1.5: only what the schedule touches
       queryClient.invalidateQueries();
       const savedSchedule = res?.schedule || schedulePayload;
       setTestPlans(prev => prev.map(p => String(p.id) === String(selectedPlanId) ? { ...p, schedule: savedSchedule } : p));
@@ -8538,7 +8541,7 @@ Then el sistema valida la identidad.
         planId: targetPlanId,
         schedule: schedulePayload
       });
-      clearPersistentCache();
+      invalidateModuleCache('planning'); // v6.1.5: only what the schedule touches
       queryClient.invalidateQueries();
       const savedSchedule = res?.schedule || schedulePayload;
       const savedPlanId = res?.planId !== undefined ? res.planId : targetPlanId;
@@ -9392,7 +9395,7 @@ Then el sistema valida la identidad.
             setArexSignal(n => n + 1);
             // New cases appear in the Repositorio right away.
             if (created && created.length) {
-              clearPersistentCache();
+              invalidateModuleCache('design'); // v6.1.5: new cases → only the Repositorio
               fetchAllTestCases({ folderId: null, projectId: selectedProjectId, config: projectConfig })
                 .then(list => { if (Array.isArray(list)) setTestCases(list); })
                 .catch(() => { /* the next refresh shows them */ });

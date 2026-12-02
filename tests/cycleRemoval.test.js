@@ -146,7 +146,8 @@ test('Jira outage: no retries on 5xx, breaker pauses calls, UI stops auto-refres
   assert.ok(src.includes("recordJiraOutageFailure(networkErr?.message || 'network error');"), 'dropped connections count too');
   const app = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/App.js'), 'utf8');
   assert.ok(app.includes("timed out|timeout|jira no est"), 'timeouts and 5xx trip the UI breaker');
-  assert.ok(app.includes('if (document.hidden || isCircuitBroken()) return;'), 'report auto-sync respects the breaker');
+  // v6.1.5: there is no periodic report auto-sync any more (Calidad refreshes with its button).
+  assert.ok(!app.includes('}, 900_000);'), 'no 15-minute report auto-sync');
   assert.ok(!app.includes("err?.message?.includes('429') || err?.status === 429) tripCircuitBreaker()"));
 });
 
@@ -161,7 +162,9 @@ test('performance v4.14.0: one-call project bootstrap and multi-page test case l
   assert.ok(app.includes(": await Promise.allSettled(["), 'individual calls remain as fallback');
   assert.ok(app.includes('let pagesPerCall = 5;'));
   const qc = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/utils/queryClient.js'), 'utf8');
-  assert.ok(qc.includes('getProjectBootstrap: 120_000,'), 'bootstrap is cached like the calls it replaces');
+  // v6.1.5: kept for the work session; the refresh button of a module invalidates it.
+  assert.ok(qc.includes('getProjectBootstrap: SESSION_TTL,'), 'bootstrap is cached for the session');
+  assert.ok(qc.includes('export const invalidateModuleCache'), 'refresh reloads only the current module');
 });
 
 test('hotfix v4.14.1: getTestCases respects Forge response size; UI falls back to 1 page', () => {

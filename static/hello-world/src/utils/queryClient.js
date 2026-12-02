@@ -253,6 +253,15 @@ if (typeof window !== 'undefined') {
   };
 }
 
+// v6.1.5 — data is loaded the FIRST time a module is opened in the work session and then kept
+// (memory + IndexedDB): coming back to Jira, reopening Test Pulse or switching modules spends no
+// Jira calls. Jira limits the app with an HOURLY quota shared by everybody (2026-12-02), so data
+// is refreshed only by the person's own changes (mutations invalidate what they touch) and by the
+// refresh button, which reloads ONLY the module being shown (invalidateModuleCache).
+const SESSION_TTL = 12 * 60 * 60 * 1000;
+// Details of one case / bug / run: kept 30 min (they are opened one at a time).
+const DETAIL_TTL = 30 * 60 * 1000;
+
 // All read-only resolvers with their freshness TTL in ms (0 calls to Jira while within TTL)
 const TP_QUERY_RESOLVERS = {
   // Static / metadata catalogs (10 min TTL)
@@ -268,35 +277,51 @@ const TP_QUERY_RESOLVERS = {
   getAllowedProjects: 300_000,
   isProjectAllowed: 300_000,
   checkAdminPermission: 300_000,
-  getConfig: 180_000,
+  getConfig: SESSION_TTL,
   // One-call project bootstrap (v4.14.0). Not preserved on any mutation: it includes cycles.
-  getProjectBootstrap: 120_000,
-  getReportAutomationConfig: 180_000,
-  getProjectCyclesMigrationStatus: 180_000,
+  getProjectBootstrap: SESSION_TTL,
+  getReportAutomationConfig: SESSION_TTL,
+  getProjectCyclesMigrationStatus: SESSION_TTL,
   // Operational test management data (3 min strict TTL -> 0 JQL calls when re-entering)
-  getFolders: 180_000,
-  getTestPlans: 180_000,
-  getTestCycles: 180_000,
-  getTestCases: 180_000,
-  getRequirements: 180_000,
+  getFolders: SESSION_TTL,
+  getTestPlans: SESSION_TTL,
+  getTestCycles: SESSION_TTL,
+  getTestCases: SESSION_TTL,
+  getRequirements: SESSION_TTL,
   // Ciclo de vida (v4.17.0): figures of phases 3 and 4 for the epics of an initiative.
-  getLifecycleProgress: 180_000,
-  getExecutionReport: 180_000,
-  getProjectUnlinkedBugs: 180_000,
-  getCycleExecutionSummary: 120_000,
-  getCycleExecution: 120_000,
-  getCycleTestRuns: 120_000,
-  getTestCaseDetails: 120_000,
-  getTestCaseDetailsBatch: 120_000,
-  getBugsBatch: 120_000,
-  getBugDetailsBatch: 120_000,
-  getBugsResolutionTime: 120_000,
-  getTestCaseHistory: 60_000,
-  getIssueDescription: 120_000,
-  getBugFullDetails: 60_000,
+  getLifecycleProgress: SESSION_TTL,
+  getExecutionReport: SESSION_TTL,
+  getProjectUnlinkedBugs: SESSION_TTL,
+  getCycleExecutionSummary: SESSION_TTL,
+  getCycleExecution: SESSION_TTL,
+  getCycleTestRuns: SESSION_TTL,
+  getTestCaseDetails: DETAIL_TTL,
+  getTestCaseDetailsBatch: DETAIL_TTL,
+  getBugsBatch: DETAIL_TTL,
+  getBugDetailsBatch: DETAIL_TTL,
+  getBugsResolutionTime: SESSION_TTL,
+  getTestCaseHistory: DETAIL_TTL,
+  getIssueDescription: DETAIL_TTL,
+  getBugFullDetails: DETAIL_TTL,
   getTestExecution: 45_000,
   searchAssignableUsers: 120_000,
 };
+
+/**
+ * v6.1.5 — what the refresh button reloads in each module (and nothing else). The project
+ * bootstrap is included wherever cycles / plans / folders change, so reopening Test Pulse later
+ * shows the refreshed data too.
+ */
+const MODULE_RESOLVERS = {
+  home: ['getProjectBootstrap', 'getTestCycles', 'getTestPlans', 'getExecutionReport', 'getCycleExecutionSummary'],
+  design: ['getProjectBootstrap', 'getTestCases', 'getFolders', 'getRequirements', 'getTestCaseDetails', 'getTestCaseDetailsBatch', 'getTestCaseHistory', 'getIssueDescription'],
+  planning: ['getProjectBootstrap', 'getTestCycles', 'getTestPlans', 'getCycleExecutionSummary', 'getCycleExecution', 'getCycleTestRuns'],
+  execution: ['getProjectBootstrap', 'getTestCycles', 'getTestPlans', 'getCycleExecutionSummary', 'getCycleExecution', 'getCycleTestRuns', 'getTestExecution', 'getBugsBatch', 'getBugDetailsBatch', 'getBugFullDetails'],
+  reports: ['getProjectBootstrap', 'getTestCycles', 'getTestPlans', 'getExecutionReport', 'getProjectUnlinkedBugs', 'getBugsBatch', 'getBugDetailsBatch', 'getBugsResolutionTime', 'getCycleExecutionSummary'],
+  lifecycle: ['getLifecycleProgress'],
+  config: ['getProjectBootstrap', 'getConfig', 'getReportAutomationConfig', 'getFields', 'getProjectIssueTypes', 'getBulkMapping', 'getSnapshotFieldMapping']
+};
+
 
 // Static catalogs that should NEVER be wiped during operational test/cycle/execution mutations
 const TP_STATIC_CATALOG_RESOLVERS = new Set([
@@ -672,4 +697,9 @@ export const dropFoldersFromCache = (projectId, deletedIds) => {
   const gone = new Set([...(deletedIds || [])].map(String));
   if (gone.size === 0) return Promise.resolve();
   return rewriteFolderRows(projectId, (data) => data.filter((f) => !gone.has(String(f?.id))));
+};
+
+/** v6.1.5 — forgets the cached data of ONE module (the refresh button of that module). */
+export const invalidateModuleCache = (moduleId) => {
+  (MODULE_RESOLVERS[moduleId] || MODULE_RESOLVERS.home).forEach((name) => invalidateResolverCache(name));
 };
