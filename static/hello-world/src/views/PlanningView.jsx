@@ -244,11 +244,15 @@ export default function PlanningView({ ctx }) {
                                 } catch (errChunk) {
                                   lastErr = errChunk;
                                   console.warn('[addBulkTestsToCycle] Chunk error:', errChunk?.message || errChunk);
+                                  // v6.1.2: Jira limited the whole app → stop now (retrying only prolongs it).
+                                  if (/JIRA_RATE_LIMITED/.test(String(errChunk?.message || ''))) break;
                                   if (attempt < 2) await new Promise(r => setTimeout(r, attempt === 0 ? 4000 : 12000));
                                 }
                               }
                               if (!bRes) { stoppedAt = i; stopError = lastErr; break; }
                               if (bRes.addedTests) allAddedTests = allAddedTests.concat(bRes.addedTests);
+                              // v6.1.2: Jira warned the quota is almost used → give it room before the next batch.
+                              if (bRes.slowDown && i + CHUNK_SIZE < testsToAdd.length) await new Promise(r => setTimeout(r, 20000));
                               setAddingProgress({ current: Math.min(i + CHUNK_SIZE, testsToAdd.length), total: testsToAdd.length });
                             }
                             const notAdded = stoppedAt >= 0 ? testsToAdd.slice(stoppedAt) : [];
@@ -315,7 +319,7 @@ export default function PlanningView({ ctx }) {
                             if (notAdded.length > 0) addNotification({
                               type: 'warning',
                               title: `Faltan ${notAdded.length} caso${notAdded.length !== 1 ? 's' : ''} por añadir`,
-                              description: `Jira está limitando las llamadas de Test Pulse${stopError?.message ? ` (${String(stopError.message).slice(0, 120)})` : ''}. Se detuvo para no dejar sin servicio a los demás; los casos que faltan siguen seleccionados: espera un minuto y vuelve a pulsar «Añadir».`
+                              description: `${/JIRA_RATE_LIMITED/.test(String(stopError?.message || '')) ? String(stopError.message).replace(/^.*JIRA_RATE_LIMITED:\s*/, '') : `Jira está limitando las llamadas de Test Pulse${stopError?.message ? ` (${String(stopError.message).slice(0, 120)})` : ''}.`} Se detuvo para no dejar sin servicio a los demás; los casos que faltan siguen seleccionados: vuelve a pulsar «Añadir» cuando Jira se recupere.`
                             });
 
                             setTimeout(async () => {

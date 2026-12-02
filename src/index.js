@@ -161,6 +161,89 @@ function recordJiraOutageFailure(reason) {
   }
 }
 
+// ── Jira RATE-LIMIT breaker (v6.1.2) ──
+// Jira limits the app as a whole (a points quota per app and site). When it answers 429, every
+// extra call (retries, other users' screens, refreshes) keeps the app over the quota and makes
+// the cut last longer, as on 2026-12-02. So on a 429 that asks to wait, this instance stops
+// calling Jira until the time Jira gives (Retry-After / X-RateLimit-Reset) and shares that time
+// through Forge storage (no Jira cost), so every instance and every user pauses together. Calls
+// made meanwhile get an immediate synthetic 429 instead of waiting 20 s.
+// When Jira warns that the quota is almost used (X-RateLimit-NearLimit), heavy jobs slow down.
+const RATE_LIMIT_KEY = 'jira-rate-limit';
+const RATE_LIMIT_MIN_PAUSE_MS = 15 * 1000;
+const RATE_LIMIT_MAX_PAUSE_MS = 10 * 60 * 1000;
+const __rateLimit = { openUntil: 0, reason: '', nearUntil: 0, checkedAt: 0, lastLogAt: 0, lastNearLogAt: 0, sharedUntil: 0 };
+
+/** Header of a Jira response (case-insensitive), or ''. */
+const headerOf = (res, name) => {
+  try { return String(res?.headers?.get?.(name) || res?.headers?.get?.(name.toLowerCase()) || ''); } catch (_) { return ''; }
+};
+
+/** How long Jira asks to wait after a 429, in ms (0 = it did not say). */
+function rateLimitWaitMs(res) {
+  const retryAfter = parseInt(headerOf(res, 'Retry-After'), 10);
+  if (!isNaN(retryAfter) && retryAfter > 0) return retryAfter * 1000;
+  const reset = Date.parse(headerOf(res, 'X-RateLimit-Reset'));
+  if (!isNaN(reset) && reset > Date.now()) return reset - Date.now();
+  return 0;
+}
+
+/** Opens the breaker after a 429 and shares it (only for app-wide quotas, not per-issue ones). */
+function openRateLimitBreaker(res) {
+  const now = Date.now();
+  const reason = headerOf(res, 'RateLimit-Reason') || headerOf(res, 'X-RateLimit-Reason') || 'sin motivo';
+  const waitMs = Math.min(RATE_LIMIT_MAX_PAUSE_MS, Math.max(RATE_LIMIT_MIN_PAUSE_MS, rateLimitWaitMs(res)));
+  // "per-issue on write" limits only affect one issue: they must not pause the whole app.
+  if (/per-issue/i.test(reason)) return;
+  const until = now + waitMs;
+  if (until > __rateLimit.openUntil) { __rateLimit.openUntil = until; __rateLimit.reason = reason; }
+  if (now - __rateLimit.lastLogAt > 60 * 1000) {
+    __rateLimit.lastLogAt = now;
+    console.warn(`[ratelimit] 429 reason=${reason} retryAfter=${headerOf(res, 'Retry-After') || '-'} reset=${headerOf(res, 'X-RateLimit-Reset') || '-'} limit=${headerOf(res, 'X-RateLimit-Limit') || '-'} remaining=${headerOf(res, 'X-RateLimit-Remaining') || '-'} pauseSec=${Math.round(waitMs / 1000)}`);
+  }
+  if (until > __rateLimit.sharedUntil + 5000) {
+    __rateLimit.sharedUntil = until;
+    storage.set(RATE_LIMIT_KEY, { until, reason, at: now }).catch(() => {});
+  }
+}
+
+/** Reads the shared breaker at most every 10 s per instance (Forge storage, no Jira cost). */
+async function refreshRateLimitBreaker() {
+  const now = Date.now();
+  if (now - __rateLimit.checkedAt < 10 * 1000) return;
+  __rateLimit.checkedAt = now;
+  try {
+    const shared = await storage.get(RATE_LIMIT_KEY);
+    if (shared?.until > __rateLimit.openUntil && shared.until > now) {
+      __rateLimit.openUntil = Math.min(shared.until, now + RATE_LIMIT_MAX_PAUSE_MS);
+      __rateLimit.reason = shared.reason || '';
+      __rateLimit.sharedUntil = shared.until;
+    }
+  } catch (_) { /* storage unavailable: keep the local state */ }
+}
+
+/** Is Jira asking Test Pulse to wait? Returns the ISO time it ends, or ''. */
+export function jiraRateLimitedUntil() {
+  return Date.now() < __rateLimit.openUntil ? new Date(__rateLimit.openUntil).toISOString() : '';
+}
+/** Has Jira warned that the quota is almost used (last 60 s)? Heavy jobs should slow down. */
+export function jiraNearRateLimit() {
+  return Date.now() < __rateLimit.nearUntil || Date.now() < __rateLimit.openUntil;
+}
+
+function rateLimitedResponse() {
+  const body = { errorMessages: ['Jira pidió a Test Pulse esperar por exceso de uso; se reanuda en unos minutos.'] };
+  const retryAfter = String(Math.max(1, Math.ceil((__rateLimit.openUntil - Date.now()) / 1000)));
+  return {
+    ok: false,
+    status: 429,
+    statusText: 'Rate limited (Test Pulse pause)',
+    headers: { get: (name) => (String(name).toLowerCase() === 'retry-after' ? retryAfter : null) },
+    json: async () => body,
+    text: async () => JSON.stringify(body)
+  };
+}
+
 function jiraOutagePausedResponse() {
   const body = { errorMessages: ['Jira no está respondiendo; Test Pulse pausó sus llamadas unos segundos. Intenta de nuevo en un momento.'] };
   return {
@@ -190,6 +273,11 @@ try {
                 if (store) store.paused = (store.paused || 0) + 1;
                 return jiraOutagePausedResponse();
               }
+              // v6.1.2: Jira asked to wait → answer at once, without calling it.
+              if (Date.now() < __rateLimit.openUntil) {
+                if (store) store.rlPaused = (store.rlPaused || 0) + 1;
+                return rateLimitedResponse();
+              }
               if (store) store.calls++;
               let res;
               try {
@@ -215,9 +303,25 @@ try {
                 recordJiraOutageFailure(`HTTP ${res.status}`);
                 return res;
               }
+              // v6.1.2: Jira warns that the quota is almost used → heavy jobs slow down.
+              if (res && /true/i.test(headerOf(res, 'X-RateLimit-NearLimit'))) {
+                __rateLimit.nearUntil = Date.now() + 60 * 1000;
+                if (Date.now() - __rateLimit.lastNearLogAt > 5 * 60 * 1000) {
+                  __rateLimit.lastNearLogAt = Date.now();
+                  console.warn(`[ratelimit] near limit remaining=${headerOf(res, 'X-RateLimit-Remaining') || '-'} limit=${headerOf(res, 'X-RateLimit-Limit') || '-'}`);
+                }
+              }
               if (res && res.status === 429) {
                 if (store) store.r429++;
                 const elapsed = store?.startedAt ? (Date.now() - store.startedAt) : 0;
+                // v6.1.2: only a SHORT wait (a burst limit, ≤ 3 s) is retried here. A longer one
+                // means the app's quota is used up: retrying only keeps it there, so the breaker
+                // opens for everybody and this call fails fast.
+                const asked = rateLimitWaitMs(res);
+                if (asked === 0 || asked > 3000) {
+                  openRateLimitBreaker(res);
+                  return res;
+                }
                 // Only retry if we still have safe headroom inside the invocation window
                 // (25 s for resolvers; background jobs set a larger `budgetMs`).
                 const budgetMs = store?.budgetMs || 20000;
@@ -460,11 +564,19 @@ async function enforceProjectScope(name, req) {
     // accountId: used by the read-only contingency mode to check THIS user's permissions.
     const store = { calls: 0, r429: 0, startedAt: t0, accountId: req?.context?.accountId || null };
     try {
+      await refreshRateLimitBreaker();
       return await __perfALS.run(store, async () => {
         await enforceProjectScope(name, req);
         return fn(req);
       });
     } catch (err) {
+      // v6.1.2: access could not be checked because Jira asked to wait → say so, with the time.
+      const limitedUntil = jiraRateLimitedUntil();
+      if (limitedUntil && (err instanceof AuthorizationError ? err.code === 'JIRA_UNAVAILABLE' : true) && (store.rlPaused || store.r429)) {
+        console.warn(`[authz] resolver=${name} code=JIRA_RATE_LIMITED until=${limitedUntil}`);
+        const hhmm = new Date(limitedUntil).toLocaleTimeString('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit' });
+        throw new Error(`JIRA_RATE_LIMITED: Jira limitó temporalmente a Test Pulse por exceso de uso en todo el sitio. Se reanuda solo hacia las ${hhmm} (hora del centro de México); no hace falta recargar.`);
+      }
       if (err instanceof AuthorizationError) {
         console.warn(`[authz] resolver=${name} code=${err.code} account=${req?.context?.accountId || 'n/a'} project=${req?.payload?.projectId ?? 'n/a'}`);
         // Prefix with the code so the frontend can recognise the reason (`FORBIDDEN: ...`).
@@ -481,7 +593,7 @@ async function enforceProjectScope(name, req) {
       samples.push(elapsed);
       if (samples.length > PERF_SAMPLE_LIMIT) samples.shift();
       const { p50, p95, maxMs } = computePercentiles(samples);
-      console.log(`[perf] resolver=${name} jiraCalls=${store.calls} r429=${store.r429} ms=${elapsed} p50=${p50} p95=${p95} maxMs=${maxMs}${store.paused ? ` jiraPaused=${store.paused}` : ''}${store.appFallback || store.appFallbackReads ? ` appFallbackChecks=${store.appFallback || 0} appFallbackReads=${store.appFallbackReads || 0}` : ''}`);
+      console.log(`[perf] resolver=${name} jiraCalls=${store.calls} r429=${store.r429} ms=${elapsed} p50=${p50} p95=${p95} maxMs=${maxMs}${store.paused ? ` jiraPaused=${store.paused}` : ''}${store.rlPaused ? ` rateLimitPaused=${store.rlPaused}` : ''}${store.appFallback || store.appFallbackReads ? ` appFallbackChecks=${store.appFallback || 0} appFallbackReads=${store.appFallbackReads || 0}` : ''}`);
     }
   }));
 }
@@ -3251,7 +3363,8 @@ resolver.define('addBulkTestsToCycle', async ({ payload }) => {
     }
 
     await invalidateProjectReportCache(projectId || null);
-    return { success: true, addedTests: [...alreadyCreated, ...allCreatedRuns] };
+    // v6.1.2: Jira warned the quota is almost used → the browser waits longer between batches.
+    return { success: true, addedTests: [...alreadyCreated, ...allCreatedRuns], slowDown: jiraNearRateLimit() };
   }
 
   return { success: true, addedTests: alreadyCreated };

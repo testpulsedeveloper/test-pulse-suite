@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '6.1.1'}`;
+const APP_VERSION = `v${packageJson.version || '6.1.2'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -725,26 +725,31 @@ function App() {
   const circuitBreakerUntilRef = useRef(null);
   const [circuitBreakerActive, setCircuitBreakerActive] = useState(false);
 
-  const tripCircuitBreaker = useCallback((reason = 'rate-limit') => {
+  const tripCircuitBreaker = useCallback((reason = 'rate-limit', detail = '') => {
     if (circuitBreakerUntilRef.current && Date.now() < circuitBreakerUntilRef.current) return;
-    circuitBreakerUntilRef.current = Date.now() + 180_000;
+    // v6.1.2: when Jira limited the whole app (quota), refreshes wait 5 min, not 3.
+    const pauseMs = reason === 'quota' ? 300_000 : 180_000;
+    circuitBreakerUntilRef.current = Date.now() + pauseMs;
     setCircuitBreakerActive(true);
     addNotification(reason === 'outage'
       ? { type: 'warning', title: '⏸ Jira no está respondiendo', description: 'Actualización automática pausada 3 min para no saturarlo.', duration: 10000 }
-      : { type: 'warning', title: '⏸ Rate limit detectado', description: 'Auto-refresh pausado 3 min.', duration: 10000 });
-    setTimeout(() => { circuitBreakerUntilRef.current = null; setCircuitBreakerActive(false); }, 180_000);
+      : reason === 'quota'
+        ? { type: 'warning', title: '⏸ Jira limitó a Test Pulse por exceso de uso', description: detail || 'Se reanuda solo en unos minutos; no hace falta recargar.', duration: 15000 }
+        : { type: 'warning', title: '⏸ Rate limit detectado', description: 'Auto-refresh pausado 3 min.', duration: 10000 });
+    setTimeout(() => { circuitBreakerUntilRef.current = null; setCircuitBreakerActive(false); }, pauseMs);
   }, [addNotification]);
 
   // Classifies an invoke() failure: 'rate-limit' (429), 'outage' (5xx, timeouts) or null.
   const jiraOverloadReason = (err) => {
     const text = `${err?.status ?? ''} ${err?.message ?? ''}`;
+    if (/JIRA_RATE_LIMITED/.test(text)) return 'quota';
     if (/\b429\b/.test(text)) return 'rate-limit';
     if (/\b50[234]\b|timed out|timeout|jira no est[aá] respondiendo/i.test(text)) return 'outage';
     return null;
   };
   const tripOnOverload = (err) => {
     const reason = jiraOverloadReason(err);
-    if (reason) tripCircuitBreaker(reason);
+    if (reason) tripCircuitBreaker(reason, reason === 'quota' ? String(err?.message || '').replace(/^.*JIRA_RATE_LIMITED:\s*/, '') : '');
   };
 
   const isCircuitBroken = useCallback(() =>
