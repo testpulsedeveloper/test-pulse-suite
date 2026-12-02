@@ -3158,13 +3158,42 @@ resolver.define('getCycleExecution', async ({ payload }) => {
 });
 
 resolver.define('getCycleExecutionSummary', async ({ payload }) => {
-  const { cycleId } = payload;
+  const { cycleId, writeMeta } = payload;
   // Hide cases that a background job is still removing, so a reload never shows them again.
   const [entries, pendingIds] = await Promise.all([
     getCycleExecutionSummary(cycleId),
     getPendingRemovalIds(cycleId)
   ]);
-  return filterPendingRemovals(entries, pendingIds);
+  const visible = filterPendingRemovals(entries, pendingIds);
+  // v6.1.4: a legacy cycle without its `execution-meta` summary was read in full (~6 Jira calls)
+  // EVERY time someone opened Ejecución. When the browser asks for it (writeMeta), the summary is
+  // saved once (1 call), so the next getTestCycles brings it and the cycle is never read again.
+  if (writeMeta && Array.isArray(visible)) {
+    try {
+      const seen = new Set();
+      const meta = { total: 0, passed: 0, failed: 0, blocked: 0, notRun: 0, other: 0, updatedAt: Date.now() };
+      for (const e of visible) {
+        const dk = e.testCaseKey ? `k_${e.testCaseKey}` : `i_${e.id}`;
+        if (seen.has(dk)) continue;
+        seen.add(dk);
+        meta.total++;
+        const st = normalizeJiraStatus(e.status);
+        if (st === 'Passed') meta.passed++;
+        else if (st === 'Failed') meta.failed++;
+        else if (st === 'Blocked') meta.blocked++;
+        else if (st === 'Not Run') meta.notRun++;
+        else meta.other++;
+      }
+      await jiraRequester().requestJira(route`/rest/api/3/issue/${cycleId}/properties/execution-meta`, {
+        method: 'PUT',
+        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(meta)
+      });
+    } catch (metaErr) {
+      console.warn('[getCycleExecutionSummary] execution-meta write failed:', metaErr?.message);
+    }
+  }
+  return visible;
 });
 
 resolver.define('getTestExecution', async ({ payload }) => {
@@ -4440,8 +4469,11 @@ resolver.define('getTestCaseHistory', async ({ payload }) => {
     }
 
     // 2. Fallback: cycle indexes (covers legacy runs without links). Bounded + time-budgeted.
+    // v6.1.4: each cycle index is one or more Jira calls (up to 100 cycles ≈ 35+ calls per
+    // opening, the most expensive read of the app). Runs are linked to their case since they are
+    // created, so the fallback only runs when the link search found NO run at all (legacy cases).
     try {
-      if (targetProjectId && Date.now() - startedAt < TIME_BUDGET_MS) {
+      if (targetProjectId && historyMap.size === 0 && Date.now() - startedAt < TIME_BUDGET_MS) {
         const cycleType = config?.testCycleType || 'Test Cycle';
         const cycleJql = `project = ${jqlQuote(targetProjectId)} AND issuetype = ${jqlQuote(cycleType)} ORDER BY created DESC`;
         const page = await fetchJqlPage(cycleJql, ['summary'], null, null, null, 100);

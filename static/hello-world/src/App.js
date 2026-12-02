@@ -50,7 +50,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '6.1.3'}`;
+const APP_VERSION = `v${packageJson.version || '6.1.4'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -1644,7 +1644,9 @@ function App() {
           batch.map(async (c) => {
             const cid = String(c.id);
             try {
-              const summary = await invoke('getCycleExecutionSummary', { cycleId: c.id });
+              // v6.1.4: writeMeta → the server saves this legacy cycle's summary once, so the
+              // next visit to Ejecución no longer reads the whole cycle again.
+              const summary = await invoke('getCycleExecutionSummary', { cycleId: c.id, writeMeta: true });
               if (Array.isArray(summary)) {
                 perCycleCacheRef.current[cid] = summary;
                 batchMap[cid] = summary;
