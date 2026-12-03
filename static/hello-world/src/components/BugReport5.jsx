@@ -305,7 +305,15 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
               </label>
             )}
             {!meta && <span className="tp5-subtle tp5-small">Leyendo los campos del bug en Jira…</span>}
-            {fields.map(f => (
+            {/* v6.3.3: no duplicated or empty lists. Jira's "Componentes" is hidden for an
+                environment incident (its component is chosen above, from the environment
+                catalog), and a multi-value list Jira gave no options for (e.g. "Versiones
+                afectadas" or "Componentes" in a project without them) cannot be filled, so it
+                is hidden too. A field Jira REQUIRES is always shown. */}
+            {fields.filter(f => f.required || !(
+              (kind === 'env' && f.fieldId === 'components') ||
+              (['array:option', 'array:version', 'array:component'].includes(f.shape) && f.options.length === 0)
+            )).map(f => (
               <div key={f.fieldId} className="tp5-field"><span>{f.name}{f.required && <em className="tp5-tone-danger"> *</em>}</span>{control(f)}</div>
             ))}
           </section>
