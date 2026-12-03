@@ -1281,3 +1281,7 @@ html[data-color-mode='dark'] .tp5 .tp5-ws__status--success { color: #7EE2B8; }
 .tp5 .tp5-incidents__row > .tp5-bugrow { flex: 1 1 auto; min-width: 0; }
 .tp5 .tp5-incidents__action { flex: 0 0 auto; font-size: 12.5px; white-space: nowrap; }
 .tp5 .tp5-incidents__confirm { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; }
+
+/* v6.3.8 — external evidence link form in the bug drawer. */
+.tp5 .tp5-buglink { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.tp5 .tp5-buglink .tp5-input { flex: 1 1 200px; min-width: 0; height: 32px; }

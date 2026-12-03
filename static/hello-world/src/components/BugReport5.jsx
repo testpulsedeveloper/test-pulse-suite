@@ -80,6 +80,16 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
   // v6.3.5: affected version typed by hand when the Jira project has no versions to choose from
   // (its "Versiones afectadas" list is empty). It is written in the bug's description context.
   const [versionText, setVersionText] = useState('');
+  // v6.3.8: external evidence links (e.g. a video in Google Drive) the developer opens with their
+  // own access. They become the bug's web links in Jira and are listed in the description.
+  const [links, setLinks] = useState([]);            // [{ url, title }]
+  const [linkForm, setLinkForm] = useState(null);    // { url, title } while adding one
+  const linkOk = (u) => /^https:\/\/[^\s<>"]+$/i.test(String(u || '').trim());
+  const addLink = () => {
+    if (!linkForm || !linkOk(linkForm.url)) return;
+    setLinks(prev => [...prev, { url: linkForm.url.trim(), title: linkForm.title.trim() }].slice(0, 10));
+    setLinkForm(null);
+  };
   const fileRef = React.useRef(null);
   const addFiles = (files) => {
     const ok = [...files].filter(f => f && f.size <= 10 * 1024 * 1024);
@@ -187,13 +197,13 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
       const res = await invoke('createBugFromTestPulse', {
         projectId, issueTypeId: typeId, summary: summary.trim(),
         fields: fields.filter(f => f.supported).map(f => ({ fieldId: f.fieldId, shape: f.shape, rich: f.rich, value: values[f.fieldId] })),
-        template: { ...tpl, evidence: [...chosen.map(e => e.filename || e.name || `evidencia ${e.id}`), ...extra.map(f => f.name)], context },
+        template: { ...tpl, evidence: [...chosen.map(e => e.filename || e.name || `evidencia ${e.id}`), ...extra.map(f => f.name)], links, context },
         // v5.3.0: environment incidents are recorded apart (Calidad › Impedimentos, not defects).
         ...(kind === 'env' ? { incident: { kind: 'env', cycleId: cycle?.id ? String(cycle.id) : '', env: envName, component } } : {})
       });
       if (!res?.success) { setError(res?.error || 'Jira no creó el bug.'); setBusy(''); return; }
       // Evidence: one call per file (far from Forge's time limit); a failure does not undo the bug.
-      const notCopied = [];
+      const notCopied = (res.linkFailed || []).map(t => `${t} (enlace)`);
       for (let i = 0; i < chosen.length; i++) {
         setBusy(`Copiando evidencia ${i + 1} de ${chosen.length}…`);
         const c = await invoke('copyAttachmentToIssue', { attachmentId: String(chosen[i].id), issueKey: res.key }).catch(() => ({ error: true }));
@@ -214,7 +224,7 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
         type: notCopied.length ? 'error' : 'success',
         ...(notCopied.length ? { duration: 15000 } : {}),
         title: `Bug ${res.key} creado y ligado`,
-        description: notCopied.length ? `No se adjuntaron: ${notCopied.join(', ')}.` : `Con ${chosen.length + extra.length} evidencia${chosen.length + extra.length === 1 ? '' : 's'}${linkRun ? '' : ' · ligado al ciclo'}.`
+        description: notCopied.length ? `No se adjuntaron: ${notCopied.join(', ')}.` : `Con ${chosen.length + extra.length + links.length} evidencia${chosen.length + extra.length + links.length === 1 ? '' : 's'}${linkRun ? '' : ' · ligado al ciclo'}.`
       });
       onClose();
     } catch (e) {
@@ -384,6 +394,26 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
                 {extra.length < MAX_EXTRA && <button type="button" className="tp5-chipsel__add" onClick={() => fileRef.current?.click()}>+ Agregar archivo</button>}
               </span>
               <small>También puedes pegar una captura (⌘V / Ctrl+V) aquí. Hasta {MAX_EXTRA} archivos de 10 MB.</small>
+              {/* v6.3.8: links to evidence stored elsewhere (Google Drive videos…). */}
+              <span className="tp5-evlist" style={{ marginTop: 8 }}>
+                {links.map((l, i) => (
+                  <span key={`${l.url}-${i}`} className="tp5-evchip"><span className="tp5-evchip__open" style={{ cursor: 'default' }} title={l.url}>🔗 <span className="tp5-ellipsis">{l.title || l.url}</span></span>
+                    <button type="button" className="tp5-evchip__del" aria-label={`Quitar ${l.title || l.url}`} onClick={() => setLinks(prev => prev.filter((_, j) => j !== i))}>✕</button></span>
+                ))}
+                {!linkForm && links.length < 10 && <button type="button" className="tp5-chipsel__add" onClick={() => setLinkForm({ url: '', title: '' })}>+ Agregar enlace</button>}
+              </span>
+              {linkForm && (
+                <span className="tp5-buglink">
+                  <input className="tp5-input" aria-label="URL del enlace" placeholder="https://drive.google.com/…" value={linkForm.url} autoFocus
+                    onChange={e => setLinkForm(f => ({ ...f, url: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addLink(); } }} />
+                  <input className="tp5-input" aria-label="Título del enlace" placeholder="Título (opcional), p. ej. Video del fallo" value={linkForm.title} maxLength={120}
+                    onChange={e => setLinkForm(f => ({ ...f, title: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addLink(); } }} />
+                  <button type="button" className="tp5-btn tp5-btn--sm tp5-btn--primary" disabled={!linkOk(linkForm.url)} onClick={addLink}>Agregar</button>
+                  <button type="button" className="tp5-link" onClick={() => setLinkForm(null)}>Cancelar</button>
+                </span>
+              )}
+              {linkForm && linkForm.url && !linkOk(linkForm.url) && <small className="tp5-tone-danger">El enlace debe empezar con https://</small>}
+              <small>Para videos u otros archivos en Google Drive: pega su enlace. Quien abra el bug lo verá con su propio acceso a Drive.</small>
             </div>
             <div className="tp5-field"><span>Contexto de la prueba <em className="tp5-subtle">(se agrega solo)</em></span>
               <ul className="tp5-bugctx">{context.filter(([, v]) => v).map(([k, v]) => <li key={k}><strong>{k}:</strong> {v}</li>)}</ul>

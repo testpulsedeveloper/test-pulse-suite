@@ -90,7 +90,7 @@ const list = (type, items) => ({ type, content: items.map(t => ({ type: 'listIte
 /**
  * Description of the bug in ADF, following the project's template.
  * @param {Object} t { actual, expected, precondition, steps (one per line), testData, frequency,
- *                     evidence: [filenames], context: [[label, value], …] }
+ *                     evidence: [filenames], links: [{ url, title }], context: [[label, value], …] }
  */
 export function bugDescriptionAdf(t = {}) {
   const content = [];
@@ -110,11 +110,32 @@ export function bugDescriptionAdf(t = {}) {
   if (t.frequency) section('Frecuencia:', t.frequency);
   content.push(heading('Evidencia:'));
   const ev = (Array.isArray(t.evidence) ? t.evidence : []).filter(Boolean);
-  content.push(ev.length ? list('bulletList', ev.map(n => `${n} (adjunto)`)) : p('Sin evidencia adjunta.'));
+  // v6.3.8: external links (e.g. a video in Google Drive), opened with the reader's own access.
+  const links = cleanEvidenceLinks(t.links);
+  const items = [
+    ...ev.map(n => ({ type: 'listItem', content: [p(`${n} (adjunto)`)] })),
+    ...links.map(l => ({ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: l.title, marks: [{ type: 'link', attrs: { href: l.url } }] }, { type: 'text', text: ' (enlace)' }] }] }))
+  ];
+  content.push(items.length ? { type: 'bulletList', content: items } : p('Sin evidencia adjunta.'));
   const ctx = (Array.isArray(t.context) ? t.context : []).filter(([, v]) => v);
   if (ctx.length) {
     content.push(heading('Contexto de la prueba (Test Pulse):'));
     content.push(list('bulletList', ctx.map(([k, v]) => `${k}: ${v}`)));
   }
   return { type: 'doc', version: 1, content };
+}
+
+/**
+ * v6.3.8 — external evidence links of a bug: https only, at most 10, title ≤ 120 characters
+ * (default: "Google Drive" for Drive / Docs links, else the site's host name).
+ */
+export function cleanEvidenceLinks(raw) {
+  return (Array.isArray(raw) ? raw : []).map(l => {
+    const url = String(l?.url || '').trim();
+    if (!/^https:\/\/[^\s<>"]+$/i.test(url) || url.length > 2000) return null;
+    let host = '';
+    try { host = new URL(url).hostname; } catch (_) { return null; }
+    const fallback = /(^|\.)(drive|docs)\.google\.com$/i.test(host) ? 'Google Drive' : host;
+    return { url, title: String(l?.title || '').replace(/\s+/g, ' ').trim().slice(0, 120) || fallback };
+  }).filter(Boolean).slice(0, 10);
 }

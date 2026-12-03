@@ -17,7 +17,7 @@
 import api, { route } from '@forge/api';
 import { resolveCustomFields, DEFAULT_CUSTOM_FIELDS } from '../utils/customFieldConfig.js';
 import { normalizeProjectRef } from '../utils/authz.js';
-import { formFieldsOf, jiraValueFor, bugDescriptionAdf } from '../utils/bugForm.js';
+import { formFieldsOf, jiraValueFor, bugDescriptionAdf, cleanEvidenceLinks } from '../utils/bugForm.js';
 import { kvs as storage } from '@forge/kvs';
 import { canAccessProject, AuthorizationError } from '../utils/authz.js';
 import { incidentsKey, buildIncident, addIncident, incidentsOfCycles, removeIncident } from '../utils/envIncidents.js';
@@ -112,6 +112,15 @@ export function registerBugCreateResolvers(resolver) {
     if (!res.ok) return { error: `Jira no creó el bug: ${await jiraError(res)}` };
     const created = await res.json();
     console.log(`[bugCreate] created ${created.key} project=${projectRef} fields=${Object.keys(extra).length} by=${context?.accountId || 'unknown'}`);
+    // v6.3.8: external evidence links (Drive videos…) as the bug's web links, as the user. A link
+    // that fails does not undo the bug: it is reported back and stays in the description anyway.
+    const linkFailed = [];
+    for (const l of cleanEvidenceLinks(payload?.template?.links)) {
+      const lr = await api.asUser().requestJira(route`/rest/api/3/issue/${created.key}/remotelink`, {
+        method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ object: { url: l.url, title: l.title } })
+      }).catch(() => null);
+      if (!lr || !lr.ok) linkFailed.push(l.title);
+    }
     // v5.3.0: environment incidents are recorded apart, so Calidad shows them under
     // "Impedimentos" and keeps them out of the defect metrics. The bug was just created as
     // this user in this project, which is the authorization for writing the record.
@@ -121,7 +130,7 @@ export function registerBugCreateResolvers(resolver) {
         await storage.set(k, addIncident(await storage.get(k), buildIncident({ key: created.key, cycleId: payload.incident.cycleId, env: payload.incident.env, component: payload.incident.component }, context?.accountId)));
       } catch (e) { console.warn(`[bugCreate] incident record failed for ${created.key}: ${e?.message}`); }
     }
-    return { success: true, id: String(created.id), key: String(created.key) };
+    return { success: true, id: String(created.id), key: String(created.key), linkFailed };
   });
 
   // v5.3.0 — environment incidents of the given cycles, with title and status read from Jira AS

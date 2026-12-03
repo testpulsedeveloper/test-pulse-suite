@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formFieldsOf, jiraValueFor, bugDescriptionAdf, shapeOf } from '../src/utils/bugForm.js';
+import { formFieldsOf, jiraValueFor, bugDescriptionAdf, shapeOf, cleanEvidenceLinks } from '../src/utils/bugForm.js';
 
 const meta = {
   summary: { fieldId: 'summary', name: 'Resumen', required: true, schema: { type: 'string' } },
@@ -47,4 +47,19 @@ test('the description follows the template, with numbered steps and the evidence
   assert.equal(ordered.content[0].content[0].content[0].text, 'Escanear');
   assert.ok(text.includes('ticket.png (adjunto)'));
   assert.ok(!text.includes('Ambiente:')); // empty context values are left out
+});
+
+test('external evidence links: https only, a default title and a link in the description (v6.3.8)', () => {
+  const links = cleanEvidenceLinks([
+    { url: 'https://drive.google.com/file/d/abc/view' },
+    { url: 'http://inseguro.example.com/v.mp4' },
+    { url: 'javascript:alert(1)' },
+    { url: 'https://videos.example.com/x.mp4', title: '  Grabación   del fallo ' }
+  ]);
+  assert.deepEqual(links.map(l => l.title), ['Google Drive', 'Grabación del fallo']);
+  const doc = bugDescriptionAdf({ evidence: [], links });
+  const text = JSON.stringify(doc);
+  assert.ok(text.includes('"href":"https://drive.google.com/file/d/abc/view"'));
+  assert.ok(text.includes(' (enlace)'));
+  assert.ok(!text.includes('Sin evidencia adjunta.'));
 });
