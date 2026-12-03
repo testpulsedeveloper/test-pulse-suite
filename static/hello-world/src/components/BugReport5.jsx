@@ -113,12 +113,34 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
     actual: draft.actual || prefill.actual, expected: draft.expected || prefill.expected, precondition: draft.precondition || prefill.precondition,
     steps: draft.steps || prefill.steps, testData: draft.testData || prefill.testData, frequency: FREQUENCIES.find(f => String(draft.frequency || '').toLowerCase().startsWith(f.toLowerCase().slice(0, 5))) || 'Siempre'
   } : { actual: prefill.actual, expected: prefill.expected, precondition: prefill.precondition, steps: prefill.steps, testData: prefill.testData, frequency: 'Siempre' });
+  // v6.3.4: the evidence offered is the one of the run the bug is LINKED to. Opened from the cycle
+  // ("Nuevo bug del ciclo"), the chosen run's evidence was never loaded, so nothing was copied to
+  // the bug. Its detail (attachments + per-iteration evidence) is now read when it is chosen.
+  const [linkedDetail, setLinkedDetail] = useState({ id: '', loading: false, data: null });
+  useEffect(() => {
+    if (fromRun || !linkRunId) { setLinkedDetail({ id: '', loading: false, data: null }); return undefined; }
+    const run = cycleTests.find(r => String(r.id) === linkRunId);
+    if (!run) return undefined;
+    if (run._detailLoaded) { setLinkedDetail({ id: linkRunId, loading: false, data: run }); return undefined; }
+    let alive = true;
+    setLinkedDetail({ id: linkRunId, loading: true, data: null });
+    invoke('getTestExecution', { cycleId: cycle?.id, testId: run.id, testRunId: run.testRunId || run.testRunKey })
+      .then(d => { if (alive) setLinkedDetail({ id: linkRunId, loading: false, data: d && !d.error ? d : run }); })
+      .catch(() => { if (alive) setLinkedDetail({ id: linkRunId, loading: false, data: run }); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromRun, linkRunId]);
+  const evidenceRun = fromRun ? test : (linkedDetail.id === linkRunId ? linkedDetail.data : null);
   const evidences = useMemo(() => {
-    const all = [...(test.evidences || []), ...(test.iterations || []).flatMap(it => it.evidences || [])].filter(e => e && typeof e === 'object' && e.id);
+    const src = evidenceRun || {};
+    const all = [...(src.evidences || []), ...(src.iterations || []).flatMap(it => it.evidences || [])].filter(e => e && typeof e === 'object' && e.id);
     const seen = new Set();
     return all.filter(e => (seen.has(String(e.id)) ? false : seen.add(String(e.id))));
-  }, [test]);
+  }, [evidenceRun]);
   const [evSel, setEvSel] = useState(() => new Set(evidences.slice(0, 5).map(e => String(e.id))));
+  // A different run → its first evidence files come pre-selected (as when opened from the run).
+  const evidenceIds = evidences.map(e => String(e.id)).join(',');
+  useEffect(() => { if (!fromRun) setEvSel(new Set(evidences.slice(0, 5).map(e => String(e.id)))); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [evidenceIds]);
 
   // ── Jira fields of the bug type ──
   const [meta, setMeta] = useState(null); // { issueType, issueTypes, fields, unsupportedRequired } | { error }
@@ -329,7 +351,8 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
               <select value={tpl.frequency} onChange={e => setTpl(t => ({ ...t, frequency: e.target.value }))}>{FREQUENCIES.map(f => <option key={f}>{f}</option>)}</select>
             </label>
             <div className="tp5-field"><span>Evidencia</span>
-              {evidences.length === 0 ? (fromRun ? <small>La ejecución no tiene evidencias.</small> : null) : (
+              {!fromRun && linkedDetail.loading && <small>Cargando las evidencias de la ejecución…</small>}
+              {evidences.length === 0 ? ((fromRun || (linkRunId && !linkedDetail.loading)) ? <small>La ejecución no tiene evidencias.</small> : null) : (
                 <span className="tp5-cfgchecks">
                   {evidences.map(e => (
                     <label key={e.id} className="tp5-cfgcheck"><input type="checkbox" checked={evSel.has(String(e.id))} onChange={() => setEvSel(s => { const n = new Set(s); if (n.has(String(e.id))) n.delete(String(e.id)); else n.add(String(e.id)); return n; })} /> {e.filename || e.name || `Evidencia ${e.id}`}</label>
