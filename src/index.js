@@ -69,6 +69,7 @@ import { keepLinkedBug } from './utils/bugLinks.js';
 import { registerBugResolvers } from './resolvers/bugResolvers.js';
 import { registerLifecycleResolvers } from './resolvers/lifecycleResolvers.js';
 import { registerTestCaseResolvers } from './resolvers/testCaseResolvers.js';
+import { readSharedCache, writeSharedCache, bumpSharedCacheVersion, currentSharedCacheVersion } from './utils/sharedCache.js';
 import { currentPlanRefOfCycle, isSamePlan } from './utils/planCycleRules.js';
 import {
   registerReportAutomationResolvers,
@@ -574,6 +575,66 @@ async function enforceProjectScope(name, req) {
   throw new AuthorizationError('PROJECT_DISABLED', 'Test Pulse no está habilitado en este proyecto.');
 }
 
+/**
+ * v6.4.0 — shared server cache (see src/utils/sharedCache.js).
+ *
+ * The heavy lists below are the same for every member of a project, so the first person who
+ * loads them pays the Jira points and everyone else, for the next 5 minutes, gets that copy from
+ * the app's storage at no Jira cost. Each entry says when a call may use the cache and which
+ * answers are worth storing (errors never are).
+ *
+ * Only resolvers whose answer depends on the PROJECT (not on the user) belong here: the wrapper
+ * runs `enforceProjectScope` first, so a copy is only ever served to someone who can browse the
+ * project named in the payload.
+ */
+const SHARED_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
+const SHARED_CACHE_RESOLVERS = {
+  // Case repository (Repositorio / Ejecución): 73 % of all points on 2026-12-03.
+  getTestCases: {
+    eligible: (p) => Boolean(p?.projectId),
+    cacheable: (r) => Boolean(r) && !Array.isArray(r) && Array.isArray(r.issues)
+  },
+  // Requirements of the project. A call with explicit `issueKeys` may name issues of other
+  // projects, so only the project-wide listing is shared.
+  getRequirements: {
+    eligible: (p) => Boolean(p?.projectId) && !(Array.isArray(p?.issueKeys) && p.issueKeys.length > 0),
+    cacheable: (r) => Array.isArray(r) && r.length > 0
+  }
+};
+
+/**
+ * Changes made through Test Pulse that alter cases, folders, requirements or the fields shown.
+ * After any of them succeeds, every shared copy is invalidated (one KVS write), so the person who
+ * made the change — and everyone else — sees it on the next load.
+ */
+const SHARED_CACHE_INVALIDATORS = new Set([
+  'applyArexSuggestion', 'backfillDescriptions', 'bulkCreateTestCases', 'bulkLinkToFolder',
+  'createArexBacklog', 'createArexStories', 'createTestSet', 'deleteFolder', 'deleteTestCases',
+  'finishArexCaseBatch', 'linkCaseToFolder', 'linkCasesToRequirement', 'linkFeatureEpic',
+  'linkTestToFolder', 'renameTestIssue', 'restoreFolderVersion', 'restoreFolders',
+  'saveTestCase', 'saveTestCaseDetails', 'setConfig', 'saveBulkMapping'
+]);
+
+/** Run a resolver through the shared cache when it applies; otherwise just run it. */
+async function runWithSharedCache(name, fn, req, store) {
+  const cfg = SHARED_CACHE_RESOLVERS[name];
+  if (cfg && cfg.eligible(req?.payload)) {
+    const hit = await readSharedCache(name, req.payload, SHARED_CACHE_MAX_AGE_MS);
+    if (hit !== undefined) {
+      store.sharedHit = 1;
+      return hit;
+    }
+    // Version read BEFORE asking Jira: a change made meanwhile makes this copy stale at once.
+    const versionAtStart = await currentSharedCacheVersion();
+    const result = await fn(req);
+    if (cfg.cacheable(result)) await writeSharedCache(name, req.payload, result, versionAtStart);
+    return result;
+  }
+  const result = await fn(req);
+  if (SHARED_CACHE_INVALIDATORS.has(name)) await bumpSharedCacheVersion();
+  return result;
+}
+
 // Wrap every resolver: enforce the per-project permission model, then run it inside a perf
 // context and log one compact line with p50/p95/maxMs when it finishes.
 {
@@ -586,7 +647,7 @@ async function enforceProjectScope(name, req) {
       await refreshRateLimitBreaker();
       return await __perfALS.run(store, async () => {
         await enforceProjectScope(name, req);
-        return fn(req);
+        return runWithSharedCache(name, fn, req, store);
       });
     } catch (err) {
       // v6.1.2: access could not be checked because Jira asked to wait → say so, with the time.
@@ -614,7 +675,7 @@ async function enforceProjectScope(name, req) {
       const { p50, p95, maxMs } = computePercentiles(samples);
       // pts ≈ Jira's points for this call: 1 per request + 1 per issue a search returned
       // (identity reads cost a little more; this is an estimate to find the heavy screens).
-      console.log(`[perf] resolver=${name} jiraCalls=${store.calls} issues=${store.issues || 0} pts=${store.calls + (store.issues || 0)} r429=${store.r429} ms=${elapsed} p50=${p50} p95=${p95} maxMs=${maxMs}${store.paused ? ` jiraPaused=${store.paused}` : ''}${store.rlPaused ? ` rateLimitPaused=${store.rlPaused}` : ''}${store.appFallback || store.appFallbackReads ? ` appFallbackChecks=${store.appFallback || 0} appFallbackReads=${store.appFallbackReads || 0}` : ''}`);
+      console.log(`[perf] resolver=${name} jiraCalls=${store.calls} issues=${store.issues || 0} pts=${store.calls + (store.issues || 0)} r429=${store.r429} ms=${elapsed} p50=${p50} p95=${p95} maxMs=${maxMs}${store.paused ? ` jiraPaused=${store.paused}` : ''}${store.rlPaused ? ` rateLimitPaused=${store.rlPaused}` : ''}${store.sharedHit ? ' sharedCache=hit' : ''}${store.appFallback || store.appFallbackReads ? ` appFallbackChecks=${store.appFallback || 0} appFallbackReads=${store.appFallbackReads || 0}` : ''}`);
     }
   }));
 }
@@ -1174,6 +1235,9 @@ resolver.define('getTestCases', async ({ payload, context }) => {
      }
   }
   if (pageData.error) {
+     // v6.4.0: a continuation token handed out by a shared copy may have expired in Jira. Drop
+     // every shared copy so the browser's automatic retry starts from a fresh first page.
+     if (nextPageToken) await bumpSharedCacheVersion();
      return [{ id: '999999', key: 'ERR-1', rawFields: { summary: pageData.error } }];
   }
 
