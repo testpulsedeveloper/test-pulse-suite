@@ -77,6 +77,9 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
   const [linkRunId, setLinkRunId] = useState(fromRun ? String(test.id) : '');
   // Extra evidence chosen from the computer or pasted.
   const [extra, setExtra] = useState([]); // File[]
+  // v6.3.5: affected version typed by hand when the Jira project has no versions to choose from
+  // (its "Versiones afectadas" list is empty). It is written in the bug's description context.
+  const [versionText, setVersionText] = useState('');
   const fileRef = React.useRef(null);
   const addFiles = (files) => {
     const ok = [...files].filter(f => f && f.size <= 10 * 1024 * 1024);
@@ -167,6 +170,7 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
     ['Tipo de problema', kind === 'env' ? 'Incidente de ambiente' : 'Falla del sistema'],
     ['Ambiente', kind === 'env' ? envName : cycleEnv],
     ['Componente', kind === 'env' ? component : ''],
+    ['Versión afectada', versionText.trim()],
     ['Caso de prueba', linkRun ? `${linkKey} — ${String(linkRun.summary || '').replace(/^\[Test Run\]\s*/i, '')}` : ''],
     ['Ciclo', cycle?.summary || cycle?.key || ''],
     ['Ejecución (Test Run)', linkRun?.testRunKey || ''],
@@ -338,6 +342,14 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
             )).map(f => (
               <div key={f.fieldId} className="tp5-field"><span>{f.name}{f.required && <em className="tp5-tone-danger"> *</em>}</span>{control(f)}</div>
             ))}
+            {/* v6.3.5: the project has no versions in Jira → the version is typed and goes in the
+                description; once versions exist in Jira (Lanzamientos), Jira's own list is shown. */}
+            {meta && !meta.error && !fields.some(f => f.fieldId === 'versions' && f.options.length > 0) && (
+              <label className="tp5-field"><span>Versión afectada</span>
+                <input className="tp5-input" value={versionText} onChange={e => setVersionText(e.target.value)} maxLength={80} placeholder="Ej.: POS 3.2.1" />
+                <small>Este proyecto no tiene versiones en Jira, así que se escribe aquí y queda en la descripción del bug. Si un administrador del proyecto crea las versiones en Jira (Lanzamientos), aparecerá la lista de Jira.</small>
+              </label>
+            )}
           </section>
 
           <section className="tp5-bugtpl" aria-label="Descripción">
