@@ -51,20 +51,40 @@ test('pack / unpack round-trips and compresses', () => {
 
 test('miss, then write, then hit', async () => {
   reset();
-  assert.equal(await sc.readSharedCache('getTestCases', payload, 60_000), undefined);
+  assert.equal(await sc.readSharedCache('getTestCases', payload), undefined);
   const ver = await sc.currentSharedCacheVersion();
   assert.equal(await sc.writeSharedCache('getTestCases', payload, cases(3), ver), true);
-  assert.deepEqual(await sc.readSharedCache('getTestCases', payload, 60_000), cases(3));
+  assert.deepEqual(await sc.readSharedCache('getTestCases', payload), cases(3));
   // Entries are written with a KVS TTL so they disappear on their own.
   assert.ok(setCalls.every(c => c.options?.ttl?.value > 0));
 });
 
-test('a copy older than maxAge is ignored', async () => {
+test('a copy from a previous day (Mexico City) is ignored', async () => {
   reset();
   await sc.writeSharedCache('getTestCases', payload, cases(2), 0);
   const key = sc.sharedCacheKey('getTestCases', payload);
-  store.set(key, { ...store.get(key), at: Date.now() - 10 * 60_000 });
-  assert.equal(await sc.readSharedCache('getTestCases', payload, 5 * 60_000), undefined);
+  store.set(key, { ...store.get(key), at: Date.now() - 26 * 60 * 60_000 });
+  assert.equal(await sc.readSharedCache('getTestCases', payload), undefined);
+});
+
+test('freshness is decided by the Mexico City calendar day', () => {
+  // 2026-12-03 23:30 in Mexico City = 2026-12-04 05:30 UTC; 00:30 next day = 06:30 UTC.
+  const lateNight = Date.UTC(2026, 11, 4, 5, 30);
+  const nextMorning = Date.UTC(2026, 11, 4, 14, 0);
+  const sameEvening = Date.UTC(2026, 11, 4, 2, 0); // 20:00 of Dec 3 in Mexico City
+  assert.equal(sc.mexicoDay(lateNight), '2026-12-03');
+  assert.equal(sc.isFresh(sameEvening, { sameDay: true }, lateNight), true);
+  assert.equal(sc.isFresh(lateNight, { sameDay: true }, nextMorning), false);
+  assert.equal(sc.isFresh(nextMorning - 10 * 60_000, { maxAgeMs: 5 * 60_000 }, nextMorning), false);
+  assert.equal(sc.isFresh(0, { sameDay: true }, nextMorning), false);
+});
+
+test('the refresh button invalidates at most once per minute', async () => {
+  reset();
+  assert.equal(await sc.bumpSharedCacheVersionThrottled(60_000), true);
+  assert.equal(await sc.bumpSharedCacheVersionThrottled(60_000), false);
+  store.set('tpsc-version', { v: Date.now() - 2 * 60_000 });
+  assert.equal(await sc.bumpSharedCacheVersionThrottled(60_000), true);
 });
 
 test('a change through Test Pulse invalidates every copy', async () => {
@@ -72,8 +92,8 @@ test('a change through Test Pulse invalidates every copy', async () => {
   await sc.writeSharedCache('getTestCases', payload, cases(2), await sc.currentSharedCacheVersion());
   await sc.writeSharedCache('getRequirements', payload, [{ key: 'DEMO-1' }], await sc.currentSharedCacheVersion());
   await sc.bumpSharedCacheVersion();
-  assert.equal(await sc.readSharedCache('getTestCases', payload, 60_000), undefined);
-  assert.equal(await sc.readSharedCache('getRequirements', payload, 60_000), undefined);
+  assert.equal(await sc.readSharedCache('getTestCases', payload), undefined);
+  assert.equal(await sc.readSharedCache('getRequirements', payload), undefined);
 });
 
 test('a copy tagged with a version older than the current one is stale', async () => {
@@ -81,7 +101,7 @@ test('a copy tagged with a version older than the current one is stale', async (
   const before = await sc.currentSharedCacheVersion();
   await sc.bumpSharedCacheVersion(); // someone changed a case while Jira was answering
   await sc.writeSharedCache('getTestCases', payload, cases(2), before);
-  assert.equal(await sc.readSharedCache('getTestCases', payload, 60_000), undefined);
+  assert.equal(await sc.readSharedCache('getTestCases', payload), undefined);
 });
 
 test('big values are split in chunks and read back; a missing chunk is a miss', async () => {
@@ -91,9 +111,9 @@ test('big values are split in chunks and read back; a missing chunk is a miss', 
   assert.equal(await sc.writeSharedCache('getTestCases', payload, big, 0), true);
   const key = sc.sharedCacheKey('getTestCases', payload);
   assert.ok(store.get(key).n > 1, 'expected several chunks');
-  assert.deepEqual(await sc.readSharedCache('getTestCases', payload, 60_000), big);
+  assert.deepEqual(await sc.readSharedCache('getTestCases', payload), big);
   store.delete(`${key}#2`);
-  assert.equal(await sc.readSharedCache('getTestCases', payload, 60_000), undefined);
+  assert.equal(await sc.readSharedCache('getTestCases', payload), undefined);
 });
 
 test('KVS errors never break the resolver', async () => {
@@ -103,7 +123,7 @@ test('KVS errors never break the resolver', async () => {
   kvs.get = async () => { throw new Error('kvs down'); };
   kvs.set = async () => { throw new Error('kvs down'); };
   try {
-    assert.equal(await sc.readSharedCache('getTestCases', payload, 60_000), undefined);
+    assert.equal(await sc.readSharedCache('getTestCases', payload), undefined);
     assert.equal(await sc.writeSharedCache('getTestCases', payload, cases(1), 0), false);
     await sc.bumpSharedCacheVersion();
   } finally {

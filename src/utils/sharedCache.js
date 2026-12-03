@@ -13,16 +13,19 @@
  * ------------
  * The answer of a cacheable resolver is stored in Forge KVS (the app's own storage, which costs
  * no Jira points) under a key made of: resolver name + a hash of its payload. The next person who
- * asks the same thing within `maxAgeMs` gets the stored copy and Jira is not called at all.
+ * asks the same thing gets the stored copy and Jira is not called at all.
  *
- * Freshness
+ * Freshness (v6.4.1: event-driven, as agreed with the QA lead)
  * ---------
- *  - Every copy lives at most `maxAgeMs` (5 minutes by default) — changes made directly in Jira
- *    show up after that.
- *  - Every change made THROUGH Test Pulse (create / edit / delete / move a case, link to a
- *    folder or requirement…) calls `bumpSharedCacheVersion()`. The version is part of the check,
- *    so all copies become stale at once and the next read goes to Jira.
- *  - KVS deletes the entries by itself after `KVS_TTL_MINUTES` (no clean-up job needed).
+ *  - A copy is loaded ONCE per day: it is valid while it belongs to the same calendar day in
+ *    Mexico City time. The first person who opens Test Pulse each day pays the Jira points.
+ *  - After that, Jira is read again only on specific events:
+ *      · any change made THROUGH Test Pulse (create / edit / delete / move a case, link to a
+ *        folder or requirement…) calls `bumpSharedCacheVersion()`;
+ *      · the refresh button of the Diseño module (resolver `refreshSharedCache`), for changes
+ *        made directly in Jira.
+ *    The version is part of the check, so all copies become stale at once.
+ *  - KVS deletes the entries by itself after `KVS_TTL_HOURS` (no clean-up job needed).
  *
  * Security
  * --------
@@ -43,8 +46,10 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 const CHUNK_CHARS = 200_000;
 // Values that would need more chunks than this are not cached (too big to be worth it).
 const MAX_CHUNKS = 8;
-// KVS removes entries on its own after this time (longer than any maxAgeMs we use).
-const KVS_TTL_MINUTES = 30;
+// KVS removes entries on its own after this time (longer than one day, the longest a copy is used).
+const KVS_TTL_HOURS = 26;
+// Calendar day used to decide whether a copy is still "today's".
+const CACHE_TIME_ZONE = 'America/Mexico_City';
 const VERSION_KEY = 'tpsc-version';
 const PREFIX = 'tpsc:';
 
@@ -78,6 +83,23 @@ export function unpackValue(chunks) {
   return JSON.parse(gunzipSync(Buffer.from(chunks.join(''), 'base64')).toString('utf8'));
 }
 
+/** Calendar day (YYYY-MM-DD) of a timestamp in Mexico City time. */
+export function mexicoDay(ms) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: CACHE_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+}
+
+/**
+ * Is a copy written at `at` still usable now?
+ *  - `{ sameDay: true }`: only while it is the same calendar day in Mexico City.
+ *  - `{ maxAgeMs }`: only while it is younger than that.
+ */
+export function isFresh(at, freshness, now = Date.now()) {
+  if (!at) return false;
+  if (freshness?.sameDay && mexicoDay(at) !== mexicoDay(now)) return false;
+  if (freshness?.maxAgeMs && now - at > freshness.maxAgeMs) return false;
+  return true;
+}
+
 /** Current version of the shared cache (0 if it was never bumped). */
 async function readVersion() {
   const v = await storage.get(VERSION_KEY).catch(() => null);
@@ -93,15 +115,27 @@ export async function bumpSharedCacheVersion() {
 }
 
 /**
- * Read a shared copy. Returns `undefined` on a miss (absent, too old, older than the last
- * change, or unreadable) so the caller asks Jira; never throws.
+ * Same as bumpSharedCacheVersion, for the refresh BUTTON: ignored if the copies were already
+ * invalidated less than `minGapMs` ago, so several people pressing refresh at once (or one
+ * person pressing it repeatedly) cause a single reload from Jira. Returns true if it bumped.
  */
-export async function readSharedCache(name, payload, maxAgeMs) {
+export async function bumpSharedCacheVersionThrottled(minGapMs = 60_000) {
+  const current = await readVersion();
+  if (current && Date.now() - current < minGapMs) return false;
+  await bumpSharedCacheVersion();
+  return true;
+}
+
+/**
+ * Read a shared copy. Returns `undefined` on a miss (absent, from another day / too old, older
+ * than the last change, or unreadable) so the caller asks Jira; never throws.
+ */
+export async function readSharedCache(name, payload, freshness = { sameDay: true }) {
   try {
     const key = sharedCacheKey(name, payload);
     const [meta, version] = await Promise.all([storage.get(key), readVersion()]);
     if (!meta || (!Array.isArray(meta.c) && !(meta.n > 0))) return undefined;
-    if (Date.now() - Number(meta.at || 0) > maxAgeMs) return undefined;
+    if (!isFresh(Number(meta.at || 0), freshness)) return undefined;
     if (Number(meta.ver || 0) !== version) return undefined;
     // Small values live in the meta entry itself; big ones in `<key>#1…#n`.
     let chunks = meta.c;
@@ -127,7 +161,7 @@ export async function writeSharedCache(name, payload, value, versionAtStart) {
     const chunks = packValue(value);
     if (!chunks) return false;
     const key = sharedCacheKey(name, payload);
-    const ttl = { ttl: { value: KVS_TTL_MINUTES, unit: 'MINUTES' } };
+    const ttl = { ttl: { value: KVS_TTL_HOURS, unit: 'HOURS' } };
     const meta = { at: Date.now(), ver: versionAtStart };
     if (chunks.length === 1) {
       await storage.set(key, { ...meta, c: chunks }, ttl);

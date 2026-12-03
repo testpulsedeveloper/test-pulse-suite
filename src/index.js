@@ -69,7 +69,7 @@ import { keepLinkedBug } from './utils/bugLinks.js';
 import { registerBugResolvers } from './resolvers/bugResolvers.js';
 import { registerLifecycleResolvers } from './resolvers/lifecycleResolvers.js';
 import { registerTestCaseResolvers } from './resolvers/testCaseResolvers.js';
-import { readSharedCache, writeSharedCache, bumpSharedCacheVersion, currentSharedCacheVersion } from './utils/sharedCache.js';
+import { readSharedCache, writeSharedCache, bumpSharedCacheVersion, bumpSharedCacheVersionThrottled, currentSharedCacheVersion } from './utils/sharedCache.js';
 import { currentPlanRefOfCycle, isSamePlan } from './utils/planCycleRules.js';
 import {
   registerReportAutomationResolvers,
@@ -579,15 +579,17 @@ async function enforceProjectScope(name, req) {
  * v6.4.0 — shared server cache (see src/utils/sharedCache.js).
  *
  * The heavy lists below are the same for every member of a project, so the first person who
- * loads them pays the Jira points and everyone else, for the next 5 minutes, gets that copy from
- * the app's storage at no Jira cost. Each entry says when a call may use the cache and which
+ * loads them each day pays the Jira points and everyone else gets that copy from the app's
+ * storage at no Jira cost. v6.4.1: the copy lasts the whole day (Mexico City time) and is only
+ * replaced on specific events: a change made through Test Pulse, or the refresh button of the
+ * Diseño module (refreshSharedCache). Each entry says when a call may use the cache and which
  * answers are worth storing (errors never are).
  *
  * Only resolvers whose answer depends on the PROJECT (not on the user) belong here: the wrapper
  * runs `enforceProjectScope` first, so a copy is only ever served to someone who can browse the
  * project named in the payload.
  */
-const SHARED_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
+const SHARED_CACHE_FRESHNESS = { sameDay: true };
 const SHARED_CACHE_RESOLVERS = {
   // Case repository (Repositorio / Ejecución): 73 % of all points on 2026-12-03.
   getTestCases: {
@@ -619,7 +621,7 @@ const SHARED_CACHE_INVALIDATORS = new Set([
 async function runWithSharedCache(name, fn, req, store) {
   const cfg = SHARED_CACHE_RESOLVERS[name];
   if (cfg && cfg.eligible(req?.payload)) {
-    const hit = await readSharedCache(name, req.payload, SHARED_CACHE_MAX_AGE_MS);
+    const hit = await readSharedCache(name, req.payload, SHARED_CACHE_FRESHNESS);
     if (hit !== undefined) {
       store.sharedHit = 1;
       return hit;
@@ -1121,6 +1123,17 @@ resolver.define('saveCycleSchedule', async ({ payload }) => {
     })
   ]);
   return { success: true, schedule: cleanSchedule, planId: currentPlanId };
+});
+
+/**
+ * v6.4.1 — refresh button of the Diseño module: the shared copies of cases and requirements
+ * are kept all day, so changes made DIRECTLY in Jira only appear when someone asks for them.
+ * Pressing refresh invalidates every copy (at most once per minute, whoever presses it), and
+ * the module then reloads from Jira. The usual project check runs first (projectId in payload).
+ */
+resolver.define('refreshSharedCache', async () => {
+  const refreshed = await bumpSharedCacheVersionThrottled(60_000);
+  return { success: true, refreshed };
 });
 
 // === Fields Management ===

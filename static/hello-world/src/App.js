@@ -52,7 +52,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '6.4.0'}`;
+const APP_VERSION = `v${packageJson.version || '6.4.1'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -2557,6 +2557,12 @@ Then el sistema valida la identidad.
                   if (activeTab === 'execution' || activeTab === 'planning') {
                     perCycleCacheRef.current = {};
                     perCycleDeletedRef.current = {};
+                  }
+                  // v6.4.1: cases and requirements come from a copy shared by the whole team that
+                  // is kept all day; in Diseño the button also asks the server to drop it, so
+                  // changes made directly in Jira appear. (Other modules do not reload cases.)
+                  if (activeTab === 'design') {
+                    await invoke('refreshSharedCache', { projectId: selectedProjectId }).catch(() => null);
                   }
                   invalidateModuleCache(activeTab);
 
