@@ -300,6 +300,23 @@ try {
                 }
                 throw networkErr;
               }
+              // v6.3.1: Jira charges a search 1 point + 1 per issue it returns (points-based
+              // quota). Every module's searches pass through here, so the issues are counted
+              // when the caller reads the body, and logged per invocation (see [perf]).
+              if (res && res.ok && store && typeof res.json === 'function') {
+                const path = typeof reqArgs[0] === 'string' ? reqArgs[0] : String(reqArgs[0]?.value || reqArgs[0] || '');
+                if (/\/search|\/bulkfetch|\/issue\/picker/.test(path)) {
+                  const origJson = res.json.bind(res);
+                  try {
+                    res.json = async () => {
+                      const data = await origJson();
+                      const list = data?.issues || data?.values || [];
+                      store.issues = (store.issues || 0) + (Array.isArray(list) ? list.length : 0);
+                      return data;
+                    };
+                  } catch (_) { /* read-only response object: not counted */ }
+                }
+              }
               if (res && JIRA_OUTAGE_STATUSES.has(res.status)) {
                 // Jira is failing: no retry (it only adds load). Fail fast to the caller.
                 recordJiraOutageFailure(`HTTP ${res.status}`);
@@ -595,7 +612,9 @@ async function enforceProjectScope(name, req) {
       samples.push(elapsed);
       if (samples.length > PERF_SAMPLE_LIMIT) samples.shift();
       const { p50, p95, maxMs } = computePercentiles(samples);
-      console.log(`[perf] resolver=${name} jiraCalls=${store.calls} r429=${store.r429} ms=${elapsed} p50=${p50} p95=${p95} maxMs=${maxMs}${store.paused ? ` jiraPaused=${store.paused}` : ''}${store.rlPaused ? ` rateLimitPaused=${store.rlPaused}` : ''}${store.appFallback || store.appFallbackReads ? ` appFallbackChecks=${store.appFallback || 0} appFallbackReads=${store.appFallbackReads || 0}` : ''}`);
+      // pts ≈ Jira's points for this call: 1 per request + 1 per issue a search returned
+      // (identity reads cost a little more; this is an estimate to find the heavy screens).
+      console.log(`[perf] resolver=${name} jiraCalls=${store.calls} issues=${store.issues || 0} pts=${store.calls + (store.issues || 0)} r429=${store.r429} ms=${elapsed} p50=${p50} p95=${p95} maxMs=${maxMs}${store.paused ? ` jiraPaused=${store.paused}` : ''}${store.rlPaused ? ` rateLimitPaused=${store.rlPaused}` : ''}${store.appFallback || store.appFallbackReads ? ` appFallbackChecks=${store.appFallback || 0} appFallbackReads=${store.appFallbackReads || 0}` : ''}`);
     }
   }));
 }
