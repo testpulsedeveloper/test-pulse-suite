@@ -43,6 +43,7 @@ import {
   LoadMoreSentinel
 } from './components/CommonComponents';
 import { titleAdvice, TITLE_MAX } from './utils/titleRule';
+import { uploadFileToIssue } from './utils/jiraAttachments';
 import { invoke, queryClient, clearPersistentCache, findFoldersBackup, discardFoldersBackup, dropFoldersFromCache, invalidateModuleCache } from './utils/queryClient';
 import { extractEpicAndRequirement } from './utils/traceabilityHelpers';
 // v4.23.1: editing a Test Case directly in the side panel of Design.
@@ -51,7 +52,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '6.3.6'}`;
+const APP_VERSION = `v${packageJson.version || '6.3.7'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -6477,20 +6478,9 @@ Then el sistema valida la identidad.
     const targetIssueKeyOrId = testItem?.testRunKey || testItem?.testRunId || (typeof testKey === 'string' ? testKey : null) || testItem?.key || testId;
 
     try {
-      // Convert file to base64 for reliable Forge upload
-      const base64Data = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(actualFile);
-      });
-
-      const attachments = await invoke('uploadAttachment', {
-        issueId: targetIssueKeyOrId,
-        filename: actualFile.name,
-        base64Data,
-        mimeType: actualFile.type
-      });
+      // v6.3.7: straight from the browser to Jira (multipart), with the resolver as fallback for
+      // small files; base64 through a resolver call silently failed for documents of a few MB.
+      const attachments = await uploadFileToIssue(targetIssueKeyOrId, actualFile);
 
       if (attachments && attachments.length > 0) {
         const uploaded = attachments[0];

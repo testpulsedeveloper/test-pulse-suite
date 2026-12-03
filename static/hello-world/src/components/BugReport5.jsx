@@ -23,6 +23,7 @@
  * besides the run's files.
  */
 import React, { useEffect, useMemo, useState } from 'react';
+import { uploadFileToIssue } from '../utils/jiraAttachments';
 import Tp5ChipSelect from './Tp5ChipSelect';
 
 /** Plain text of a step value (string with HTML, or an ADF node). */
@@ -62,7 +63,6 @@ function UserField({ value, onChange, invoke, projectId, label }) {
 }
 
 const MAX_EXTRA = 8; // extra files per bug (each ≤ 10 MB)
-const readAsDataUrl = (file) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); });
 
 export default function BugReport5({ test: runArg, details, cycle, cycleTests = [], environments = [], projectId, projectConfig, findTc, invoke, addNotification, onClose, onCreated, onOpenJiraForm, draft = null }) {
   const fromRun = Boolean(runArg);
@@ -202,15 +202,17 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
       // Extra files from the computer / pasted: uploaded straight to the new bug.
       for (let i = 0; i < extra.length; i++) {
         setBusy(`Subiendo evidencia adicional ${i + 1} de ${extra.length}…`);
+        // v6.3.7: straight from the browser to Jira (multipart); documents of a few MB used to be
+        // rejected silently by the resolver payload limit and the bug was created without them.
         try {
-          const base64Data = await readAsDataUrl(extra[i]);
-          await invoke('uploadAttachment', { issueId: res.key, filename: extra[i].name, base64Data, mimeType: extra[i].type });
-        } catch (_) { notCopied.push(extra[i].name); }
+          await uploadFileToIssue(res.key, extra[i]);
+        } catch (err) { notCopied.push(`${extra[i].name} (${err?.message || 'error'})`); }
       }
       setBusy(linkRun ? 'Ligando el bug a la ejecución…' : 'Ligando el bug al ciclo…');
       await onCreated(res.key, linkRun);
       addNotification({
-        type: notCopied.length ? 'warning' : 'success',
+        type: notCopied.length ? 'error' : 'success',
+        ...(notCopied.length ? { duration: 15000 } : {}),
         title: `Bug ${res.key} creado y ligado`,
         description: notCopied.length ? `No se adjuntaron: ${notCopied.join(', ')}.` : `Con ${chosen.length + extra.length} evidencia${chosen.length + extra.length === 1 ? '' : 's'}${linkRun ? '' : ' · ligado al ciclo'}.`
       });
