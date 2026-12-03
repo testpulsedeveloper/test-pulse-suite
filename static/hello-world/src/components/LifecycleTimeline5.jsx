@@ -15,10 +15,13 @@
  * Plain HTML/CSS (classes in tp5.css): positions are pixels from the first day, so it scrolls
  * horizontally instead of squeezing months into the page width.
  *
- * Props: the same as LifecycleTimeline: rows, milestones, onOpen, emptyText.
+ * Props: the same as LifecycleTimeline: rows, milestones, onOpen, emptyText — plus, v6.3.0,
+ *   planFilter = { options: [{ value, label }], value: [planKey], onChange } to show only some
+ *   Test Plans (the parent view decides which rows to pass; this only draws the control).
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { barState } from './LifecycleTimeline';
+import Tp5ChipSelect from './Tp5ChipSelect';
 
 const DAY = 24 * 60 * 60 * 1000;
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -41,7 +44,7 @@ const STATE = {
 /** '#RRGGBB' + alpha (0–1) → '#RRGGBBAA'. */
 const alpha = (hex, a) => `${hex}${Math.round(a * 255).toString(16).padStart(2, '0')}`;
 
-export default function LifecycleTimeline5({ rows = [], milestones = [], onOpen, emptyText = 'Sin fechas para mostrar.' }) {
+export default function LifecycleTimeline5({ rows = [], milestones = [], onOpen, emptyText = 'Sin fechas para mostrar.', planFilter = null }) {
   const [zoomId, setZoomId] = useState('month');
   const [hideUndated, setHideUndated] = useState(false);
   const [tip, setTip] = useState(null); // { x, y, row }
@@ -76,7 +79,23 @@ export default function LifecycleTimeline5({ rows = [], milestones = [], onOpen,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoomId, from]);
 
-  if (prepared.length === 0 && marks.length === 0) return <div className="tp5-subtle tp5-small">{emptyText}</div>;
+  // v6.3.0: the plan filter stays on screen even when nothing matches, so it can be cleared.
+  const filterControl = planFilter && planFilter.options.length > 1 ? (
+    <span className="tp5-gantt__filter">
+      <span className="tp5-subtle tp5-small">Planes</span>
+      <Tp5ChipSelect ariaLabel="Filtrar por plan" value={planFilter.value} options={planFilter.options}
+        onChange={planFilter.onChange} emptyText="Todos" addLabel="+ Filtrar" />
+      {planFilter.value.length > 0 && <button type="button" className="tp5-link" onClick={() => planFilter.onChange([])}>Quitar filtro</button>}
+    </span>
+  ) : null;
+  if (prepared.length === 0 && marks.length === 0) {
+    return (
+      <div className="tp5-gantt">
+        {filterControl && <div className="tp5-gantt__toolbar">{filterControl}</div>}
+        <div className="tp5-subtle tp5-small">{planFilter?.value?.length ? 'Ningún plan seleccionado tiene fechas.' : emptyText}</div>
+      </div>
+    );
+  }
 
   // Axis: months on top; below, Mondays (week zoom shows every day number).
   const months = [];
@@ -103,6 +122,7 @@ export default function LifecycleTimeline5({ rows = [], milestones = [], onOpen,
         <span role="group" aria-label="Escala" className="tp5-seg tp5-seg--sm">
           {ZOOMS.map(z => <button key={z.id} type="button" className={zoomId === z.id ? 'is-on' : undefined} aria-pressed={zoomId === z.id} onClick={() => setZoomId(z.id)}>{z.label}</button>)}
         </span>
+        {filterControl}
         <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => { const el = scrollRef.current; if (el) el.scrollTo({ left: Math.max(0, x(today) - (el.clientWidth - LABEL_W) / 3), behavior: 'smooth' }); }}>Hoy</button>
         {undated > 0 && (
           <button type="button" className={`tp5-chip${hideUndated ? ' is-on' : ''}`} aria-pressed={hideUndated} onClick={() => setHideUndated(h => !h)}>

@@ -1272,3 +1272,6 @@ html[data-color-mode='dark'] .tp5 .tp5-ws__status--success { color: #7EE2B8; }
 .tp5 .tp5-ddf__source { display: flex; gap: 8px; align-items: center; }
 .tp5 .tp5-ddf__source .tp5-input { flex: 1 1 auto; min-width: 0; }
 .tp5 .tp5-ddf__note { padding: 8px 12px; border-radius: 8px; background: var(--tp5-bg); }
+
+/* v6.3.0 — plan filter of the Gantt (Ciclo de vida › cronogramas). */
+.tp5 .tp5-gantt__filter { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }

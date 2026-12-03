@@ -616,6 +616,10 @@ const LifecycleView = ({ ctx }) => {
   const [featureFilter, setFeatureFilter] = useState('all');
   const [epicInput, setEpicInput] = useState({});
   const [featureBusy, setFeatureBusy] = useState('');
+  // v6.3.0: Test Plans shown in the timelines ([] = all): one list for the general timeline and
+  // one per initiative.
+  const [generalPlanFilter, setGeneralPlanFilter] = useState([]);
+  const [initPlanFilter, setInitPlanFilter] = useState({});
   useEffect(() => {
     if (!ctx.newDesign || !isActive || !selectedProjectId) return undefined;
     let cancelled = false;
@@ -2114,9 +2118,13 @@ const LifecycleView = ({ ctx }) => {
         body = <div style={styles.muted}>Consultando Jira…</div>;
       } else {
         const rows = [];
+        // v6.3.0: plan filter of this initiative ([] or plans no longer in it = all).
+        const wanted = (initPlanFilter[initiative.id] || []).filter(k => planKeys.includes(k));
+        const planOptions = planKeys.map(key => ({ value: key, label: ((progress?.plans || []).find(item => item.key === key) || {}).summary || key }));
         // v4.28.0: only names are shown (the key stays in the link), and each plan, with its
         // cycles, gets its own colour.
         planKeys.forEach((key, index) => {
+          if (wanted.length && !wanted.includes(key)) return;
           const plan = (progress?.plans || []).find(item => item.key === key) || { key, cycles: [] };
           const color = planColor(index);
           const cyclesOpen = Boolean(openRows[`${initiative.id}:tl:${key}`]);
@@ -2134,6 +2142,7 @@ const LifecycleView = ({ ctx }) => {
         });
         body = (
           <Timeline rows={rows} milestones={milestonesOf(initiative)} onOpen={openLink}
+            planFilter={{ options: planOptions, value: wanted, onChange: (next) => setInitPlanFilter(prev => ({ ...prev, [initiative.id]: next })) }}
             emptyText="Sin fechas todavía. Agrega Test Plans en 04 Ejecutar (con fechas en Planeación) o fechas de entrega a los entregables." />
         );
       }
@@ -2177,18 +2186,32 @@ const LifecycleView = ({ ctx }) => {
     else {
       const rows = [];
       const milestones = [];
+      // v6.3.0: plan filter. The options are every plan of every initiative (a plan shared by two
+      // initiatives appears once); with a filter, only the initiatives that have those plans are
+      // shown, already open, with only those plans (and their figures).
+      const planOptions = [];
       for (const item of generalTimeline.data?.initiatives || []) {
-        const plans = (item.plans || []).filter(plan => !plan.error);
+        for (const plan of item.plans || []) {
+          if (plan.error || planOptions.some(o => o.value === plan.key)) continue;
+          planOptions.push({ value: plan.key, label: plan.summary || plan.key });
+        }
+      }
+      planOptions.sort((a, b) => a.label.localeCompare(b.label, 'es'));
+      const wanted = generalPlanFilter.filter(k => planOptions.some(o => o.value === k));
+      for (const item of generalTimeline.data?.initiatives || []) {
+        const plans = (item.plans || []).filter(plan => !plan.error && (!wanted.length || wanted.includes(plan.key)));
+        if (wanted.length && plans.length === 0) continue;
         const starts = plans.map(plan => plan.startDate).filter(Boolean).sort();
         const ends = plans.map(plan => plan.endDate).filter(Boolean).sort();
         const runs = { total: 0, passed: 0, failed: 0, blocked: 0, notRun: 0, other: 0 };
         for (const plan of plans) for (const field of Object.keys(runs)) runs[field] += plan.totals?.[field] || 0;
         const key = `general:tl:${item.id}`;
-        const open = Boolean(openRows[`general:${key}`]);
+        // With a plan filter the initiative is shown open: the plans chosen are what matters.
+        const open = wanted.length > 0 || Boolean(openRows[`general:${key}`]);
         rows.push({
           id: `init:${item.id}`, label: item.name, sublabel: `${plans.length} ${plans.length === 1 ? 'plan' : 'planes'}`,
           start: starts[0], end: ends[ends.length - 1], runs,
-          ...(plans.length > 0 ? { open, onToggle: () => toggleRow('general', key), toggleTitle: 'planes' } : {})
+          ...(plans.length > 0 && !wanted.length ? { open, onToggle: () => toggleRow('general', key), toggleTitle: 'planes' } : {})
         });
         if (open) {
           plans.forEach((plan, index) => {
@@ -2214,6 +2237,7 @@ const LifecycleView = ({ ctx }) => {
         for (const m of item.milestones || []) milestones.push({ date: m.date, label: `${item.name} · ${m.name}` });
       }
       body = <Timeline rows={rows} milestones={milestones} onOpen={openLink}
+        planFilter={{ options: planOptions, value: wanted, onChange: setGeneralPlanFilter }}
         emptyText="Ninguna iniciativa tiene todavía planes con fechas ni entregables con fecha." />;
     }
     return (
