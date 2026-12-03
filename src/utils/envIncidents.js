@@ -38,3 +38,6 @@ export const incidentsOfCycles = (list, cycleIds) => {
   const ids = new Set((Array.isArray(cycleIds) ? cycleIds : []).map(String));
   return (Array.isArray(list) ? list : []).filter(i => i && (ids.size === 0 || ids.has(String(i.cycleId))));
 };
+
+/** v6.3.2: removes an incident (it was really a product defect): back into the defect metrics. */
+export const removeIncident = (list, key) => (Array.isArray(list) ? list : []).filter(i => i?.key !== String(key || '').toUpperCase());

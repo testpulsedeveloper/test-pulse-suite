@@ -102,6 +102,23 @@ export default function QualityView5({ ctx, d }) {
     return () => { alive = false; };
   }, [selectedProjectId, scopeCycleIds]);
   const incidentKeys = useMemo(() => new Set(envIncidents.map(i => i.key)), [envIncidents]);
+  // v6.3.2: an incident reported by mistake goes back to being a product defect (two clicks:
+  // "Es defecto de sistema" → "Confirmar"). It then counts again in every defect metric.
+  const [reclassifying, setReclassifying] = useState({ key: '', busy: false });
+  const [allIncidents, setAllIncidents] = useState(false);
+  const reclassify = async (key) => {
+    setReclassifying({ key, busy: true });
+    try {
+      const res = await invoke('reclassifyEnvIncident', { projectId: selectedProjectId, key });
+      if (!res || res.error) throw new Error(res?.error || 'No se pudo cambiar.');
+      setEnvIncidents(list => list.filter(i => i.key !== key));
+      addNotification({ type: 'success', title: `${key} ahora es un defecto de sistema`, description: 'Ya cuenta en las métricas de defectos (conteo, MTTR y SLA). En Jira el bug no cambia.' });
+      setReclassifying({ key: '', busy: false });
+    } catch (err) {
+      addNotification({ type: 'error', title: 'No se pudo cambiar la clasificación', description: err?.message || String(err) });
+      setReclassifying({ key: '', busy: false });
+    }
+  };
   const cycleBugs = useMemo(() => (cycleBugsAll || []).filter(b => !incidentKeys.has(b.key)), [cycleBugsAll, incidentKeys]);
   const planBugs = useMemo(() => (planBugsAll || []).filter(b => !incidentKeys.has(b.key)), [planBugsAll, incidentKeys]);
 
@@ -405,14 +422,25 @@ export default function QualityView5({ ctx, d }) {
               {envIncidents.length > 0 && (
                 <div className="tp5-incidents">
                   <span className="tp5-eyebrow">Incidentes de ambiente</span>
-                  {envIncidents.slice(0, 6).map(i => (
-                    <button key={i.key} type="button" className="tp5-bugrow" onClick={() => setSelectedBug && setSelectedBug({ key: i.key })}>
-                      <span className="tp5-mono tp5-nowrap">{i.key}</span>
-                      <span className="tp5-ellipsis">{i.summary}{(i.env || i.component) ? ` · ${[i.env, i.component].filter(Boolean).join(' › ')}` : ''}</span>
-                      <span className={`tp5-loz tp5-loz--${i.done ? 'success' : 'warning'}`}>{(i.status || (i.done ? 'Cerrado' : 'Abierto')).toUpperCase()}</span>
-                    </button>
+                  {(allIncidents ? envIncidents : envIncidents.slice(0, 6)).map(i => (
+                    <div key={i.key} className="tp5-incidents__row">
+                      <button type="button" className="tp5-bugrow" onClick={() => setSelectedBug && setSelectedBug({ key: i.key })}>
+                        <span className="tp5-mono tp5-nowrap">{i.key}</span>
+                        <span className="tp5-ellipsis">{i.summary}{(i.env || i.component) ? ` · ${[i.env, i.component].filter(Boolean).join(' › ')}` : ''}</span>
+                        <span className={`tp5-loz tp5-loz--${i.done ? 'success' : 'warning'}`}>{(i.status || (i.done ? 'Cerrado' : 'Abierto')).toUpperCase()}</span>
+                      </button>
+                      {reclassifying.key === i.key ? (
+                        <span className="tp5-incidents__confirm">
+                          <button type="button" className="tp5-btn tp5-btn--sm tp5-btn--primary" disabled={reclassifying.busy} onClick={() => reclassify(i.key)}>{reclassifying.busy ? 'Cambiando…' : 'Confirmar'}</button>
+                          <button type="button" className="tp5-link" disabled={reclassifying.busy} onClick={() => setReclassifying({ key: '', busy: false })}>Cancelar</button>
+                        </span>
+                      ) : (
+                        <button type="button" className="tp5-link tp5-incidents__action" title="Se reportó por error como incidente de ambiente: pásalo a defecto de sistema (vuelve a contar en las métricas de defectos)"
+                          disabled={reclassifying.busy} onClick={() => setReclassifying({ key: i.key, busy: false })}>Es defecto de sistema</button>
+                      )}
+                    </div>
                   ))}
-                  {envIncidents.length > 6 && <span className="tp5-subtle tp5-small">y {envIncidents.length - 6} más</span>}
+                  {envIncidents.length > 6 && <button type="button" className="tp5-link" style={{ alignSelf: 'flex-start' }} onClick={() => setAllIncidents(a => !a)}>{allIncidents ? 'Ver menos' : `Ver los ${envIncidents.length}`}</button>}
                 </div>
               )}
             </section>

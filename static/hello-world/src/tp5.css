@@ -1275,3 +1275,9 @@ html[data-color-mode='dark'] .tp5 .tp5-ws__status--success { color: #7EE2B8; }
 
 /* v6.3.0 — plan filter of the Gantt (Ciclo de vida › cronogramas). */
 .tp5 .tp5-gantt__filter { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* v6.3.2 — environment incident rows with "Es defecto de sistema". */
+.tp5 .tp5-incidents__row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tp5 .tp5-incidents__row > .tp5-bugrow { flex: 1 1 auto; min-width: 0; }
+.tp5 .tp5-incidents__action { flex: 0 0 auto; font-size: 12.5px; white-space: nowrap; }
+.tp5 .tp5-incidents__confirm { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; }

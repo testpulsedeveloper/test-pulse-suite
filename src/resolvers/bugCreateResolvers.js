@@ -20,7 +20,7 @@ import { normalizeProjectRef } from '../utils/authz.js';
 import { formFieldsOf, jiraValueFor, bugDescriptionAdf } from '../utils/bugForm.js';
 import { kvs as storage } from '@forge/kvs';
 import { canAccessProject, AuthorizationError } from '../utils/authz.js';
-import { incidentsKey, buildIncident, addIncident, incidentsOfCycles } from '../utils/envIncidents.js';
+import { incidentsKey, buildIncident, addIncident, incidentsOfCycles, removeIncident } from '../utils/envIncidents.js';
 
 const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' };
 const BUG_RX = /(bug|defect|defecto|falla|error|incident|incidente)/i;
@@ -143,6 +143,26 @@ export function registerBugCreateResolvers(resolver) {
         return { ...i, summary: String(issue.fields?.summary || ''), status: String(issue.fields?.status?.name || ''), done: issue.fields?.status?.statusCategory?.key === 'done', resolvedAt: issue.fields?.resolutiondate || null };
       })
     };
+  });
+
+  // v6.3.2 — a bug reported by mistake as "Incidente de ambiente" goes back to being a product
+  // defect: its Test Pulse record is removed, so Calidad counts it again (defects, MTTR, SLA).
+  // The bug itself does not change in Jira. Allowed to whoever can EDIT that bug in Jira.
+  resolver.define('reclassifyEnvIncident', async ({ payload, context }) => {
+    const projectRef = normalizeProjectRef(payload?.projectId);
+    if (!projectRef || !(await canAccessProject(projectRef, context))) throw new AuthorizationError('FORBIDDEN', 'No tienes acceso a este proyecto.');
+    const key = String(payload?.key || '').trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9_]{0,19}-\d{1,9}$/.test(key)) return { error: 'Clave de bug inválida.' };
+    const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?issueKey=${key}&permissions=EDIT_ISSUES`, { headers: { Accept: 'application/json' } });
+    if (!res.ok) return { error: res.status === 404 ? `No existe ${key} o no tienes permiso para verlo.` : `Jira no confirmó tus permisos (HTTP ${res.status}).` };
+    const canEdit = Boolean((await res.json())?.permissions?.EDIT_ISSUES?.havePermission);
+    if (!canEdit) return { error: `Solo quien puede editar ${key} en Jira puede cambiar su clasificación.` };
+    const k = incidentsKey(projectRef);
+    const list = await storage.get(k);
+    if (!(Array.isArray(list) ? list : []).some(i => i?.key === key)) return { error: `${key} ya no está registrado como incidente de ambiente.` };
+    await storage.set(k, removeIncident(list, key));
+    console.log(`[bugCreate] ${key} reclassified env→system project=${projectRef} by=${context?.accountId || 'unknown'}`);
+    return { success: true };
   });
 
   resolver.define('copyAttachmentToIssue', async ({ payload }) => {

@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildIncident, addIncident, incidentsOfCycles, MAX_INCIDENTS, incidentsKey } from '../src/utils/envIncidents.js';
+import { buildIncident, addIncident, incidentsOfCycles, MAX_INCIDENTS, incidentsKey, removeIncident } from '../src/utils/envIncidents.js';
 
 test('an incident stores ids only and validates the issue key', () => {
   const i = buildIncident({ key: 'cuq-12', cycleId: '19769', env: 'QA', component: 'Autorizador' }, 'acc-1', new Date('2026-11-29T10:00:00Z'));
@@ -28,4 +28,11 @@ test('the list keeps one record per key, newest first, capped', () => {
   assert.equal(many.length, MAX_INCIDENTS);
   assert.deepEqual(incidentsOfCycles(list, ['2']).map(i => i.key), ['A-2']);
   assert.equal(incidentsOfCycles(list, []).length, 2);
+});
+
+test('an incident reported by mistake goes back to being a defect (v6.3.2)', () => {
+  const list = [{ key: 'ABC-2' }, { key: 'ABC-1' }];
+  assert.deepEqual(removeIncident(list, 'abc-2').map(i => i.key), ['ABC-1']);
+  assert.deepEqual(removeIncident(list, 'ABC-9').map(i => i.key), ['ABC-2', 'ABC-1']);
+  assert.deepEqual(removeIncident(null, 'ABC-1'), []);
 });
