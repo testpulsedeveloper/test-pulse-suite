@@ -4997,10 +4997,17 @@ resolver.define('getProjectUnlinkedBugs', async ({ payload }) => {
       
       if (isTestEntity) {
         isLinkedToTest = true;
+        // v6.3.6: what the link points to. Only a case or a run is an AFFECTED CASE; a bug linked
+        // to a cycle ("ligar al ciclo") or a plan only tells which cycle it belongs to.
+        const kind = (typeName.includes('cycle') || typeName.includes('ciclo')) ? 'cycle'
+          : (typeName.includes('set') || typeName.includes('plan')) ? 'plan'
+          : (typeName.includes('run') || typeName.includes('ejecuci') || summary.startsWith('[Run]') || summary.startsWith('TR-')) ? 'run'
+          : 'case';
         linkedTests.push({
           id: other.id,
           key: otherKey,
           summary: summary,
+          kind,
           type: other.fields?.issuetype?.name || 'Test',
           status: other.fields?.status?.name || '',
           linkType: link.type?.name || 'Relates'

@@ -1059,7 +1059,9 @@ export default function ReportsView({ ctx }) {
       if (ub.linkedTests && ub.linkedTests.length > 0) {
         ub.linkedTests.forEach(lt => {
           const tcKey = lt.key || lt.id;
-          if (tcKey) {
+          // v6.3.6: a link to a cycle or plan ("ligar al ciclo") is not an affected case.
+          const kind = lt.kind || (/ciclo|cycle/i.test(String(lt.type || '')) ? 'cycle' : /set|plan/i.test(String(lt.type || '')) ? 'plan' : 'case');
+          if (tcKey && (kind === 'case' || kind === 'run')) {
             affectedMap.set(tcKey, {
               key: lt.key,
               summary: lt.summary,
