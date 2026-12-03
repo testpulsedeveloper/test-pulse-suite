@@ -197,17 +197,19 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
       const res = await invoke('createBugFromTestPulse', {
         projectId, issueTypeId: typeId, summary: summary.trim(),
         fields: fields.filter(f => f.supported).map(f => ({ fieldId: f.fieldId, shape: f.shape, rich: f.rich, value: values[f.fieldId] })),
-        template: { ...tpl, evidence: [...chosen.map(e => e.filename || e.name || `evidencia ${e.id}`), ...extra.map(f => f.name)], links, context },
+        // v6.3.9: a run's link evidence goes to the bug as a link (it is not a file to copy).
+        template: { ...tpl, evidence: [...chosen.filter(e => !e.isLink).map(e => e.filename || e.name || `evidencia ${e.id}`), ...extra.map(f => f.name)], links: [...links, ...chosen.filter(e => e.isLink && e.url).map(e => ({ url: e.url, title: e.filename || '' }))], context },
         // v5.3.0: environment incidents are recorded apart (Calidad › Impedimentos, not defects).
         ...(kind === 'env' ? { incident: { kind: 'env', cycleId: cycle?.id ? String(cycle.id) : '', env: envName, component } } : {})
       });
       if (!res?.success) { setError(res?.error || 'Jira no creó el bug.'); setBusy(''); return; }
       // Evidence: one call per file (far from Forge's time limit); a failure does not undo the bug.
       const notCopied = (res.linkFailed || []).map(t => `${t} (enlace)`);
-      for (let i = 0; i < chosen.length; i++) {
-        setBusy(`Copiando evidencia ${i + 1} de ${chosen.length}…`);
-        const c = await invoke('copyAttachmentToIssue', { attachmentId: String(chosen[i].id), issueKey: res.key }).catch(() => ({ error: true }));
-        if (!c?.success) notCopied.push(chosen[i].filename || chosen[i].id);
+      const files = chosen.filter(e => !e.isLink);
+      for (let i = 0; i < files.length; i++) {
+        setBusy(`Copiando evidencia ${i + 1} de ${files.length}…`);
+        const c = await invoke('copyAttachmentToIssue', { attachmentId: String(files[i].id), issueKey: res.key }).catch(() => ({ error: true }));
+        if (!c?.success) notCopied.push(files[i].filename || files[i].id);
       }
       // Extra files from the computer / pasted: uploaded straight to the new bug.
       for (let i = 0; i < extra.length; i++) {
@@ -379,7 +381,7 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
               {evidences.length === 0 ? ((fromRun || (linkRunId && !linkedDetail.loading)) ? <small>La ejecución no tiene evidencias.</small> : null) : (
                 <span className="tp5-cfgchecks">
                   {evidences.map(e => (
-                    <label key={e.id} className="tp5-cfgcheck"><input type="checkbox" checked={evSel.has(String(e.id))} onChange={() => setEvSel(s => { const n = new Set(s); if (n.has(String(e.id))) n.delete(String(e.id)); else n.add(String(e.id)); return n; })} /> {e.filename || e.name || `Evidencia ${e.id}`}</label>
+                    <label key={e.id} className="tp5-cfgcheck"><input type="checkbox" checked={evSel.has(String(e.id))} onChange={() => setEvSel(s => { const n = new Set(s); if (n.has(String(e.id))) n.delete(String(e.id)); else n.add(String(e.id)); return n; })} /> {e.isLink ? '🔗 ' : ''}{e.filename || e.name || `Evidencia ${e.id}`}</label>
                   ))}
                 </span>
               )}

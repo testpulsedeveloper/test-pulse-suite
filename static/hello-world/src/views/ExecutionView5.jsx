@@ -37,13 +37,16 @@ const isPdfName = (n) => /\.pdf$/i.test(n);
 /** Small evidence chip: opens the 5.0 viewer with every evidence of the same group to browse. */
 function EvChip({ ev, onOpen, onDelete, disabled }) {
   const name = evName(ev);
+  // v6.3.9: an external link (e.g. a Google Drive video) opens in a new tab with the reader's
+  // own access, instead of the file viewer.
+  const isLink = Boolean(ev && typeof ev === 'object' && ev.isLink && ev.url);
   // Deleting removes the attachment from Jira for good, so it takes two clicks: ✕ → "¿Eliminar?".
   const [confirming, setConfirming] = useState(false);
   useEffect(() => { if (!confirming) return undefined; const t = setTimeout(() => setConfirming(false), 4000); return () => clearTimeout(t); }, [confirming]);
   return (
     <span className="tp5-evchip">
-      <button type="button" className="tp5-evchip__open" title={`Ver ${name}`} onClick={onOpen}>
-        <span aria-hidden="true">{isVideoName(name) ? '▶' : isPdfName(name) ? '📄' : '🖼'}</span>
+      <button type="button" className="tp5-evchip__open" title={isLink ? `Abrir ${ev.url}` : `Ver ${name}`} onClick={isLink ? () => router.open(ev.url).catch(() => {}) : onOpen}>
+        <span aria-hidden="true">{isLink ? '🔗' : isVideoName(name) ? '▶' : isPdfName(name) ? '📄' : '🖼'}</span>
         <span className="tp5-ellipsis">{name}</span>
       </button>
       {onDelete && (confirming
@@ -86,8 +89,16 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
   const {
     runningTests, handleRunTest, handleStopExecution, handleUpdateTestStatus, handleSaveRunFields, handleUploadEvidence,
     handleCaptureScreen, handleOpenQrCapture, handleCreateBug, doLinkBug, handleUnlinkBug, handleAddIteration, handlePreviewEvidence,
-    setSelectedBug, findTc, handleIterationChange, handleDeleteIteration, handleDeleteEvidence, formatScenarioHtml
+    setSelectedBug, findTc, handleIterationChange, handleDeleteIteration, handleDeleteEvidence, formatScenarioHtml, handleAddEvidenceLink
   } = ctx;
+  // v6.3.9: external evidence link being added ({ url, title }) or null.
+  const [evLink, setEvLink] = useState(null);
+  const evLinkOk = (u) => /^https:\/\/[^\s<>"]+$/i.test(String(u || '').trim());
+  const saveEvLink = () => {
+    if (!evLink || !evLinkOk(evLink.url) || !handleAddEvidenceLink) return;
+    handleAddEvidenceLink(test.id, evLink.url.trim(), evLink.title.trim());
+    setEvLink(null);
+  };
   const iterFileRef = useRef(null);
   const [iterUploadId, setIterUploadId] = useState(null);
   const [confirmIterId, setConfirmIterId] = useState(null); // iteration awaiting the 2nd delete click
@@ -281,7 +292,19 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
         <button type="button" className="tp5-chip" disabled={!running} onClick={() => fileRef.current?.click()}>Subir archivo</button>
         <button type="button" className="tp5-chip" disabled={!running} onClick={() => handleCaptureScreen(test.id, key)}>Grabar pantalla</button>
         <button type="button" className="tp5-chip" disabled={!running} onClick={() => handleOpenQrCapture(test)}>{wide ? 'Celular (QR)' : 'Desde el celular (QR)'}</button>
+        {handleAddEvidenceLink && <button type="button" className="tp5-chip" disabled={!running || Boolean(evLink)} onClick={() => setEvLink({ url: '', title: '' })} title="Enlace a un video o archivo en Google Drive u otro sitio; se abre con el acceso de cada persona">Agregar enlace</button>}
       </div>
+      {evLink && (
+        <span className="tp5-buglink">
+          <input className="tp5-input" aria-label="URL del enlace" placeholder="https://drive.google.com/…" value={evLink.url} autoFocus
+            onChange={e => setEvLink(f => ({ ...f, url: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); saveEvLink(); } }} />
+          <input className="tp5-input" aria-label="Título del enlace" placeholder="Título (opcional)" value={evLink.title} maxLength={120}
+            onChange={e => setEvLink(f => ({ ...f, title: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); saveEvLink(); } }} />
+          <button type="button" className="tp5-btn tp5-btn--sm tp5-btn--primary" disabled={!evLinkOk(evLink.url)} onClick={saveEvLink}>Agregar</button>
+          <button type="button" className="tp5-link" onClick={() => setEvLink(null)}>Cancelar</button>
+        </span>
+      )}
+      {evLink && evLink.url && !evLinkOk(evLink.url) && <small className="tp5-tone-danger">El enlace debe empezar con https://</small>}
       {evidences.length === 0 && <span className="tp5-subtle tp5-small">Sin evidencias todavía{running ? '' : ' · se agregan durante la ejecución'}</span>}
     </section>
   );

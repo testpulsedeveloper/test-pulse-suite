@@ -52,7 +52,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '6.3.8'}`;
+const APP_VERSION = `v${packageJson.version || '6.3.9'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -6551,9 +6551,47 @@ Then el sistema valida la identidad.
     }
   };
 
+  /**
+   * v6.3.9 — external evidence link of a run (e.g. a video in Google Drive): stored with the run's
+   * evidences ({ isLink: true }) and, best effort, as a web link of the Run issue in Jira. Nothing
+   * is downloaded: people open it with their own access.
+   */
+  const handleAddEvidenceLink = async (testId, url, title) => {
+    const testItem = cycleTests.find(t => String(t.id) === String(testId));
+    if (!testItem || !/^https:\/\/[^\s<>"]+$/i.test(String(url || ''))) return;
+    let host = '';
+    try { host = new URL(url).hostname; } catch (_) { return; }
+    const name = String(title || '').trim().slice(0, 120) || (/(^|\.)(drive|docs)\.google\.com$/i.test(host) ? 'Google Drive' : host);
+    const evidence = { id: `link-${Date.now().toString(36)}`, filename: name, url, isLink: true, mimeType: 'text/uri-list' };
+    const currentEvidences = [...(testItem.evidences || []), evidence];
+    const cycleIdStr = selectedCycle ? String(selectedCycle.id) : null;
+    setCycleTests(prev => {
+      const updated = prev.map(t => String(t.id) === String(testId) ? { ...t, evidences: currentEvidences, _detailLoaded: true } : t);
+      if (cycleIdStr && perCycleCacheRef.current[cycleIdStr]) perCycleCacheRef.current[cycleIdStr] = updated;
+      return updated;
+    });
+    try {
+      await invoke('updateTestStatus', {
+        projectId: selectedProjectId, cycleId: selectedCycle.id, testId,
+        testRunId: testItem.testRunId || testItem.testRunKey, evidences: currentEvidences
+      });
+      const runKey = testItem.testRunKey || testItem.testRunId;
+      if (runKey) {
+        requestJira(`/rest/api/3/issue/${encodeURIComponent(String(runKey))}/remotelink`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ object: { url, title: `Evidencia: ${name}`.slice(0, 255) } })
+        }).catch(() => {});
+      }
+      addNotification({ type: 'success', title: 'Enlace agregado como evidencia', description: name });
+    } catch (err) {
+      addNotification({ type: 'error', title: 'No se guardó el enlace', description: err?.message || String(err) });
+    }
+  };
+
   const handleDeleteEvidence = async (testId, attachmentId, index, iterId) => {
     const testItem = cycleTests.find(t => String(t.id) === String(testId));
-    await invoke('deleteAttachment', { attachmentId });
+    // v6.3.9: an external link is not a Jira attachment: only the run's list changes.
+    if (!String(attachmentId || '').startsWith('link-')) await invoke('deleteAttachment', { attachmentId });
     
     let currentTest = cycleTests.find(t => String(t.id) === String(testId));
     if (!currentTest) return;
@@ -9045,7 +9083,7 @@ Then el sistema valida la identidad.
 
   const renderExecutionTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando módulo de Execution..." />}>
-      <ExecutionView ctx={{ newDesign, selectedProjectId, handleSaveRunFields, handleCreateIssue, folders, testCases, _uid, _uname, addNotification, availableEnvironments, bugKeyInput, calcScheduleDays, cycleScheduleForm, cycleTests, deferredExecutionSearch, doLinkBug, handleUnlinkBug, projectConfig, askArex, arexSignal, setArexReview, execFolderFilter, execTesterFilter, execTesterFilterSource, executionChecked, executionCurrentPage, executionPageSize, executionSearchQuery, executionSortBy, executionStatusFilter, executionTestDetails, expandedExecutionTest, filteredTestCycles, findTc, folderPaths, formatScenarioHtml, formatShortDateEs, getExecVal, getStatusColor, getStatusTextColor, groupByFolder, groupToolBtnStyle, handleAddIteration, handleCaptureScreen, handleCreateBug, handleCreateIssue, handleCycleSelect, handleDeleteEvidence, handleDeleteIteration, handleIterationChange, handleOpenQrCapture, handlePreviewEvidence, handleRenameEvidence, handleRunTest, handleStopExecution, handleToggleExecutionTest, handleUpdateTestStatus, handleUploadEvidence, isAdmin, isCycleInPlan, isFolderSidebarVisible, isLoadingCycleTests, isResizing, isTestMine, isTestUnassigned, linkingBugTestId, matchesFolder, matchesTester, mergeIterationsPreservingLocal, myAccountId, openAssignModal, perCycleCacheRef, planCyclesSummary, planScheduleForm, renderGroupToolbar, renderGroupedList, runningTests, selectedCycle, selectedPlanId, setActiveTab, setBugKeyInput, setCycleTests, setExecFolderFilter, setExecTesterFilter, setExecTesterFilterSource, setExecutionChecked, setExecutionCurrentPage, setExecutionPageSize, setExecutionSearchQuery, setExecutionSortBy, setExecutionStatusFilter, setExpandedExecutionTest, setIsResizing, setLinkingBugTestId, setRefreshTrigger, setSelectedBug, setSelectedCycle, setSelectedPlanId, sidebarWidth, testCycles, testPlans, toggleFolderSidebar }} />
+      <ExecutionView ctx={{ newDesign, selectedProjectId, handleSaveRunFields, handleCreateIssue, folders, testCases, _uid, _uname, addNotification, availableEnvironments, bugKeyInput, calcScheduleDays, cycleScheduleForm, cycleTests, deferredExecutionSearch, doLinkBug, handleUnlinkBug, projectConfig, askArex, arexSignal, setArexReview, execFolderFilter, execTesterFilter, execTesterFilterSource, executionChecked, executionCurrentPage, executionPageSize, executionSearchQuery, executionSortBy, executionStatusFilter, executionTestDetails, expandedExecutionTest, filteredTestCycles, findTc, folderPaths, formatScenarioHtml, formatShortDateEs, getExecVal, getStatusColor, getStatusTextColor, groupByFolder, groupToolBtnStyle, handleAddIteration, handleCaptureScreen, handleCreateBug, handleCreateIssue, handleCycleSelect, handleDeleteEvidence, handleAddEvidenceLink, handleDeleteIteration, handleIterationChange, handleOpenQrCapture, handlePreviewEvidence, handleRenameEvidence, handleRunTest, handleStopExecution, handleToggleExecutionTest, handleUpdateTestStatus, handleUploadEvidence, isAdmin, isCycleInPlan, isFolderSidebarVisible, isLoadingCycleTests, isResizing, isTestMine, isTestUnassigned, linkingBugTestId, matchesFolder, matchesTester, mergeIterationsPreservingLocal, myAccountId, openAssignModal, perCycleCacheRef, planCyclesSummary, planScheduleForm, renderGroupToolbar, renderGroupedList, runningTests, selectedCycle, selectedPlanId, setActiveTab, setBugKeyInput, setCycleTests, setExecFolderFilter, setExecTesterFilter, setExecTesterFilterSource, setExecutionChecked, setExecutionCurrentPage, setExecutionPageSize, setExecutionSearchQuery, setExecutionSortBy, setExecutionStatusFilter, setExpandedExecutionTest, setIsResizing, setLinkingBugTestId, setRefreshTrigger, setSelectedBug, setSelectedCycle, setSelectedPlanId, sidebarWidth, testCycles, testPlans, toggleFolderSidebar }} />
     </Suspense>
   );
 
