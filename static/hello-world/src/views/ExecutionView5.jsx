@@ -24,8 +24,8 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const day = (v) => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
 const short = (v) => { const d = day(v); return d ? `${d.getDate()} ${MONTHS[d.getMonth()]}` : ''; };
-const TONE = { Passed: 'success', Failed: 'danger', Blocked: 'warning', 'In Progress': 'info', 'Not Run': 'neutral' };
-const LABEL = { Passed: 'PASSED', Failed: 'FAILED', Blocked: 'BLOCKED', 'In Progress': 'EN PROGRESO', 'Not Run': 'SIN EJECUTAR' };
+const TONE = { Passed: 'success', Failed: 'danger', Blocked: 'warning', 'Not Run': 'neutral' };
+const LABEL = { Passed: 'PASSED', Failed: 'FAILED', Blocked: 'BLOCKED', 'Not Run': 'SIN EJECUTAR' };
 const STEP_LABEL = { Passed: 'Pass', Failed: 'Fail', Blocked: 'Block' };
 const nameOf = (u) => (u && typeof u === 'object' ? (u.displayName || '') : '');
 const initials = (full) => { const p = String(full || '').trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[1][0]}.` : (p[0] || '—'); };
@@ -112,7 +112,7 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
   useEffect(() => { setComment(test.comment || ''); }, [test.id, test.comment]);
 
   const st = normalizeUiStatus(test.status);
-  const running = !!runningTests[test.id] || st === 'In Progress';
+  const running = !!runningTests[test.id];
   // v4.50.0: a closed cycle keeps its results frozen as evidence; no new runs start there.
   const cycleClosure = closureOf(ctx.selectedCycle);
   const closedTitle = cycleClosure ? `Ciclo ${CLOSURE_REASONS[cycleClosure.reason].label.toLowerCase()}: sus resultados quedan como evidencia. Reábrelo en Planeación para ejecutar.` : '';
@@ -553,7 +553,6 @@ export default function ExecutionView5({ ctx, d }) {
     { id: 'Passed', label: 'Passed', n: counts.passed },
     { id: 'Failed', label: 'Failed', n: counts.failed },
     { id: 'Blocked', label: 'Blocked', n: counts.blocked },
-    { id: 'In Progress', label: 'En progreso', n: counts.inProgress },
     { id: 'Not Run', label: 'Sin ejecutar', n: counts.notRun }
   ];
 
@@ -694,7 +693,7 @@ export default function ExecutionView5({ ctx, d }) {
                 <tbody>
                   {(() => {
                     const row = (t) => {
-                      const st = runningTests[t.id] ? 'In Progress' : normalizeUiStatus(t.status);
+                      const st = normalizeUiStatus(t.status);
                       const tc = findTc(t.testCaseKey || t.key) || findTc(t.id) || {};
                       const isOpen = String(expandedExecutionTest) === String(t.id);
                       return (
@@ -760,7 +759,7 @@ export default function ExecutionView5({ ctx, d }) {
       {modalTest && (
         <ExecCasePanel5
           ctx={{ ...ctx, router }}
-          test={runningTests[modalTest.id] ? { ...modalTest, status: 'In Progress' } : modalTest}
+          test={modalTest}
           details={executionTestDetails[modalTest.id]}
           nav={nav}
           onClose={() => setExpandedExecutionTest(null)}

@@ -52,7 +52,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '6.4.1'}`;
+const APP_VERSION = `v${packageJson.version || '6.5.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -8144,7 +8144,6 @@ Then el sistema valida la identidad.
       case 'Passed': return 'var(--success-bg, #DCFFF1)';
       case 'Failed': return 'var(--danger-bg, #FFEBE6)';
       case 'Blocked': return '#FFF0B3';
-      case 'In Progress': return '#DEEBFF';
       case 'Not Run':
       default: return '#F1F2F4';
     }
@@ -8156,7 +8155,6 @@ Then el sistema valida la identidad.
       case 'Passed': return 'var(--success-color, #216E4E)';
       case 'Failed': return 'var(--danger-color, #BF2600)';
       case 'Blocked': return '#172B4D'; 
-      case 'In Progress': return '#0747A6';
       case 'Not Run':
       default: return '#44546F'; 
     }
@@ -8680,9 +8678,8 @@ Then el sistema valida la identidad.
 
               const isRunning = !!runningTests[testId];
               const localHasMoreIters = (Array.isArray(t.iterations) ? t.iterations.length : 0) > (Array.isArray(fullExec?.iterations) ? fullExec.iterations.length : 0);
-              const preservedStatus = isRunning
-                ? 'In Progress'
-                : (localHasMoreIters && t.status ? t.status : (fullExec?.status || t.status));
+              // v6.5.0: the status never becomes "In Progress" while a test runs (Jira has no such state).
+              const preservedStatus = (localHasMoreIters && t.status ? t.status : (fullExec?.status || t.status));
 
               return {
                 ...t,

@@ -16,9 +16,9 @@ const fmtDate = (v) => {
   const d = v ? new Date(v) : null;
   return d && !Number.isNaN(d.getTime()) ? `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}` : '—';
 };
-const TONE = { Passed: 'success', Failed: 'danger', Blocked: 'warning', 'In Progress': 'info', 'Not Run': 'neutral' };
-const LABEL = { Passed: 'PASSED', Failed: 'FAILED', Blocked: 'BLOCKED', 'In Progress': 'EN CURSO', 'Not Run': 'SIN EJECUTAR' };
-const TREND_COLOR = { Passed: '#1F845A', Failed: '#C9372C', Blocked: '#E2B203', 'In Progress': '#0C66E4', 'Not Run': '#DCDFE4' };
+const TONE = { Passed: 'success', Failed: 'danger', Blocked: 'warning', 'Not Run': 'neutral' };
+const LABEL = { Passed: 'PASSED', Failed: 'FAILED', Blocked: 'BLOCKED', 'Not Run': 'SIN EJECUTAR' };
+const TREND_COLOR = { Passed: '#1F845A', Failed: '#C9372C', Blocked: '#E2B203', 'Not Run': '#DCDFE4' };
 const nameOf = (u) => (u && typeof u === 'object' ? (u.displayName || '') : (u ? String(u) : ''));
 
 export default function CaseHistory5({ history, cycles, plans, onOpenRun, onOpenBug }) {
@@ -105,7 +105,7 @@ export default function CaseHistory5({ history, cycles, plans, onOpenRun, onOpen
           </select>
           <select className="tp5-select" aria-label="Filtrar por resultado" value={resultFilter} onChange={e => setResultFilter(e.target.value)}>
             <option value="ALL">Todos los resultados</option>
-            {['Passed', 'Failed', 'Blocked', 'In Progress', 'Not Run'].map(s => <option key={s} value={s}>{s === 'Not Run' ? 'Sin ejecutar' : s === 'In Progress' ? 'En curso' : s}</option>)}
+            {['Passed', 'Failed', 'Blocked', 'Not Run'].map(s => <option key={s} value={s}>{s === 'Not Run' ? 'Sin ejecutar' : s}</option>)}
           </select>
         </span>
       </div>

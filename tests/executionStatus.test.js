@@ -24,7 +24,7 @@ test('calculateOverallStatus keeps the historical rules', () => {
   assert.equal(calculateOverallStatus([{ status: 'Pass' }, { status: 'Passed' }]), 'Passed');
   assert.equal(calculateOverallStatus([{ status: 'Passed' }, { status: 'Fail' }]), 'Failed');
   assert.equal(calculateOverallStatus([{ status: 'Passed' }, { status: 'Blocked' }]), 'Blocked');
-  assert.equal(calculateOverallStatus([{ status: 'Passed' }, { status: 'Not Run' }]), 'In Progress');
+  assert.equal(calculateOverallStatus([{ status: 'Passed' }, { status: 'Not Run' }]), 'Not Run', 'partial iterations are NOT "In Progress" (Jira has no such state)');
   assert.equal(calculateOverallStatus([{}, { status: 'TODO' }]), 'Not Run');
 });
 
@@ -56,11 +56,11 @@ test('a result coming from the iterations still wins', () => {
 });
 
 test('previous behaviour is kept when nothing was chosen by hand', () => {
-  // Running with nothing decided → In Progress.
+  // v6.5.0: running with nothing decided keeps Not Run ("In Progress" no longer exists).
   assert.equal(resolveStatusAfterIterationChange({
     previousIterations: notRunIter, nextIterations: notRunIter, currentStatus: 'Not Run', isRunning: true
-  }), 'In Progress');
-  // Stop with nothing executed → back to Not Run.
+  }), 'Not Run');
+  // An old saved "In Progress" counts as Not Run; Stop with nothing executed → Not Run.
   assert.equal(resolveStatusAfterIterationChange({
     previousIterations: notRunIter, nextIterations: notRunIter,
     currentStatus: 'In Progress', isRunning: false, isStopping: true
@@ -80,4 +80,16 @@ test('App.js uses the shared rule and updates the per-cycle cache when a status 
   assert.match(handler, /applyTestPatch\(testId/);
   const stop = app.slice(app.indexOf('const handleStopExecution'), app.indexOf('const handleTakeover'));
   assert.match(stop, /resolveStatusAfterIterationChange\(/);
+});
+
+test('v6.5.0: no path produces "In Progress" any more', () => {
+  const half = [{ status: 'Passed' }, { status: 'Not Run' }];
+  // Play pressed, nothing decided: the saved status does not move.
+  assert.equal(resolveStatusAfterIterationChange({
+    previousIterations: half, nextIterations: half, currentStatus: 'Not Run', isRunning: true
+  }), 'Not Run');
+  // A stale saved "In Progress" is read as Not Run, not kept.
+  assert.equal(resolveStatusAfterIterationChange({
+    previousIterations: half, nextIterations: half, currentStatus: 'In Progress', isRunning: true
+  }), 'Not Run');
 });

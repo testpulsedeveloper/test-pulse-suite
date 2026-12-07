@@ -552,11 +552,6 @@ export const AtlaskitStatusLozenge = ({ status, style = {} }) => {
     bg = '#FFF0B3';
     color = '#172B4D';
     border = '#FFE380';
-  } else if (norm === 'In Progress') {
-    label = 'IN PROGRESS';
-    bg = '#DEEBFF';
-    color = '#0747A6';
-    border = '#B2D4FF';
   } else {
     label = 'NOT RUN';
     bg = '#F1F2F4';

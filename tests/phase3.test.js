@@ -227,7 +227,9 @@ test('3.6 Observability — computePercentiles accurately calculates p50, p95, a
 test('Core Helpers — normalizeJiraStatus, ensureValidAdf and dedupeEvidences', () => {
   assert.equal(normalizeJiraStatus('Exitosa'), 'Passed');
   assert.equal(normalizeJiraStatus('Fallido'), 'Failed');
-  assert.equal(normalizeJiraStatus('En Curso'), 'In Progress');
+  // v6.5.0: Jira's Test Run workflow has no "In Progress"; those words now mean Not Run.
+  assert.equal(normalizeJiraStatus('En Curso'), 'Not Run');
+  assert.equal(normalizeJiraStatus('In Progress'), 'Not Run');
 
   const adf = ensureValidAdf('Hola Mundo QA');
   assert.equal(adf.type, 'doc');

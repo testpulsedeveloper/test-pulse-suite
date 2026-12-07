@@ -177,7 +177,6 @@ export default function ExecutionView({ ctx }) {
     const isPassed = s => normalizeUiStatus(s) === 'Passed';
     const isFailed = s => normalizeUiStatus(s) === 'Failed';
     const isBlocked = s => normalizeUiStatus(s) === 'Blocked';
-    const isInProgress = s => normalizeUiStatus(s) === 'In Progress';
     const isNotRun = s => normalizeUiStatus(s) === 'Not Run';
 
     // Deduplicate cycleTests strictly to guarantee zero duplicate artifacts
@@ -204,14 +203,13 @@ export default function ExecutionView({ ctx }) {
     const passedCount = deduplicatedCycleTests.filter(t => isPassed(t.status)).length;
     const failedCount = deduplicatedCycleTests.filter(t => isFailed(t.status)).length;
     const blockedCount = deduplicatedCycleTests.filter(t => isBlocked(t.status)).length;
-    const inProgressCount = deduplicatedCycleTests.filter(t => isInProgress(t.status)).length;
     const notRunCount = deduplicatedCycleTests.filter(t => isNotRun(t.status)).length;
-    const executedCount = passedCount + failedCount + blockedCount + inProgressCount;
+    const executedCount = passedCount + failedCount + blockedCount;
     const completionRate = totalInCycle > 0 ? Math.round(((passedCount + failedCount + blockedCount) / totalInCycle) * 100) : 0;
 
     // Breakdown of Manual vs Automated cases and execution progress in the active cycle
     const isCycleTestAuto = t => getExecVal(t).includes('auto') || t?.isAutomated === true || String(t?.testType || '').toLowerCase().includes('auto');
-    const isCycleTestExecuted = t => isPassed(t.status) || isFailed(t.status) || isBlocked(t.status) || isInProgress(t.status);
+    const isCycleTestExecuted = t => isPassed(t.status) || isFailed(t.status) || isBlocked(t.status);
     const autoCycleTests = deduplicatedCycleTests.filter(isCycleTestAuto);
     const manualCycleTests = deduplicatedCycleTests.filter(t => !isCycleTestAuto(t));
     const autoTotalCount = autoCycleTests.length;
@@ -224,7 +222,6 @@ export default function ExecutionView({ ctx }) {
     const passedPct = totalInCycle > 0 ? ((passedCount / totalInCycle) * 100).toFixed(1) : '0';
     const failedPct = totalInCycle > 0 ? ((failedCount / totalInCycle) * 100).toFixed(1) : '0';
     const blockedPct = totalInCycle > 0 ? ((blockedCount / totalInCycle) * 100).toFixed(1) : '0';
-    const inProgressPct = totalInCycle > 0 ? ((inProgressCount / totalInCycle) * 100).toFixed(1) : '0';
     const notRunPct = totalInCycle > 0 ? ((notRunCount / totalInCycle) * 100).toFixed(1) : '0';
 
     // Tester + folder scope (applied before status/search). "Mine" falls back to all when it came from the
@@ -240,7 +237,6 @@ export default function ExecutionView({ ctx }) {
       passed: scopedTests.filter(t => isPassed(t.status)).length,
       failed: scopedTests.filter(t => isFailed(t.status)).length,
       blocked: scopedTests.filter(t => isBlocked(t.status)).length,
-      inProgress: scopedTests.filter(t => isInProgress(t.status)).length,
       notRun: scopedTests.filter(t => isNotRun(t.status)).length
     };
     const testerOptions = (() => {
@@ -262,7 +258,6 @@ export default function ExecutionView({ ctx }) {
         if (executionStatusFilter === 'Passed' && !isPassed(test.status)) return false;
         if (executionStatusFilter === 'Failed' && !isFailed(test.status)) return false;
         if (executionStatusFilter === 'Blocked' && !isBlocked(test.status)) return false;
-        if (executionStatusFilter === 'In Progress' && !isInProgress(test.status)) return false;
         if (executionStatusFilter === 'Not Run' && !isNotRun(test.status)) return false;
       }
 
@@ -291,7 +286,7 @@ export default function ExecutionView({ ctx }) {
           return keyB.localeCompare(keyA, undefined, { numeric: true });
         }
         if (executionSortBy === 'status') {
-          const getRank = s => isFailed(s) ? 1 : (isBlocked(s) ? 2 : (isInProgress(s) ? 3 : (isNotRun(s) ? 4 : 5)));
+          const getRank = s => isFailed(s) ? 1 : (isBlocked(s) ? 2 : (isNotRun(s) ? 3 : 4));
           return getRank(a.status) - getRank(b.status);
         }
         if (executionSortBy === 'summary') {
@@ -463,7 +458,7 @@ export default function ExecutionView({ ctx }) {
         <ExecutionView5
           ctx={{ ...ctx, clearPersistentCache, queryClient }}
           d={{
-            counts: { total: totalInCycle, passed: passedCount, failed: failedCount, blocked: blockedCount, inProgress: inProgressCount, notRun: notRunCount, executed: passedCount + failedCount + blockedCount },
+            counts: { total: totalInCycle, passed: passedCount, failed: failedCount, blocked: blockedCount, notRun: notRunCount, executed: passedCount + failedCount + blockedCount },
             deduplicatedCycleTests, filteredTests, paginatedTests, totalPages, safeCurrentPage, testerOptions, sidebarCycles,
             cycleSched, cycleRemainingDays: Math.max(0, cycleTotalBizDays - cycleElapsedDays),
             manualTotalCount, autoTotalCount, handleReprocessAutomation, reprocessingAutomation
@@ -1462,20 +1457,6 @@ export default function ExecutionView({ ctx }) {
                           Blocked {isLoadingCycleTests ? '(...)' : `(${pill.blocked})`}
                         </button>
                         <button
-                          onClick={() => { setExecutionStatusFilter('In Progress'); setExecutionCurrentPage(1); }}
-                          className={`execution-status-pill ${executionStatusFilter === 'In Progress' ? 'active' : ''}`}
-                          style={{
-                            background: '#DEEBFF',
-                            color: '#0055CC',
-                            border: '1px solid #85B8FF',
-                            fontWeight: executionStatusFilter === 'In Progress' ? 800 : 700,
-                            boxShadow: executionStatusFilter === 'In Progress' ? '0 0 0 2px #FFFFFF, 0 0 0 4px #0055CC' : '0 1px 2px rgba(9, 30, 66, 0.08)',
-                            transform: executionStatusFilter === 'In Progress' ? 'translateY(-1px)' : 'none'
-                          }}
-                        >
-                          In Progress {isLoadingCycleTests ? '(...)' : `(${pill.inProgress})`}
-                        </button>
-                        <button
                           onClick={() => { setExecutionStatusFilter('Not Run'); setExecutionCurrentPage(1); }}
                           className={`execution-status-pill ${executionStatusFilter === 'Not Run' ? 'active' : ''}`}
                           style={{
@@ -1626,7 +1607,6 @@ export default function ExecutionView({ ctx }) {
                       if (isPassed(test.status)) cardStatusClass = 'is-passed';
                       else if (isFailed(test.status)) cardStatusClass = 'is-failed';
                       else if (isBlocked(test.status)) cardStatusClass = 'is-blocked';
-                      else if (isInProgress(test.status)) cardStatusClass = 'is-inprogress';
 
                       return (
                         <div
@@ -1827,7 +1807,7 @@ export default function ExecutionView({ ctx }) {
                               {/* Status Lozenge Selector */}
                               <select
                                 className="status-badge"
-                                value={isPassed(test.status) ? 'Passed' : (isFailed(test.status) ? 'Failed' : (isBlocked(test.status) ? 'Blocked' : (isInProgress(test.status) ? 'In Progress' : 'Not Run')))}
+                                value={isPassed(test.status) ? 'Passed' : (isFailed(test.status) ? 'Failed' : (isBlocked(test.status) ? 'Blocked' : 'Not Run'))}
                                 onChange={(e) => handleUpdateTestStatus(test.id, e.target.value)}
                                 disabled={!runningTests[test.id]}
                                 style={{
@@ -1836,8 +1816,7 @@ export default function ExecutionView({ ctx }) {
                                   border: `1px solid ${
                                     isPassed(test.status) ? '#A3FAD0' :
                                     isFailed(test.status) ? '#FFBDAD' :
-                                    isBlocked(test.status) ? '#FFE380' :
-                                    isInProgress(test.status) ? '#B2D4FF' : '#DCDFE4'
+                                    isBlocked(test.status) ? '#FFE380' : '#DCDFE4'
                                   }`,
                                   cursor: !runningTests[test.id] ? 'not-allowed' : 'pointer',
                                   opacity: !runningTests[test.id] ? 0.75 : 1,
@@ -1853,7 +1832,6 @@ export default function ExecutionView({ ctx }) {
                                 }}
                               >
                                 <option value="Not Run" style={{ backgroundColor: '#FFFFFF', color: '#172B4D' }}>Not Run</option>
-                                <option value="In Progress" style={{ backgroundColor: '#DEEBFF', color: '#0747A6' }}>In Progress</option>
                                 <option value="Passed" style={{ backgroundColor: '#DCFFF1', color: '#216E4E' }}>Passed</option>
                                 <option value="Failed" style={{ backgroundColor: '#FFEBE6', color: '#BF2600' }}>Failed</option>
                                 <option value="Blocked" style={{ backgroundColor: '#FFF0B3', color: '#172B4D' }}>Blocked</option>
@@ -2101,7 +2079,7 @@ export default function ExecutionView({ ctx }) {
                                 {/* General Status Selector */}
                                 <select
                                   className="status-badge"
-                                  value={isPassed(modalTest.status) ? 'Passed' : (isFailed(modalTest.status) ? 'Failed' : (isBlocked(modalTest.status) ? 'Blocked' : (isInProgress(modalTest.status) ? 'In Progress' : 'Not Run')))}
+                                  value={isPassed(modalTest.status) ? 'Passed' : (isFailed(modalTest.status) ? 'Failed' : (isBlocked(modalTest.status) ? 'Blocked' : 'Not Run'))}
                                   onChange={(e) => handleUpdateTestStatus(modalTest.id, e.target.value)}
                                   disabled={!isTestRunning}
                                   style={{
@@ -2110,8 +2088,7 @@ export default function ExecutionView({ ctx }) {
                                     border: `1px solid ${
                                       isPassed(modalTest.status) ? '#A3FAD0' :
                                       isFailed(modalTest.status) ? '#FFBDAD' :
-                                      isBlocked(modalTest.status) ? '#FFE380' :
-                                      isInProgress(modalTest.status) ? '#B2D4FF' : '#DCDFE4'
+                                      isBlocked(modalTest.status) ? '#FFE380' : '#DCDFE4'
                                     }`,
                                     cursor: !isTestRunning ? 'not-allowed' : 'pointer',
                                     opacity: !isTestRunning ? 0.75 : 1,
@@ -2127,8 +2104,7 @@ export default function ExecutionView({ ctx }) {
                                   }}
                                 >
                                   <option value="Not Run" style={{ backgroundColor: '#FFFFFF', color: '#172B4D' }}>Not Run</option>
-                                  <option value="In Progress" style={{ backgroundColor: '#DEEBFF', color: '#0747A6' }}>In Progress</option>
-                                  <option value="Passed" style={{ backgroundColor: '#DCFFF1', color: '#216E4E' }}>Passed</option>
+                                    <option value="Passed" style={{ backgroundColor: '#DCFFF1', color: '#216E4E' }}>Passed</option>
                                   <option value="Failed" style={{ backgroundColor: '#FFEBE6', color: '#BF2600' }}>Failed</option>
                                   <option value="Blocked" style={{ backgroundColor: '#FFF0B3', color: '#172B4D' }}>Blocked</option>
                                 </select>
@@ -3015,11 +2991,10 @@ export default function ExecutionView({ ctx }) {
                                                 const iterPass = isPassed(iter.status);
                                                 const iterFail = isFailed(iter.status);
                                                 const iterBlock = isBlocked(iter.status);
-                                                const iterInProg = isInProgress(iter.status);
-                                                const selectBorder = iterPass ? '#6EE7B7' : iterFail ? '#FDA4AF' : iterBlock ? '#FCD34D' : iterInProg ? '#85B8FF' : '#CBD5E1';
-                                                const selectBg = iterPass ? '#ECFDF5' : iterFail ? '#FFF1F2' : iterBlock ? '#FFFBEB' : iterInProg ? '#DEEBFF' : '#F8FAFC';
-                                                const selectColor = iterPass ? '#065F46' : iterFail ? '#9F1239' : iterBlock ? '#92400E' : iterInProg ? '#0747A6' : '#334155';
-                                                const chevronColor = iterPass ? '#047857' : iterFail ? '#BE123C' : iterBlock ? '#B45309' : iterInProg ? '#0055CC' : '#64748B';
+                                                const selectBorder = iterPass ? '#6EE7B7' : iterFail ? '#FDA4AF' : iterBlock ? '#FCD34D' : '#CBD5E1';
+                                                const selectBg = iterPass ? '#ECFDF5' : iterFail ? '#FFF1F2' : iterBlock ? '#FFFBEB' : '#F8FAFC';
+                                                const selectColor = iterPass ? '#065F46' : iterFail ? '#9F1239' : iterBlock ? '#92400E' : '#334155';
+                                                const chevronColor = iterPass ? '#047857' : iterFail ? '#BE123C' : iterBlock ? '#B45309' : '#64748B';
                                                 const iterEvs = Array.isArray(iter.evidences) ? iter.evidences : [];
 
                                                 return (

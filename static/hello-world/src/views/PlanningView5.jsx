@@ -27,8 +27,8 @@ const range = (a, b, withYear) => {
   if (!s || !e) return 'Sin fechas';
   return `${s.getDate()} ${MONTHS[s.getMonth()]} – ${e.getDate()} ${MONTHS[e.getMonth()]}${withYear ? ` ${e.getFullYear()}` : ''}`;
 };
-const STATUS_TONE = { Passed: 'success', Failed: 'danger', Blocked: 'warning', 'In Progress': 'info', 'Not Run': 'neutral' };
-const STATUS_LABEL = { Passed: 'PASSED', Failed: 'FAILED', Blocked: 'BLOCKED', 'In Progress': 'EN CURSO', 'Not Run': 'SIN EJECUTAR' };
+const STATUS_TONE = { Passed: 'success', Failed: 'danger', Blocked: 'warning', 'Not Run': 'neutral' };
+const STATUS_LABEL = { Passed: 'PASSED', Failed: 'FAILED', Blocked: 'BLOCKED', 'Not Run': 'SIN EJECUTAR' };
 const LIGHT_TONE = { ok: 'success', risk: 'warning', late: 'danger', none: 'neutral' };
 const holidayLabel = (h) => {
   const d = parseDay(typeof h === 'string' ? h : h?.date);

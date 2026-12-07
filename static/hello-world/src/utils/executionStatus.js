@@ -14,7 +14,7 @@
  *      the tester decided it step by step.
  *   2. Otherwise, if the current status is a final result the tester chose by hand (it does not
  *      come from the iterations), keep it.
- *   3. Otherwise behave as before: "In Progress" while the execution is running, and the value
+ *   3. Otherwise the value
  *      calculated from the iterations when it is not.
  *
  * This file has no imports so it can be unit-tested with plain Node (tests/executionStatus.test.js).
@@ -38,15 +38,15 @@ const canonical = (status) => {
   if (s === 'pass' || s === 'passed') return 'Passed';
   if (s === 'fail' || s === 'failed') return 'Failed';
   if (s === 'block' || s === 'blocked') return 'Blocked';
-  if (s === 'in progress') return 'In Progress';
-  if (!s || NOT_RUN_VALUES.map(v => v.toLowerCase()).includes(s)) return 'Not Run';
+  // v6.5.0: a saved "In Progress" (old data) now means Not Run.
+  if (!s || s === 'in progress' || NOT_RUN_VALUES.map(v => v.toLowerCase()).includes(s)) return 'Not Run';
   return status;
 };
 
 /**
  * Overall status derived ONLY from the iterations (same rules Test Pulse has always used):
  * any Failed → Failed, else any Blocked → Blocked, all Passed → Passed, none executed → Not Run,
- * otherwise In Progress.
+ * otherwise Not Run (v6.5.0: "In Progress" no longer exists, Jira has no such status).
  *
  * @param {Array<{status?: string}>} iterations
  * @param {string} [fallbackStatus='Not Run'] - Returned when there are no iterations.
@@ -59,7 +59,7 @@ export function calculateOverallStatus(iterations, fallbackStatus = 'Not Run') {
   if (statuses.includes('Blocked')) return 'Blocked';
   if (statuses.every(s => s === 'Passed')) return 'Passed';
   if (statuses.every(s => s === 'Not Run')) return 'Not Run';
-  return 'In Progress';
+  return 'Not Run';
 }
 
 /**
@@ -72,7 +72,7 @@ export function calculateOverallStatus(iterations, fallbackStatus = 'Not Run') {
  * @param {string}  params.currentStatus      - Overall status before the change.
  * @param {boolean} params.isRunning          - True while the execution timer (Play) is active.
  * @param {boolean} [params.isStopping=false] - True when the tester presses Stop: an execution
- *                                              left "In Progress" with nothing executed goes back
+ *                                              left with nothing executed goes back
  *                                              to the value calculated from the iterations.
  * @returns {string}
  */
@@ -96,9 +96,10 @@ export function resolveStatusAfterIterationChange({
     calculateOverallStatus(previousIterations) !== current;
   if (chosenByHand) return currentStatus;
 
-  // 3. Previous behaviour.
+  // 3. Pressing Stop follows the iterations. v6.5.0: while the execution runs (Play) the status
+  //    does NOT change: "running" is only a timer on screen, never a saved result (`isRunning` is
+  //    kept in the signature so callers do not change).
   if (isStopping) return calculated;
-  if (isRunning) return 'In Progress';
   // Editing a field of a not-yet-executed iteration must not wipe an existing status.
   return calculated === 'Not Run' && current !== 'Not Run' ? currentStatus : calculated;
 }

@@ -53,7 +53,7 @@ export const AUTOMATION_TOOLS = Object.freeze([
   { name: 'UFT', aliases: ['uft', 'qtp', 'micro focus uft', 'opentext uft'] }
 ]);
 
-const VALID_RUN_STATUSES = new Set(['Passed', 'Failed', 'Blocked', 'In Progress', 'Not Run']);
+const VALID_RUN_STATUSES = new Set(['Passed', 'Failed', 'Blocked', 'Not Run']);
 const VALID_ITERATION_STATUSES = new Set(['Passed', 'Failed', 'Blocked', 'Not Run']);
 
 /** Lower-case, accent-free, single-spaced copy of a string, for tolerant comparisons. */

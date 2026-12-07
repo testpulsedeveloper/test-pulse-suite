@@ -108,18 +108,18 @@ export function normalizeJiraStatus(status) {
     'detenido', 'detenida', 'pausado', 'pausada', 'on hold', 'hold', 'detener', 'bloq'
   ].includes(s)) return 'Blocked';
 
-  // 4. IN PROGRESS / EN CURSO / EN PROGRESO / TESTING
-  if ([
-    'in progress', 'en curso', 'en progreso', 'running', 'en desarrollo', 'en pruebas',
-    'en ejecucion', 'en revision', 'testing', 'qa', 'in review', 'ejecutando',
-    'en proceso', 'work in progress', 'wip'
-  ].includes(s)) return 'In Progress';
+  // 4. (v6.5.0) There is no "In Progress" result: Jira's Test Run workflow has no such status.
+  //    Those words now fall through to 'Not Run' below, which also cleans old saved data.
 
   // 5. NOT RUN / TO DO / POR HACER / PENDIENTE / ABIERTO
   if ([
     'not run', 'to do', 'por hacer', 'pendiente', 'abierto', 'open', 'backlog',
     'nuevo', 'new', 'sin ejecutar', 'none', 'unexecuted', 'draft', 'borrador',
-    'por probar', 'to test', 'untested'
+    'por probar', 'to test', 'untested',
+    // v6.5.0: "in progress" words are not a result any more (Jira has no such status).
+    'in progress', 'en curso', 'en progreso', 'running', 'en desarrollo', 'en pruebas',
+    'en ejecucion', 'en revision', 'testing', 'qa', 'in review', 'ejecutando',
+    'en proceso', 'work in progress', 'wip'
   ].includes(s)) return 'Not Run';
 
   return status;

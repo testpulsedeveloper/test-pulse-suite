@@ -25,11 +25,9 @@ export const normalizeUiStatus = (status) => {
     'blocked', 'block', 'bloqueado', 'bloqueada', 'bloqueo', 'impedido', 'impedida',
     'detenido', 'detenida', 'pausado', 'pausada', 'on hold', 'hold', 'detener', 'bloq'
   ].includes(s)) return 'Blocked';
-  if ([
-    'in progress', 'en curso', 'en progreso', 'running', 'en desarrollo', 'en pruebas',
-    'en ejecucion', 'en revision', 'testing', 'qa', 'in review', 'ejecutando',
-    'en proceso', 'work in progress', 'wip'
-  ].includes(s)) return 'In Progress';
+  // v6.5.0: there is no "In Progress" result. Jira's Test Run workflow has no such status, so a
+  // run is either Passed / Failed / Blocked or Not Run. Words that used to mean "in progress"
+  // ('en curso', 'running'…) fall through to 'Not Run' below, which also cleans old saved data.
   return 'Not Run';
 };
 
