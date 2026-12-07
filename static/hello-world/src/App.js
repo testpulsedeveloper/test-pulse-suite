@@ -52,7 +52,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '6.5.0'}`;
+const APP_VERSION = `v${packageJson.version || '6.5.1'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -6042,22 +6042,32 @@ Then el sistema valida la identidad.
     if (!testIds || testIds.length === 0 || !selectedProjectId) return;
     const targetFolderId = (folderId === '' || folderId === '__ROOT__') ? null : folderId;
     const idsArray = Array.from(testIds);
+    // Folder each case had before the move, to put it back if Jira does not save it (v6.5.1).
+    const previousFolders = new Map(testCases.filter(t => idsArray.includes(t.id)).map(t => [t.id, t.folderId]));
 
     // Optimistic UI update
     setTestCases(prev => prev.map(t => idsArray.includes(t.id) ? { ...t, folderId: targetFolderId } : t));
 
-    try {
-      await Promise.all(idsArray.map(id => invoke('linkTestToFolder', { testId: id, folderId: targetFolderId })));
-      addNotification({
-        type: 'success',
-        title: '📁 Casos reubicados',
-        description: `Se ${idsArray.length === 1 ? 'movió 1 caso' : `movieron ${idsArray.length} casos`} a ${folderName || (targetFolderId ? 'la carpeta' : 'Sin Carpeta (Raíz)')}.`
-      });
-    } catch (err) {
+    // allSettled (not all): one failed case must not hide which others were saved. Every case
+    // that fails goes back to its previous folder so the screen never shows a move that is not in Jira.
+    const results = await Promise.allSettled(idsArray.map(id => invoke('linkTestToFolder', { testId: id, folderId: targetFolderId })));
+    const failedIds = idsArray.filter((id, i) => results[i].status === 'rejected');
+    const savedCount = idsArray.length - failedIds.length;
+
+    if (failedIds.length > 0) {
+      setTestCases(prev => prev.map(t => failedIds.includes(t.id) ? { ...t, folderId: previousFolders.get(t.id) ?? null } : t));
+      const firstError = results.find(r => r.status === 'rejected')?.reason;
       addNotification({
         type: 'error',
         title: 'Error al mover casos',
-        description: err.message || String(err)
+        description: `${failedIds.length} de ${idsArray.length} casos no se movieron y volvieron a su carpeta anterior. ${firstError?.message || ''}`.trim()
+      });
+    }
+    if (savedCount > 0) {
+      addNotification({
+        type: 'success',
+        title: '📁 Casos reubicados',
+        description: `Se ${savedCount === 1 ? 'movió 1 caso' : `movieron ${savedCount} casos`} a ${folderName || (targetFolderId ? 'la carpeta' : 'Sin Carpeta (Raíz)')}.`
       });
     }
   };
@@ -6136,6 +6146,15 @@ Then el sistema valida la identidad.
         comment
       });
       if (res?.lockedAt) applyTestPatch(testId, () => ({ lockedAt: res.lockedAt }));
+      // v6.5.1: the result is saved by Test Pulse, but Jira's own status could not follow (for
+      // example the workflow has no transition to it). Say so instead of looking fully synced.
+      if (res && res.jiraStatusSynced === false) {
+        addNotification({
+          type: 'warning',
+          title: 'Guardado, pero Jira no cambió su estado',
+          description: `El resultado "${status}" quedó guardado en Test Pulse; el estado nativo del Test Run en Jira no pudo actualizarse.`
+        });
+      }
     } catch (e) {
       // The save failed: put back what the tester saw before choosing the status.
       if (previous) applyTestPatch(testId, () => previous);

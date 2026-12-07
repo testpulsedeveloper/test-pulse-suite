@@ -51,6 +51,14 @@ const KVS_TTL_HOURS = 26;
 // Calendar day used to decide whether a copy is still "today's".
 const CACHE_TIME_ZONE = 'America/Mexico_City';
 const VERSION_KEY = 'tpsc-version';
+// v6.5.1: time of the last HARD invalidation (refresh button, project configuration).
+const HARD_KEY = 'tpsc-hard';
+// v6.5.1: after an ordinary change (move/edit a case) a copy stays valid for this long. Without it,
+// a team editing cases all day invalidated the copy on every move and EVERY visitor reloaded the
+// 500-case pages from Jira (≈500 points each): 535 reloads / 211,000 points in one day, and a 429.
+// Now a copy is rebuilt at most once per GRACE_MS after changes; the person who made the change
+// already sees it on screen (optimistic update), the others see it within a few minutes.
+const GRACE_MS = 3 * 60_000;
 const PREFIX = 'tpsc:';
 
 /**
@@ -107,22 +115,31 @@ async function readVersion() {
 }
 
 /**
- * Invalidate EVERY shared copy at once. Called after any Test Pulse change to cases, folders
- * or requirements. Cheap: a single KVS write, no Jira call.
+ * Mark every shared copy as outdated. Called after any Test Pulse change to cases, folders or
+ * requirements. Cheap: a single KVS write, no Jira call.
+ *  - Ordinary change (default): copies younger than GRACE_MS keep being served, older ones reload.
+ *  - `hard: true` (refresh button, project configuration): every copy written before now is ignored.
  */
-export async function bumpSharedCacheVersion() {
-  await storage.set(VERSION_KEY, { v: Date.now() }).catch(() => {});
+export async function bumpSharedCacheVersion({ hard = false } = {}) {
+  const now = Date.now();
+  await storage.set(VERSION_KEY, { v: now }).catch(() => {});
+  if (hard) await storage.set(HARD_KEY, { t: now }).catch(() => {});
+}
+
+async function readHardTime() {
+  const h = await storage.get(HARD_KEY).catch(() => null);
+  return Number(h?.t) || 0;
 }
 
 /**
- * Same as bumpSharedCacheVersion, for the refresh BUTTON: ignored if the copies were already
- * invalidated less than `minGapMs` ago, so several people pressing refresh at once (or one
- * person pressing it repeatedly) cause a single reload from Jira. Returns true if it bumped.
+ * HARD invalidation for the refresh BUTTON: ignored if another hard invalidation happened less
+ * than `minGapMs` ago, so several people pressing refresh at once (or one person pressing it
+ * repeatedly) cause a single reload from Jira. Returns true if it invalidated.
  */
 export async function bumpSharedCacheVersionThrottled(minGapMs = 60_000) {
-  const current = await readVersion();
-  if (current && Date.now() - current < minGapMs) return false;
-  await bumpSharedCacheVersion();
+  const lastHard = await readHardTime();
+  if (lastHard && Date.now() - lastHard < minGapMs) return false;
+  await bumpSharedCacheVersion({ hard: true });
   return true;
 }
 
@@ -133,10 +150,14 @@ export async function bumpSharedCacheVersionThrottled(minGapMs = 60_000) {
 export async function readSharedCache(name, payload, freshness = { sameDay: true }) {
   try {
     const key = sharedCacheKey(name, payload);
-    const [meta, version] = await Promise.all([storage.get(key), readVersion()]);
+    const [meta, version, hardTime] = await Promise.all([storage.get(key), readVersion(), readHardTime()]);
     if (!meta || (!Array.isArray(meta.c) && !(meta.n > 0))) return undefined;
-    if (!isFresh(Number(meta.at || 0), freshness)) return undefined;
-    if (Number(meta.ver || 0) !== version) return undefined;
+    const writtenAt = Number(meta.at || 0);
+    if (!isFresh(writtenAt, freshness)) return undefined;
+    // A hard invalidation (refresh button, configuration) kills every older copy at once.
+    if (writtenAt < hardTime) return undefined;
+    // After an ordinary change the copy is still served for GRACE_MS, then rebuilt once.
+    if (Number(meta.ver || 0) !== version && Date.now() - writtenAt >= GRACE_MS) return undefined;
     // Small values live in the meta entry itself; big ones in `<key>#1…#n`.
     let chunks = meta.c;
     if (!chunks) {
@@ -179,3 +200,5 @@ export async function writeSharedCache(name, payload, value, versionAtStart) {
 
 /** Exposed for the resolver wrapper: version to tag a copy with before calling Jira. */
 export const currentSharedCacheVersion = readVersion;
+/** Exposed for tests. */
+export const SHARED_CACHE_GRACE_MS = GRACE_MS;

@@ -79,29 +79,35 @@ test('freshness is decided by the Mexico City calendar day', () => {
   assert.equal(sc.isFresh(0, { sameDay: true }, nextMorning), false);
 });
 
-test('the refresh button invalidates at most once per minute', async () => {
+test('the refresh button invalidates at most once per minute, even after ordinary changes', async () => {
   reset();
+  await sc.bumpSharedCacheVersion(); // an ordinary change must not block the refresh button
   assert.equal(await sc.bumpSharedCacheVersionThrottled(60_000), true);
   assert.equal(await sc.bumpSharedCacheVersionThrottled(60_000), false);
-  store.set('tpsc-version', { v: Date.now() - 2 * 60_000 });
+  store.set('tpsc-hard', { t: Date.now() - 2 * 60_000 });
   assert.equal(await sc.bumpSharedCacheVersionThrottled(60_000), true);
 });
 
-test('a change through Test Pulse invalidates every copy', async () => {
+test('an ordinary change keeps a young copy but rebuilds an older one', async () => {
+  reset();
+  await sc.writeSharedCache('getTestCases', payload, cases(2), await sc.currentSharedCacheVersion());
+  await sc.bumpSharedCacheVersion(); // someone moved a case
+  // Young copy (written just now): still served, so a team editing all day does not reload for everyone.
+  assert.deepEqual(await sc.readSharedCache('getTestCases', payload), cases(2));
+  // The same copy, older than the grace period: rebuilt from Jira.
+  const key = sc.sharedCacheKey('getTestCases', payload);
+  store.set(key, { ...store.get(key), at: Date.now() - sc.SHARED_CACHE_GRACE_MS - 1000 });
+  assert.equal(await sc.readSharedCache('getTestCases', payload), undefined);
+});
+
+test('a hard invalidation (refresh button / configuration) drops every copy at once', async () => {
   reset();
   await sc.writeSharedCache('getTestCases', payload, cases(2), await sc.currentSharedCacheVersion());
   await sc.writeSharedCache('getRequirements', payload, [{ key: 'DEMO-1' }], await sc.currentSharedCacheVersion());
-  await sc.bumpSharedCacheVersion();
+  await new Promise((r) => setTimeout(r, 5)); // the copies are strictly older than the invalidation
+  await sc.bumpSharedCacheVersion({ hard: true });
   assert.equal(await sc.readSharedCache('getTestCases', payload), undefined);
   assert.equal(await sc.readSharedCache('getRequirements', payload), undefined);
-});
-
-test('a copy tagged with a version older than the current one is stale', async () => {
-  reset();
-  const before = await sc.currentSharedCacheVersion();
-  await sc.bumpSharedCacheVersion(); // someone changed a case while Jira was answering
-  await sc.writeSharedCache('getTestCases', payload, cases(2), before);
-  assert.equal(await sc.readSharedCache('getTestCases', payload), undefined);
 });
 
 test('big values are split in chunks and read back; a missing chunk is a miss', async () => {

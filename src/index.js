@@ -617,6 +617,10 @@ const SHARED_CACHE_INVALIDATORS = new Set([
   'saveTestCase', 'saveTestCaseDetails', 'setConfig', 'saveBulkMapping'
 ]);
 
+// v6.5.1: changes that must show up for everyone at once (they change what the copies mean).
+// Every other invalidator only makes the copies rebuild after the grace period (see sharedCache.js).
+const SHARED_CACHE_HARD_INVALIDATORS = new Set(['setConfig', 'deleteTestCases', 'restoreFolders', 'restoreFolderVersion']);
+
 /** Run a resolver through the shared cache when it applies; otherwise just run it. */
 async function runWithSharedCache(name, fn, req, store) {
   const cfg = SHARED_CACHE_RESOLVERS[name];
@@ -633,7 +637,7 @@ async function runWithSharedCache(name, fn, req, store) {
     return result;
   }
   const result = await fn(req);
-  if (SHARED_CACHE_INVALIDATORS.has(name)) await bumpSharedCacheVersion();
+  if (SHARED_CACHE_INVALIDATORS.has(name)) await bumpSharedCacheVersion({ hard: SHARED_CACHE_HARD_INVALIDATORS.has(name) });
   return result;
 }
 
@@ -1250,7 +1254,7 @@ resolver.define('getTestCases', async ({ payload, context }) => {
   if (pageData.error) {
      // v6.4.0: a continuation token handed out by a shared copy may have expired in Jira. Drop
      // every shared copy so the browser's automatic retry starts from a fresh first page.
-     if (nextPageToken) await bumpSharedCacheVersion();
+     if (nextPageToken) await bumpSharedCacheVersion({ hard: true });
      return [{ id: '999999', key: 'ERR-1', rawFields: { summary: pageData.error } }];
   }
 
@@ -1689,11 +1693,16 @@ resolver.define('linkTestToFolder', async ({ payload }) => {
       console.log('Property might not exist, ignoring delete error', e);
     }
   } else {
-    await api.asUser().requestJira(route`/rest/api/3/issue/${testId}/properties/testops-folder-link`, {
+    const linkRes = await api.asUser().requestJira(route`/rest/api/3/issue/${testId}/properties/testops-folder-link`, {
       method: 'PUT',
       headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({ folderId })
     });
+    // v6.5.1: requestJira does not throw on HTTP errors; without this a rejected save (403, 404, 429)
+    // looked like a successful move on screen.
+    if (!linkRes.ok) {
+      throw new Error(`No se pudo mover el caso (HTTP ${linkRes.status}).`);
+    }
   }
   return true;
 });
@@ -4162,6 +4171,8 @@ resolver.define('updateTestStatus', async ({ payload, context }) => {
 
   const TERMINAL = ['Pass', 'Passed', 'Fail', 'Failed', 'Blocked'];
   let updatedTest = null;
+  // v6.5.1: false when Jira's own status could not be moved to the saved one (see updateTestStatus).
+  let jiraStatusSynced = true;
 
   if (targetRunId) {
     // Use prefetched Test Run response or fetch it now (including `labels`)
@@ -4186,7 +4197,12 @@ resolver.define('updateTestStatus', async ({ payload, context }) => {
       throw new Error('Solo el usuario que ejecutó la prueba original o un administrador puede modificarla.');
     }
 
-    const newStatus = status !== undefined ? status : (currentProp.status || normalizeJiraStatus(runIssue?.fields?.status?.name) || 'Not Run');
+    // v6.5.1: "In Progress" is no longer a Test Run status (the Jira workflow has no such state).
+    // Browser tabs opened before v6.5.0 can still send it, so it is saved as "Not Run" instead of
+    // trying a transition that can never match.
+    const IN_PROGRESS_WORDS = /^(in[\s_-]?progress|en[\s_-]?(curso|progreso)|started|running)$/i;
+    const requestedStatus = (typeof status === 'string' && IN_PROGRESS_WORDS.test(status.trim())) ? 'Not Run' : status;
+    const newStatus = requestedStatus !== undefined ? requestedStatus : (currentProp.status || normalizeJiraStatus(runIssue?.fields?.status?.name) || 'Not Run');
     const newComment = comment !== undefined ? comment : (currentProp.comment || '');
     
     const jiraAttachments = (runIssue?.fields?.attachment || []).map(a => ({
@@ -4242,19 +4258,33 @@ resolver.define('updateTestStatus', async ({ payload, context }) => {
       stepResults: sanitizeStepResults(stepResults, currentProp.stepResults),
       _v2Clean: true
     });
-    await api.asUser().requestJira(route`/rest/api/3/issue/${targetRunId}/properties/testpulse-run-data`, {
+    // v6.5.1: requestJira does not throw on HTTP errors (403, 404, 429...). If this write fails the
+    // result is NOT saved, so the error must reach the screen instead of returning success.
+    const runDataSaveRes = await api.asUser().requestJira(route`/rest/api/3/issue/${targetRunId}/properties/testpulse-run-data`, {
       method: 'PUT',
       headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify(stampRunDataV2(newProp, projectId))
-    }).catch(console.warn);
+    });
+    if (!runDataSaveRes.ok) {
+      throw new Error(`No se pudo guardar el resultado en Jira (HTTP ${runDataSaveRes.status}). Intenta de nuevo.`);
+    }
 
     // 2. Execute all secondary Jira synchronization tasks in parallel (Promise.allSettled)
     // and skip no-op mutations (assignee already matches, labels already match, legacy property already cleaned).
     const secondaryTasks = [];
 
     // 2a. Transition status in Jira
+    // v6.5.1: the outcome is kept so the answer can say whether Jira's own status matches.
     if (status !== undefined) {
-      secondaryTasks.push(transitionJiraIssue(targetRunId, newStatus).catch(console.warn));
+      const nativeBefore = normalizeJiraStatus(runIssue?.fields?.status?.name || '');
+      secondaryTasks.push(
+        transitionJiraIssue(targetRunId, newStatus)
+          .then((outcome) => {
+            // "No transition match" is also what Jira answers when the run is already in that status.
+            jiraStatusSynced = Boolean(outcome?.success) || nativeBefore === newStatus;
+          })
+          .catch((e) => { jiraStatusSynced = false; console.warn(e); })
+      );
     }
 
     // 2b. Assignee (Tester) — skip PUT if assignee already matches newExecutedBy.accountId
@@ -4342,7 +4372,8 @@ resolver.define('updateTestStatus', async ({ payload, context }) => {
 
   } else {
     // No targetRunId found — attempt to create a Test Run now so future calls work
-    const newStatus = status !== undefined ? status : 'Not Run';
+    // v6.5.1: a tab opened before v6.5.0 may still send "In Progress"; it is saved as "Not Run".
+    const newStatus = (status !== undefined && !/^(in[\s_-]?progress|en[\s_-]?(curso|progreso)|started|running)$/i.test(String(status).trim())) ? status : 'Not Run';
     const newLockedAt = ['Pass', 'Passed', 'Fail', 'Failed', 'Blocked'].includes(newStatus) ? Date.now() : null;
 
     let createdRunId = null;
@@ -4457,7 +4488,9 @@ resolver.define('updateTestStatus', async ({ payload, context }) => {
   }
 
   await invalidateProjectReportCache(projectId || null);
-  return { success: true, lockedAt: updatedTest?.lockedAt || null, test: updatedTest };
+  // jiraStatusSynced: false means the result was saved by Test Pulse but Jira's own status did not
+  // follow; the screen shows a warning instead of pretending everything is in sync.
+  return { success: true, lockedAt: updatedTest?.lockedAt || null, test: updatedTest, jiraStatusSynced };
 });
 
 
