@@ -12,6 +12,7 @@ import LifecycleTeamsCard from '../components/LifecycleTeamsCard';
 import ArexTemplatesCard from '../components/ArexTemplatesCard';
 import ArexKnowledgeCard from '../components/ArexKnowledgeCard';
 import FolderHistoryCard from '../components/FolderHistoryCard';
+import CaseIndexCard from '../components/CaseIndexCard';
 import Tp5ChipSelect from '../components/Tp5ChipSelect';
 import { isProjectDesignOn } from '../utils/designFlag';
 import { QUALITY_WIDGETS, QUALITY_PREF_KEYS } from './QualityView5';
@@ -81,7 +82,9 @@ const TP5_SETTINGS_GROUPS = [
     { id: 'arex', label: 'AREX 5.0', hint: 'Plantillas que el agente de Rovo debe seguir y base de conocimiento de negocio que consulta y cita' }
   ] },
   { name: 'Respaldo', items: [
-    { id: 'historial', label: 'Historial de carpetas', hint: 'Versiones del árbol de carpetas del Repositorio para restaurar una anterior' }
+    { id: 'historial', label: 'Historial de carpetas', hint: 'Versiones del árbol de carpetas del Repositorio para restaurar una anterior' },
+    // v7.0.0: migration of the case repository to Forge SQL (superusers only, checked by the server).
+    { id: 'indice', label: 'Índice de casos (SQL)', hint: 'Copia de los casos en Forge SQL para que el Repositorio no gaste cuota de Jira. Solo superusuarios', isNew: true }
   ] }
 ];
 // Sections whose fields are saved with the "Guardar cambios" bar; the others save at once.
@@ -642,6 +645,7 @@ export default function SettingsView({ ctx }) {
         </>);
         case 'equipos': return <LifecycleTeamsCard v5 projectId={selectedProjectId} addNotification={addNotification} />;
         case 'historial': return <FolderHistoryCard v5 projectKey={projectKey} projectId={selectedProjectId} addNotification={addNotification} onFoldersChanged={setFolders} />;
+        case 'indice': return <CaseIndexCard projectKey={projectKey} projectId={selectedProjectId} addNotification={addNotification} />;
         default: return null;
       }
     };

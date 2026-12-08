@@ -9,6 +9,9 @@ import { stampRunDataV2, withFirstResult } from './utils/runDataContract.js';
 import { compactIssueFields } from './utils/compactIssueFields.js';
 import { parseAutomationComment, mentionsAutomationMarker } from './utils/automationCommentParser.js';
 import { applyExecutionIndexMigrations, getExecutionIndexHealth } from './sql/executionIndexSchema.js';
+import { createCaseIndexService } from './caseIndexService.js';
+import { listCaseIndexStates, saveCaseIndexState } from './sql/caseIndex.js';
+import { isIndexToken } from './utils/caseIndexHelpers.js';
 import {
   AuthorizationError,
   normalizeProjectRef,
@@ -528,6 +531,55 @@ async function fetchJqlPage(jql, fields, expand, properties, nextPageToken = nul
   }
 }
 
+// ==========================================
+// v7.0.0 — Case index in Forge SQL (see src/caseIndexService.js)
+// ==========================================
+/**
+ * Runs `fn` with Jira calls made AS THE APP. The index is shared by everyone who can browse the
+ * project, so it is always filled with the app's view, never with one person's view. Inside a
+ * resolver the current perf store is reused (its counters keep counting the calls); outside one
+ * (scheduled trigger) a store is created.
+ */
+async function runAsApp(fn) {
+  const store = __perfALS.getStore();
+  if (!store) {
+    return __perfALS.run({ calls: 0, r429: 0, startedAt: Date.now(), actAsApp: true }, fn);
+  }
+  const previous = store.actAsApp;
+  store.actAsApp = true;
+  try {
+    return await fn();
+  } finally {
+    store.actAsApp = previous;
+  }
+}
+
+const caseIndex = createCaseIndexService({
+  // One page of 100 issues, with the folder property the repository shows.
+  searchPage: (jql, fields, token) => runAsApp(() => fetchJqlPage(jql, fields, null, ['testops-folder-link'], token, 100)),
+  // Jira's approximate count (1 point), used by the hourly check.
+  countIssues: (jql) => runAsApp(async () => {
+    const res = await api.asApp().requestJira(route`/rest/api/3/search/approximate-count`, {
+      method: 'POST',
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jql })
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return Number.isFinite(data?.count) ? data.count : null;
+  }),
+  // The project (id, key, issue types) and its Test Pulse configuration.
+  loadProject: (projectId) => runAsApp(async () => {
+    const res = await api.asApp().requestJira(route`/rest/api/3/project/${projectId}`);
+    if (!res.ok) return null;
+    const project = await res.json();
+    let config = {};
+    const cfgRes = await api.asApp().requestJira(route`/rest/api/3/project/${project.id}/properties/testops-config`);
+    if (cfgRes.ok) config = (await cfgRes.json())?.value || {};
+    return { id: project.id, key: project.key, issueTypes: project.issueTypes || [], config };
+  })
+});
+
 const resolver = new Resolver();
 
 // Raw resolver functions by name, so one resolver can reuse others in-process
@@ -724,7 +776,7 @@ async function runWithSharedCache(name, fn, req, store) {
       const { p50, p95, maxMs } = computePercentiles(samples);
       // pts ≈ Jira's points for this call: 1 per request + 1 per issue a search returned
       // (identity reads cost a little more; this is an estimate to find the heavy screens).
-      console.log(`[perf] resolver=${name} jiraCalls=${store.calls} issues=${store.issues || 0} pts=${store.calls + (store.issues || 0)} r429=${store.r429} ms=${elapsed} p50=${p50} p95=${p95} maxMs=${maxMs}${store.paused ? ` jiraPaused=${store.paused}` : ''}${store.rlPaused ? ` rateLimitPaused=${store.rlPaused}` : ''}${store.sharedHit ? ' sharedCache=hit' : ''}${store.appFallback || store.appFallbackReads ? ` appFallbackChecks=${store.appFallback || 0} appFallbackReads=${store.appFallbackReads || 0}` : ''}`);
+      console.log(`[perf] resolver=${name} jiraCalls=${store.calls} issues=${store.issues || 0} pts=${store.calls + (store.issues || 0)} r429=${store.r429} ms=${elapsed} p50=${p50} p95=${p95} maxMs=${maxMs}${store.paused ? ` jiraPaused=${store.paused}` : ''}${store.rlPaused ? ` rateLimitPaused=${store.rlPaused}` : ''}${store.sharedHit ? ' sharedCache=hit' : ''}${store.caseSource ? ` source=${store.caseSource.replace(/ /g, ',')}` : ''}${store.appFallback || store.appFallbackReads ? ` appFallbackChecks=${store.appFallback || 0} appFallbackReads=${store.appFallbackReads || 0}` : ''}`);
     }
   }));
 }
@@ -1236,7 +1288,37 @@ resolver.define('getTestCases', async ({ payload, context }) => {
   let jql = `${projectJql}issuetype in (${validTcTypes.map(t => jqlQuote(t)).join(', ')}) ORDER BY created DESC`;
   
   let fieldsToFetch = getTestCaseJqlFields(config, payload);
-  
+
+  // v7.0.0: answer from the case index (Forge SQL) when the project's index is on and holds
+  // exactly what this query asks for. Any doubt or error → Jira, exactly as before.
+  const perfStore = __perfALS.getStore();
+  if (projectId) {
+    try {
+      const fromIndex = await caseIndex.readCases({
+        projectId: String(projectId),
+        types: validTcTypes,
+        readerKnowsProjectTypes: Array.isArray(payload?.projectIssueTypes) && payload.projectIssueTypes.length > 0,
+        fields: fieldsToFetch,
+        token: nextPageToken || null,
+        pagesPerCall: payload?.pagesPerCall
+      });
+      if (fromIndex.result) {
+        if (perfStore) perfStore.caseSource = `sql sync=${fromIndex.sync}`;
+        console.log(`[getTestCases] source=sql cases=${fromIndex.result.issues.length} sync=${fromIndex.sync} isLast=${fromIndex.result.isLast}`);
+        return fromIndex.result;
+      }
+      if (perfStore) perfStore.caseSource = `jira reason=${fromIndex.fallback}`;
+    } catch (err) {
+      if (perfStore) perfStore.caseSource = 'fallback';
+      console.warn(`[getTestCases] index read failed, reading Jira: ${err?.message || err}`);
+    }
+  }
+  if (isIndexToken(nextPageToken)) {
+    // The index stopped answering in the middle of a listing: the browser starts again from
+    // the first page (same retry as an expired Jira token), now served by Jira.
+    return [{ id: '999999', key: 'ERR-1', rawFields: { summary: 'El índice de casos no está disponible; recargando desde Jira.' } }];
+  }
+
   let pageData = await fetchJqlPage(jql, fieldsToFetch, null, ['testops-folder-link'], nextPageToken, 100);
   let activeJql = jql;
   if (pageData.error && validTcTypes.length > 1) {
@@ -1509,11 +1591,15 @@ resolver.define('linkCasesToRequirement', async ({ payload }) => {
 
 resolver.define('linkCaseToFolder', async ({ payload }) => {
   const { caseId, folderId } = payload;
-  await api.asUser().requestJira(route`/rest/api/3/issue/${caseId}/properties/testops-folder-link`, {
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${caseId}/properties/testops-folder-link`, {
     method: 'PUT',
     headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({ folderId })
   });
+  // v7.0.0: a rejected save is an error (it used to look like a successful move).
+  if (!res.ok) throw new Error(`No se pudo mover el caso (HTTP ${res.status}).`);
+  // The folder is an issue property: Jira's `updated` does not change, so the index is told directly.
+  await caseIndex.folderMoved([caseId], folderId || null);
   return true;
 });
 
@@ -1714,6 +1800,8 @@ resolver.define('linkTestToFolder', async ({ payload }) => {
       throw new Error(`No se pudo mover el caso (HTTP ${linkRes.status}).`);
     }
   }
+  // v7.0.0: keep the case index in step (a property change does not bump Jira's `updated`).
+  await caseIndex.folderMoved([testId], folderId || null);
   return true;
 });
 
@@ -6844,6 +6932,115 @@ export const sqlMigrationsHandler = async (event) => {
   }
 };
 
+// ==========================================
+// v7.0.0 — Case index: scheduled trigger and admin resolvers (superusers only)
+// ==========================================
+/**
+ * Every 5 minutes: continues pending builds of the case index and, once an hour per project,
+ * syncs it with Jira and compares the case counts (see caseIndexService.runScheduled).
+ * The tables are created first if needed (a fresh install may not have run the migrations yet).
+ */
+export const caseIndexTriggerHandler = async () => {
+  try {
+    await applyExecutionIndexMigrations();
+    await runAsApp(() => caseIndex.runScheduled({ budgetMs: 240_000 }));
+  } catch (err) {
+    console.error('[caseIndex] scheduled run failed:', err?.message || err);
+  }
+};
+
+/** Only Test Pulse superusers manage the case index. */
+async function requireCaseIndexAdmin(context) {
+  if (!(await isSuperuser(context))) {
+    throw new AuthorizationError('FORBIDDEN', 'Solo los superusuarios de Test Pulse pueden administrar el índice de casos.');
+  }
+}
+
+/** A project reference sent by the admin card (id or key), validated. */
+function caseIndexTarget(payload) {
+  const ref = String(payload?.targetProjectId ?? '').trim();
+  if (!/^(\d{1,20}|[A-Z][A-Z0-9_]{0,19})$/.test(ref)) {
+    throw new AuthorizationError('INVALID_PROJECT', 'Proyecto inválido.');
+  }
+  return ref;
+}
+
+/** State rows as the admin card shows them. */
+function presentCaseIndexState(row) {
+  if (!row) return null;
+  let types = [];
+  try { types = JSON.parse(row.issue_types || '[]'); } catch (_) { types = []; }
+  return {
+    projectId: String(row.project_id),
+    status: row.status,
+    readEnabled: Number(row.read_enabled) === 1,
+    building: Boolean(row.rebuild_cursor),
+    issueTypes: types,
+    caseCount: row.case_count === null || row.case_count === undefined ? null : Number(row.case_count),
+    lastRebuildAt: row.last_rebuild_at || null,
+    lastSyncAt: row.last_sync_at || null,
+    lastCheckAt: row.last_check_at || null,
+    lastError: row.last_error || null
+  };
+}
+
+resolver.define('getCaseIndexStatus', async ({ context }) => {
+  await requireCaseIndexAdmin(context);
+  try {
+    await applyExecutionIndexMigrations();
+    const states = await listCaseIndexStates();
+    return { ok: true, states: states.map(presentCaseIndexState) };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err), states: [] };
+  }
+});
+
+/**
+ * Starts (or restarts) the build of a project's index and runs a first ~15 s step right away.
+ * The scheduled trigger continues it every 5 minutes; the card can also call runCaseIndexStep.
+ */
+resolver.define('startCaseIndexBuild', async ({ payload, context }) => {
+  await requireCaseIndexAdmin(context);
+  const ref = caseIndexTarget(payload);
+  await applyExecutionIndexMigrations();
+  const target = await runAsApp(() => caseIndex.requestRebuild(ref));
+  const step = await runAsApp(() => caseIndex.rebuildStep(target.id, { budgetMs: 15_000, maxIssues: 1_500 }));
+  console.log(`[caseIndex] build started project=${target.key} by=${context?.accountId || 'n/a'} written=${step.written} done=${step.done}`);
+  const states = await listCaseIndexStates();
+  return { ok: !step.error, step, state: presentCaseIndexState(states.find((s) => String(s.project_id) === target.id)) };
+});
+
+resolver.define('runCaseIndexStep', async ({ payload, context }) => {
+  await requireCaseIndexAdmin(context);
+  const ref = caseIndexTarget(payload);
+  if (!/^\d+$/.test(ref)) throw new AuthorizationError('INVALID_PROJECT', 'Usa el id numérico del proyecto.');
+  const step = await runAsApp(() => caseIndex.rebuildStep(ref, { budgetMs: 15_000, maxIssues: 1_500 }));
+  const states = await listCaseIndexStates();
+  return { ok: !step.error, step, state: presentCaseIndexState(states.find((s) => String(s.project_id) === ref)) };
+});
+
+/**
+ * Switches reading from the index on or off for one project (the rollback switch).
+ * Switching on requires a finished build.
+ */
+resolver.define('setCaseIndexRead', async ({ payload, context }) => {
+  await requireCaseIndexAdmin(context);
+  const ref = caseIndexTarget(payload);
+  if (!/^\d+$/.test(ref)) throw new AuthorizationError('INVALID_PROJECT', 'Usa el id numérico del proyecto.');
+  const enabled = payload?.enabled === true;
+  const states = await listCaseIndexStates();
+  const state = states.find((s) => String(s.project_id) === ref);
+  if (enabled && state?.status !== 'ready') {
+    return { ok: false, error: 'El índice de este proyecto aún no está listo: termina la carga primero.' };
+  }
+  await saveCaseIndexState(ref, { read_enabled: enabled ? 1 : 0 });
+  // Shared copies made before the switch are dropped, so the next load shows the new source.
+  await bumpSharedCacheVersion({ hard: true });
+  console.log(`[caseIndex] read ${enabled ? 'ON' : 'OFF'} project=${ref} by=${context?.accountId || 'n/a'}`);
+  const after = await listCaseIndexStates();
+  return { ok: true, state: presentCaseIndexState(after.find((s) => String(s.project_id) === ref)) };
+});
+
 /**
  * Superuser-only diagnostic used to validate phase 0 on a site:
  *  - Forge SQL: whether the index tables exist and their row counts.
@@ -7003,6 +7200,9 @@ resolver.define('deleteTestCases', async ({ payload }) => {
     await updateLightweightIndex(cycleId, (lw) => lw.filter(e => !runIds.has(String(e.testRunId || '')))).catch(() => {});
   }
   await invalidateProjectReportCache(projectId || null);
+  // v7.0.0: deleted cases leave the case index at once.
+  const deletedIds = results.filter((r) => r.ok).flatMap((r) => [r.id, r.key]).filter(Boolean);
+  if (deletedIds.length > 0) await caseIndex.casesDeleted(deletedIds);
   console.log(`[delete] testCases project=${projectId} ok=${results.filter(r => r.ok).length} failed=${results.filter(r => !r.ok).length} remaining=${remaining.length}`);
   return { results, remaining };
 });

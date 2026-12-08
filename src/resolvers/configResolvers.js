@@ -1,4 +1,5 @@
 import api, { route } from '@forge/api';
+import { caseIndexWrites } from '../caseIndexService.js';
 import { kvs as storage } from '@forge/kvs';
 import { summarizeJiraError } from '../utils/jiraErrors.js';
 import {
@@ -426,8 +427,11 @@ export function registerConfigResolvers(resolver) {
         })
       )
     );
-    const succeeded = results.filter(r => r.status === 'fulfilled').length;
-    return { success: true, count: succeeded };
+    // v7.0.0: a request that got an HTTP error (403, 429…) did NOT move the case. Only the ones
+    // Jira accepted count, and only those are written to the case index.
+    const movedIds = issueIds.filter((id, i) => results[i].status === 'fulfilled' && results[i].value?.ok);
+    if (movedIds.length > 0) await caseIndexWrites.folderMoved(movedIds, folderId);
+    return { success: true, count: movedIds.length };
   });
 
   // === Project Allowlist ===

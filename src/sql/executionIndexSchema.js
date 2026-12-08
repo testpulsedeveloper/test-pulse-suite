@@ -68,10 +68,50 @@ export const EXECUTION_INDEX_MIGRATIONS = [
       last_rebuild_at    DATETIME(3),
       last_reconcile_at  DATETIME(3)
     )`
+  ],
+  // v7.0.0: index of the case repository (see src/sql/caseIndex.js). Same rule as above:
+  // Jira is the source of truth and these rows can be dropped and rebuilt at any time.
+  [
+    'v004_create_test_cases',
+    `CREATE TABLE IF NOT EXISTS test_cases (
+      issue_id          VARCHAR(20)  NOT NULL PRIMARY KEY,
+      issue_key         VARCHAR(40)  NOT NULL,
+      project_id        VARCHAR(20)  NOT NULL,
+      issue_type        VARCHAR(80)  NOT NULL,
+      summary           VARCHAR(512) NOT NULL,
+      status            VARCHAR(80),
+      folder_id         VARCHAR(64),
+      raw_fields        JSON,
+      fields_signature  VARCHAR(64)  NOT NULL,
+      created_at        DATETIME(3)  NOT NULL,
+      jira_updated_at   DATETIME(3)  NOT NULL,
+      indexed_at        DATETIME(3)  NOT NULL,
+      deleted_at        DATETIME(3),
+      INDEX idx_project_list (project_id, deleted_at, created_at),
+      INDEX idx_project_folder (project_id, folder_id),
+      INDEX idx_project_updated (project_id, jira_updated_at)
+    )`
+  ],
+  [
+    'v005_create_case_index_state',
+    `CREATE TABLE IF NOT EXISTS case_index_state (
+      project_id         VARCHAR(20) NOT NULL PRIMARY KEY,
+      status             VARCHAR(20) NOT NULL,
+      read_enabled       TINYINT     NOT NULL DEFAULT 0,
+      fields_signature   VARCHAR(64),
+      issue_types        VARCHAR(512),
+      rebuild_cursor     VARCHAR(2048),
+      rebuild_started_at DATETIME(3),
+      case_count         INT         NOT NULL DEFAULT 0,
+      last_rebuild_at    DATETIME(3),
+      last_sync_at       DATETIME(3),
+      last_check_at      DATETIME(3),
+      last_error         VARCHAR(512)
+    )`
   ]
 ];
 
-export const EXECUTION_INDEX_TABLES = ['executions', 'execution_events', 'index_state'];
+export const EXECUTION_INDEX_TABLES = ['executions', 'execution_events', 'index_state', 'test_cases', 'case_index_state'];
 
 // One migration run per warm instance: `migrationRunner` is a shared singleton, so
 // enqueuing the same names twice in one process must be avoided.

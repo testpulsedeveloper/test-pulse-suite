@@ -234,6 +234,10 @@ modules:
     - key: automated-report-trigger
       function: scheduledReportHandler
       interval: hour
+    # v7.0.0: continues case-index builds and runs the hourly sync/count check (src/caseIndexService.js).
+    - key: case-index-trigger
+      function: caseIndexTriggerHandler
+      interval: fiveMinute
   webtrigger:
     - key: mobile-upload-webtrigger
       function: mobileUploadHandler
@@ -315,6 +319,9 @@ modules:
       handler: index.mobileUploadHandler
     - key: sqlMigrationsHandler
       handler: index.sqlMigrationsHandler
+    - key: caseIndexTriggerHandler
+      handler: index.caseIndexTriggerHandler
+      timeoutSeconds: 300
     - key: cycleRemovalWorker
       handler: index.cycleRemovalWorker
       timeoutSeconds: 300
