@@ -20,8 +20,10 @@ import {
   getIssueVisibleToUser,
   getProjectActionPermissions,
   isUserAuthError,
-  setInvocationStoreProvider
+  setInvocationStoreProvider,
+  canUserBrowseProject
 } from './utils/authz.js';
+import { lifecycleKeyPayload, lifecycleProjectKeys } from './utils/lifecycleSharedCache.js';
 import { isAppFallbackEnabled, isReadOnlyJiraRequest } from './utils/appFallback.js';
 import {
   enqueueCycleRemoval,
@@ -291,6 +293,8 @@ try {
                 // v4.39.1: a user's missing session ("Authentication Required") is NOT a Jira
                 // outage; counting it paused Jira for every user. It only fails this call.
                 if (!isUserAuthError(networkErr)) recordJiraOutageFailure(networkErr?.message || 'network error');
+                // v6.6.0: a failed read must never become a shared copy (see runWithSharedCache).
+                if (store) store.jiraFailures = (store.jiraFailures || 0) + 1;
                 // v4.40.0 read-only contingency (appFallback.js): when Atlassian has no session
                 // for the user, a READ is repeated as the app — only if the switch is on and this
                 // invocation already verified, as the app, the user's access to the project.
@@ -322,6 +326,7 @@ try {
               if (res && JIRA_OUTAGE_STATUSES.has(res.status)) {
                 // Jira is failing: no retry (it only adds load). Fail fast to the caller.
                 recordJiraOutageFailure(`HTTP ${res.status}`);
+                if (store) store.jiraFailures = (store.jiraFailures || 0) + 1;
                 return res;
               }
               // v6.1.2: Jira warns that the quota is almost used → heavy jobs slow down.
@@ -604,6 +609,27 @@ const SHARED_CACHE_RESOLVERS = {
   getRequirements: {
     eligible: (p) => Boolean(p?.projectId) && !(Array.isArray(p?.issueKeys) && p.issueKeys.length > 0),
     cacheable: (r) => Array.isArray(r) && r.length > 0
+  },
+  // v6.6.0: progress of an initiative (Ciclo de vida / Inicio), ~380 points per call and the top
+  // consumer on 2026-12-08. It is read AS THE USER and may include other projects, so a copy is
+  // only served after checking that the person can browse every project it shows (authorizeHit).
+  getLifecycleProgress: {
+    eligible: (p) => Boolean(p?.projectId),
+    keyPayload: lifecycleKeyPayload,
+    // Progress moves while people execute: a copy is used for 30 minutes at most.
+    freshness: { sameDay: true, maxAgeMs: 30 * 60_000 },
+    // The refresh button (`fresh`) skips the copy and rewrites it for everyone.
+    skipRead: (p) => p?.fresh === true,
+    // A plan that could not be read comes back with `error`: that answer is not shared.
+    cacheable: (r) => Boolean(r) && typeof r === 'object' && !Array.isArray(r) &&
+      !(Array.isArray(r.plans) && r.plans.some((plan) => plan && plan.error)),
+    authorizeHit: async (hit, payload) => {
+      const projects = lifecycleProjectKeys(lifecycleKeyPayload(payload), hit);
+      if (!projects) return false; // too many projects to check: read with the user's permissions
+      const answers = await Promise.all([...projects].map((key) => canUserBrowseProject(key).catch(() => false)));
+      // Only a confirmed "yes" counts; "no" and "Jira could not answer" both mean: do not serve it.
+      return answers.every((answer) => answer === true);
+    }
   }
 };
 
@@ -630,15 +656,27 @@ async function runWithSharedCache(name, fn, req, store) {
   if (cfg && cfg.eligible(req?.payload)) {
     // The key may leave out payload fields that do not change the answer (e.g. the folder filter).
     const keyPayload = cfg.keyPayload ? cfg.keyPayload(req.payload) : req.payload;
-    const hit = await readSharedCache(name, keyPayload, SHARED_CACHE_FRESHNESS);
+    const freshness = cfg.freshness || SHARED_CACHE_FRESHNESS;
+    const skipRead = cfg.skipRead ? cfg.skipRead(req.payload) : false;
+    const hit = skipRead ? undefined : await readSharedCache(name, keyPayload, freshness);
     if (hit !== undefined) {
-      store.sharedHit = 1;
-      return hit;
+      // v6.6.0: copies read with the user's own permissions are checked against the person asking.
+      const allowed = cfg.authorizeHit ? await cfg.authorizeHit(hit, req.payload).catch(() => false) : true;
+      if (allowed) {
+        store.sharedHit = 1;
+        return hit;
+      }
+      // Not allowed: answer with this person's own permissions and leave the shared copy as it is.
+      return fn(req);
     }
     // Version read BEFORE asking Jira: a change made meanwhile makes this copy stale at once.
     const versionAtStart = await currentSharedCacheVersion();
     const result = await fn(req);
-    if (cfg.cacheable(result)) await writeSharedCache(name, keyPayload, result, versionAtStart);
+    // v6.6.0: resolvers often swallow a failed sub-read and return what they could (an empty
+    // list, a plan with `error`). That is fine for one person, but must not be shared with
+    // everyone: only write the copy if Jira answered every request of this invocation.
+    const jiraFailed = Boolean(store?.r429) || Boolean(store?.jiraFailures);
+    if (!jiraFailed && cfg.cacheable(result)) await writeSharedCache(name, keyPayload, result, versionAtStart);
     return result;
   }
   const result = await fn(req);
