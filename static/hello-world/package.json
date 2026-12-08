@@ -1,6 +1,6 @@
 {
   "name": "jira-project-page-custom-ui-static",
-  "version": "6.5.1",
+  "version": "6.5.2",
   "private": true,
   "homepage": ".",
   "dependencies": {

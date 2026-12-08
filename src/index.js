@@ -52,6 +52,7 @@ import {
   extractBugEstimatedDateFromFields,
   computePercentiles
 } from './utils/customFieldConfig.js';
+import { filterValidIssueTypes, testCaseTypeCandidates, testCaseSharedKeyPayload } from './utils/testCaseTypes.js';
 import { registerFolderResolvers } from './resolvers/folderResolvers.js';
 import { registerConfigResolvers } from './resolvers/configResolvers.js';
 // Test Pulse 5.0 (v4.42.0): "Ambiente no disponible" reports.
@@ -594,6 +595,8 @@ const SHARED_CACHE_RESOLVERS = {
   // Case repository (Repositorio / Ejecución): 73 % of all points on 2026-12-03.
   getTestCases: {
     eligible: (p) => Boolean(p?.projectId),
+    // v6.5.2: only what changes the Jira query or its answer is part of the key (see utils/testCaseTypes.js).
+    keyPayload: testCaseSharedKeyPayload,
     cacheable: (r) => Boolean(r) && !Array.isArray(r) && Array.isArray(r.issues)
   },
   // Requirements of the project. A call with explicit `issueKeys` may name issues of other
@@ -625,7 +628,9 @@ const SHARED_CACHE_HARD_INVALIDATORS = new Set(['setConfig', 'deleteTestCases', 
 async function runWithSharedCache(name, fn, req, store) {
   const cfg = SHARED_CACHE_RESOLVERS[name];
   if (cfg && cfg.eligible(req?.payload)) {
-    const hit = await readSharedCache(name, req.payload, SHARED_CACHE_FRESHNESS);
+    // The key may leave out payload fields that do not change the answer (e.g. the folder filter).
+    const keyPayload = cfg.keyPayload ? cfg.keyPayload(req.payload) : req.payload;
+    const hit = await readSharedCache(name, keyPayload, SHARED_CACHE_FRESHNESS);
     if (hit !== undefined) {
       store.sharedHit = 1;
       return hit;
@@ -633,7 +638,7 @@ async function runWithSharedCache(name, fn, req, store) {
     // Version read BEFORE asking Jira: a change made meanwhile makes this copy stale at once.
     const versionAtStart = await currentSharedCacheVersion();
     const result = await fn(req);
-    if (cfg.cacheable(result)) await writeSharedCache(name, req.payload, result, versionAtStart);
+    if (cfg.cacheable(result)) await writeSharedCache(name, keyPayload, result, versionAtStart);
     return result;
   }
   const result = await fn(req);
@@ -717,32 +722,6 @@ registerLifecycleResolvers(resolver);
 registerTestCaseResolvers(resolver);
 
 // === Test Issue Queries ===
-function filterValidIssueTypes(candidates, projectIssueTypes, primaryType) {
-  const cleanCandidates = Array.from(new Set(
-    (candidates || []).filter(t => typeof t === 'string' && t.trim().length > 0).map(t => t.trim())
-  ));
-  if (Array.isArray(projectIssueTypes) && projectIssueTypes.length > 0) {
-    const projectTypeMap = new Map();
-    const projectTypeById = new Map();
-    for (const pt of projectIssueTypes) {
-      const name = typeof pt === 'string' ? pt : pt?.name;
-      const id = typeof pt === 'object' && pt?.id ? String(pt.id).trim() : null;
-      if (name && typeof name === 'string') {
-        projectTypeMap.set(name.trim().toLowerCase(), name.trim());
-        if (id) projectTypeById.set(id, name.trim());
-      }
-    }
-    const matched = [];
-    for (const cand of cleanCandidates) {
-      const exact = projectTypeById.get(cand) || projectTypeMap.get(cand.toLowerCase());
-      if (exact && !matched.includes(exact)) {
-        matched.push(exact);
-      }
-    }
-    if (matched.length > 0) return matched;
-  }
-  return cleanCandidates;
-}
 
 async function fetchIssuesByCandidateTypes(projectId, projectJql, candidates, projectIssueTypes, primaryType, fields, expand, properties) {
   let validTypes = filterValidIssueTypes(candidates, projectIssueTypes, primaryType);
@@ -1212,15 +1191,8 @@ resolver.define('getTestCases', async ({ payload, context }) => {
   const tcType = config?.testCaseType || 'Test Case';
   
   const projectJql = projectId ? `project = ${jqlQuote(projectId)} AND ` : '';
-  const candidateTcTypes = [
-    tcType,
-    'Test Case',
-    'Caso de prueba',
-    'Caso de Prueba',
-    'Prueba',
-    'Test',
-    'TestCase'
-  ];
+  // v6.5.2: candidate list moved to utils/testCaseTypes.js (shared with the cache key).
+  const candidateTcTypes = testCaseTypeCandidates(tcType);
   const validTcTypes = filterValidIssueTypes(candidateTcTypes, payload?.projectIssueTypes, tcType);
 
   let jql = `${projectJql}issuetype in (${validTcTypes.map(t => jqlQuote(t)).join(', ')}) ORDER BY created DESC`;
