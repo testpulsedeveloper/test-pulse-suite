@@ -184,6 +184,9 @@ export function readReportWorkspace(storage) {
   const { detail, attention } = findTables(html);
   const general = Object.fromEntries(GENERAL.map(([k, label]) => [k, labeled(html, label)]));
   const att = new Map();
+  // v7.1.1: section 9 rows in order (id as written + its data), to pair by position a finding
+  // whose section 5 ID does not appear in section 9 (see below).
+  const attOrdered = [];
   if (attention) {
     const rows = rowsOf(attention.html);
     const c = columnsOf(rows[0].cells);
@@ -191,11 +194,14 @@ export function readReportWorkspace(storage) {
       if (isPlaceholderRow(r)) continue;
       const id = cellText(r.cells[c.id]?.inner);
       if (!id) continue;
-      att.set(idKey(id), {
+      const data = {
+        id,
         status: c.status !== undefined ? cellText(r.cells[c.status]?.inner) : '',
         response: c.response !== undefined ? cellText(r.cells[c.response]?.inner) : '',
         adjust: c.adjust !== undefined ? cellText(r.cells[c.adjust]?.inner) : ''
-      });
+      };
+      att.set(idKey(id), data);
+      attOrdered.push(data);
     }
   }
   const findings = [];
@@ -203,18 +209,26 @@ export function readReportWorkspace(storage) {
     const rows = rowsOf(detail.html);
     const c = columnsOf(rows[0].cells);
     const get = (r, f) => (c[f] === undefined ? '' : cellText(r.cells[c[f]]?.inner));
-    for (const r of rows.slice(1)) {
-      if (isPlaceholderRow(r)) continue;
-      const id = get(r, 'id');
-      if (!id && !get(r, 'description')) continue;
-      const a = att.get(idKey(id)) || { status: get(r, 'status'), response: '', adjust: '' };
+    const detailRows = rows.slice(1).filter(r => !isPlaceholderRow(r) && (get(r, 'id') || get(r, 'description')));
+    const detailKeys = new Set(detailRows.map(r => idKey(get(r, 'id'))).filter(Boolean));
+    detailRows.forEach((r, index) => {
+      const detailId = get(r, 'id');
+      // Section 9 row of this finding: by ID, or else the row in the SAME position when its ID
+      // belongs to no finding of section 5 (section 5 sometimes holds a label such as
+      // "BRD / Functional Spect" in the ID column while section 9 says "H001"). In that case the
+      // finding takes the section 9 ID, so saving its status updates that row instead of adding
+      // a new one.
+      let a = att.get(idKey(detailId));
+      if (!a && attOrdered[index] && !detailKeys.has(idKey(attOrdered[index].id))) a = attOrdered[index];
+      const id = a ? a.id : detailId;
+      const data = a || { status: get(r, 'status'), response: '', adjust: '' };
       findings.push({
-        id, type: get(r, 'type'), section: get(r, 'section'), description: get(r, 'description'),
+        id, detailId, type: get(r, 'type'), section: get(r, 'section'), description: get(r, 'description'),
         impact: get(r, 'impact'), recommendation: get(r, 'recommendation'), owner: get(r, 'owner'),
-        status: a.status || 'Pendiente', response: a.response, adjust: a.adjust,
-        closed: isClosedStatus(a.status), arex: /^ax\d+$/.test(idKey(id)), inAttention: att.has(idKey(id))
+        status: data.status || 'Pendiente', response: data.response, adjust: data.adjust,
+        closed: isClosedStatus(data.status), arex: /^ax\d+$/.test(idKey(id)), inAttention: Boolean(a)
       });
-    }
+    });
   }
   return {
     recognized: Boolean(detail),

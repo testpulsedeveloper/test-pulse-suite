@@ -139,10 +139,17 @@ const readAttentionStatuses = (tables) => {
       columns.type === undefined && columns.description === undefined && columns.impact === undefined;
     if (!isAttentionTable) continue;
     const statuses = new Map();
+    // v7.1.1: the rows are also kept IN ORDER, so a finding whose ID in section 5 is not a real
+    // ID (e.g. "BRD / Functional Spect" in section 5 and "H001" in section 9) can still be paired
+    // with the section 9 row in the same position. See statusOfDetailRow below.
+    const ordered = [];
     rows.slice(1).forEach(row => {
       const id = normalizeFindingId(row[columns.id] || '');
-      if (id) statuses.set(id, String(row[columns.status] || '').slice(0, 40));
+      const status = String(row[columns.status] || '').slice(0, 40);
+      ordered.push({ id, status });
+      if (id) statuses.set(id, status);
     });
+    statuses.ordered = ordered;
     return statuses;
   }
   return null;
@@ -254,15 +261,31 @@ export function parseFindingsReport(storageHtml) {
       ? 'attention-table'
       : (columns.status !== undefined ? 'findings-table' : 'type-column');
     const cell = (row, field) => (columns[field] === undefined ? '' : (row[columns[field]] || ''));
-    findings = rows.slice(1)
-      .filter(row => cell(row, 'id') || cell(row, 'description'))
+    const detailRows = rows.slice(1).filter(row => cell(row, 'id') || cell(row, 'description'));
+    // IDs written in section 5, to know which section 9 rows already belong to a finding by ID.
+    const detailIds = new Set(detailRows.map(row => normalizeFindingId(cell(row, 'id'))).filter(Boolean));
+    /**
+     * Status of the finding in row `index` of section 5, taken from section 9:
+     *   1. by ID ("H-01" = "h01" = "H 01");
+     *   2. if its ID is not in section 9, by POSITION: the section 9 row at the same place, but
+     *      only when that row's ID belongs to no finding of section 5. This covers reports where
+     *      the ID column of section 5 holds a label instead of an ID ("BRD / Functional Spect")
+     *      while section 9 uses "H001", without ever stealing the status of another finding.
+     * A finding with no row in section 9 (or an empty status there) has not been attended yet.
+     */
+    const statusOfDetailRow = (row, index) => {
+      const id = normalizeFindingId(cell(row, 'id'));
+      if (id && attentionStatuses.has(id)) return attentionStatuses.get(id) || '';
+      const same = attentionStatuses.ordered[index];
+      if (same && !detailIds.has(same.id)) return same.status || '';
+      return '';
+    };
+    findings = detailRows
       .slice(0, MAX_FINDINGS)
-      .map(row => {
+      .map((row, index) => {
         const type = cell(row, 'type');
-        // With section 9, a finding that is missing from it (or has an empty status there) has
-        // not been attended yet, so it stays open.
         const status = attentionStatuses !== null
-          ? (attentionStatuses.get(normalizeFindingId(cell(row, 'id'))) || '')
+          ? statusOfDetailRow(row, index)
           : cell(row, 'status');
         const closed = hasStatusColumn
           ? CLOSED_PATTERN.test(normalize(status))
