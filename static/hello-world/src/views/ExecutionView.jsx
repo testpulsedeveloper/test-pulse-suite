@@ -39,6 +39,7 @@ import { extractEpicAndRequirement } from '../utils/traceabilityHelpers';
 // Test Pulse 5.0 (v4.42.0): "Ambiente no disponible" bar.
 import EnvDowntimeBar from '../components/EnvDowntimeBar';
 import ExecutionView5 from './ExecutionView5';
+import { matchesCaseSearch, searchTerms } from '../utils/caseSearch';
 import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResizeHandle, getDockOverlayStyle, getDockContainerStyle, DOCK_SPLIT_WIDTH } from '../components/PanelDockSwitcher';
 
 const APP_VERSION = `v${packageJson.version || '4.5.1'}`;
@@ -252,6 +253,7 @@ export default function ExecutionView({ ctx }) {
     })();
 
     // Filter tests
+    const executionSearchTerms = searchTerms(deferredExecutionSearch);
     let filteredTests = scopedTests.filter(test => {
       const isCurrentlyRunning = !!runningTests[test.id];
       if (!isCurrentlyRunning) {
@@ -261,13 +263,9 @@ export default function ExecutionView({ ctx }) {
         if (executionStatusFilter === 'Not Run' && !isNotRun(test.status)) return false;
       }
 
-      if (deferredExecutionSearch) {
-        const q = deferredExecutionSearch.toLowerCase();
-        const keyMatch = (test.key || test.testCaseKey || '').toLowerCase().includes(q);
-        const runKeyMatch = (test.testRunKey || '').toLowerCase().includes(q);
-        const summaryMatch = (test.summary || (findTc(test.id)?.summary) || '').toLowerCase().includes(q);
-        if (!keyMatch && !runKeyMatch && !summaryMatch) return false;
-      }
+      // v7.1.0: every word typed must appear (any order, no accents): "venta oms" finds
+      // "Venta en OMS…" and "OMS: validar venta" (see utils/caseSearch.js).
+      if (executionSearchTerms.length > 0 && !matchesCaseSearch(test, executionSearchTerms, findTc)) return false;
 
       return true;
     });

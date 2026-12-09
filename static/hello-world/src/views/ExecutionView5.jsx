@@ -531,7 +531,8 @@ export default function ExecutionView5({ ctx, d }) {
     setExecutionStatusFilter, execTesterFilter, setExecTesterFilter, setExecTesterFilterSource, execFolderFilter, setExecFolderFilter,
     folderPaths, expandedExecutionTest, setExpandedExecutionTest, handleToggleExecutionTest, openAssignModal, availableEnvironments,
     addNotification, selectedProjectId, clearPersistentCache, queryClient, setRefreshTrigger, runningTests, findTc, setActiveTab,
-    executionTestDetails, executionCurrentPage, setExecutionCurrentPage, myAccountId
+    executionTestDetails, executionCurrentPage, setExecutionCurrentPage, myAccountId,
+    executionSearchQuery, setExecutionSearchQuery
   } = ctx;
   // v5.6.0: "Agrupar por carpeta" / "Sin agrupar" for the case list (remembered per browser),
   // and which folder groups are closed.
@@ -670,6 +671,21 @@ export default function ExecutionView5({ ctx, d }) {
               ))}
             </div>
             <div className="tp5-toolbar" style={{ justifyContent: 'flex-end' }}>
+              {/* v7.1.0: search by case name or key; every word must appear ("venta oms"). */}
+              <span className="tp5-search" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flex: '1 1 240px', maxWidth: 360 }}>
+                <input
+                  type="search"
+                  className="tp5-input"
+                  style={{ width: '100%' }}
+                  aria-label="Buscar caso por nombre o clave"
+                  placeholder="Buscar caso (p. ej. venta oms)"
+                  value={executionSearchQuery || ''}
+                  onChange={e => { setExecutionSearchQuery(e.target.value); setExecutionCurrentPage(1); }}
+                />
+                {executionSearchQuery && (
+                  <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" aria-label="Limpiar búsqueda" onClick={() => { setExecutionSearchQuery(''); setExecutionCurrentPage(1); }}>✕</button>
+                )}
+              </span>
               <select className="tp5-select" aria-label="Tester" value={execTesterFilter} onChange={e => { setExecTesterFilter(e.target.value); setExecTesterFilterSource('user'); setExecutionCurrentPage(1); }}>
                 <option value="ALL">Todos los testers</option>
                 {myAccountId && <option value="MINE">Mis asignaciones</option>}

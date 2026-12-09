@@ -45,6 +45,7 @@ import {
 import { titleAdvice, TITLE_MAX } from './utils/titleRule';
 import { uploadFileToIssue } from './utils/jiraAttachments';
 import { invoke, queryClient, clearPersistentCache, findFoldersBackup, discardFoldersBackup, dropFoldersFromCache, invalidateModuleCache } from './utils/queryClient';
+import { buildCaseExportRows, toCsv, toXlsx, downloadFile } from './utils/caseExport';
 import { extractEpicAndRequirement } from './utils/traceabilityHelpers';
 // v4.23.1: editing a Test Case directly in the side panel of Design.
 import { useTestCaseInlineEdit, EditableCaseTitle, EditableCaseDescription, EditableCaseDetailRich, EditableCaseProperties, EditLink } from './components/TestCaseInlineEdit';
@@ -52,7 +53,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '7.0.1'}`;
+const APP_VERSION = `v${packageJson.version || '7.1.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -311,6 +312,8 @@ function App() {
   const [bugKeyInput, setBugKeyInput] = useState('');
   const [executionStatusFilter, setExecutionStatusFilter] = useState('ALL');
   const [executionSearchQuery, setExecutionSearchQuery] = useState('');
+  // v7.1.0: "Exportar" menu of the Repositorio header.
+  const [repoExportOpen, setRepoExportOpen] = useState(false);
   const deferredExecutionSearch = useDeferredValue(executionSearchQuery);
   const [executionSortBy, setExecutionSortBy] = useState('none');
   const [executionCurrentPage, setExecutionCurrentPage] = useState(1);
@@ -2741,6 +2744,31 @@ Then el sistema valida la identidad.
   // cases as a table with a segmented type filter, a selection bar and pagination. Only the
   // presentation is new: filtering, selection, moving, deleting and opening the detail use the
   // same state and handlers as the classic view.
+  /**
+   * v7.1.0: downloads the cases of the current Repositorio view (folder, filters and search; every
+   * page, not only the one on screen) as Excel or CSV. Uses data already loaded: no Jira calls.
+   */
+  const exportRepoCases = (format) => {
+    try {
+      const pathById = new Map(folderPaths.map(f => [f.id, f.path]));
+      const rows = buildCaseExportRows(filteredTestCasesAll, {
+        folderPathOf: (id) => pathById.get(id) || '',
+        config: projectConfig || {},
+        isAutomated: isAutomatedTest
+      });
+      const folderName = activeFolder === null ? 'sin-carpeta' : (folders.find(f => f.id === activeFolder)?.name || 'repositorio');
+      const base = `casos-${String(folderName).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'repositorio'}-${new Date().toISOString().slice(0, 10)}`;
+      if (format === 'csv') {
+        downloadFile(toCsv(rows), `${base}.csv`, 'text/csv;charset=utf-8');
+      } else {
+        downloadFile(toXlsx(rows, 'Casos'), `${base}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      }
+      addNotification({ type: 'success', title: 'Exportación lista', description: `${rows.length - 1} casos exportados (${format === 'csv' ? 'CSV' : 'Excel'}). Los pasos de cada caso no se incluyen.` });
+    } catch (e) {
+      addNotification({ type: 'error', title: 'No se pudo exportar', description: e?.message || String(e) });
+    }
+  };
+
   const renderRepo5Header = () => {
     const folderName = activeFolder === null ? 'Sin carpeta' : (folders.find(f => f.id === activeFolder)?.name || 'Carpeta');
     return (
@@ -2752,6 +2780,20 @@ Then el sistema valida la identidad.
         <div className="tp5-pagehead__actions">
           {isFetchingTests && testCases.length > 0 && <span className="tp5-subtle tp5-small">Sincronizando…</span>}
           <button type="button" className="tp5-btn tp5-btn--secondary" onClick={() => { setShowBulkUpload(v => !v); resetBulkUpload(); }}>Importar CSV</button>
+          {/* v7.1.0: export the cases of this view (folder + filters + search, all pages). */}
+          <span className="tp5-menu">
+            <button type="button" className="tp5-btn tp5-btn--secondary" aria-haspopup="menu" aria-expanded={repoExportOpen}
+              disabled={filteredTestCasesAll.length === 0} onClick={() => setRepoExportOpen(o => !o)}
+              title={`Exporta los ${filteredTestCasesAll.length.toLocaleString('es-MX')} casos de esta vista`}>
+              Exportar <svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
+            </button>
+            {repoExportOpen && (
+              <div className="tp5-menu__panel" role="menu" onMouseLeave={() => setRepoExportOpen(false)}>
+                <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setRepoExportOpen(false); exportRepoCases('xlsx'); }}>Excel (.xlsx)</button>
+                <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setRepoExportOpen(false); exportRepoCases('csv'); }}>CSV</button>
+              </div>
+            )}
+          </span>
           <button type="button" className="tp5-btn tp5-btn--primary" onClick={() => setTestCaseEditor({ mode: 'create' })}>Nuevo caso</button>
         </div>
       </header>
