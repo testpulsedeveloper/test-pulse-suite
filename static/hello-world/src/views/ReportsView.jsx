@@ -82,6 +82,7 @@ function cachedBugBusinessHours(bug) {
 
 // Test Pulse 5.0 (v4.43.0): release exit criteria card.
 import GoNoGoCard from '../components/GoNoGoCard';
+import { runKeyOfExecution, runKeyOfLink } from '../utils/affectedRuns';
 // Test Pulse 5.0 (v4.45.0): Calidad rebuilt from the approved boards.
 import QualityView5 from './QualityView5';
 export default function ReportsView({ ctx }) {
@@ -792,7 +793,7 @@ export default function ReportsView({ ctx }) {
               }
 
               const entry = planAllBugsMap.get(bugKey);
-              entry.affectedCases.set(String(ex.id), {
+              entry.affectedCases.set(runKeyOfExecution(cycle, ex), {
                 id: ex.id,
                 key: tcKeyDisplay,
                 summary: tcSummary,
@@ -962,7 +963,7 @@ export default function ReportsView({ ctx }) {
               }
 
               const allEntry = cycleAllBugsMap.get(bugKey);
-              allEntry.affectedCases.set(String(ex.id), {
+              allEntry.affectedCases.set(runKeyOfExecution(cycle, ex), {
                 id: ex.id,
                 key: tcKeyDisplay,
                 summary: tcSummary,
@@ -1004,7 +1005,7 @@ export default function ReportsView({ ctx }) {
                 }
 
                 const openEntry = cycleOpenBugsMap.get(bugKey);
-                openEntry.affectedCases.set(String(ex.id), {
+                openEntry.affectedCases.set(runKeyOfExecution(cycle, ex), {
                   id: ex.id,
                   key: tcKeyDisplay,
                   summary: tcSummary,
@@ -1058,11 +1059,11 @@ export default function ReportsView({ ctx }) {
       // 1. Populate affectedMap if bug has linked test cases in Jira
       if (ub.linkedTests && ub.linkedTests.length > 0) {
         ub.linkedTests.forEach(lt => {
-          const tcKey = lt.key || lt.id;
-          // v6.3.6: a link to a cycle or plan ("ligar al ciclo") is not an affected case.
-          const kind = lt.kind || (/ciclo|cycle/i.test(String(lt.type || '')) ? 'cycle' : /set|plan/i.test(String(lt.type || '')) ? 'plan' : 'case');
-          if (tcKey && (kind === 'case' || kind === 'run')) {
-            affectedMap.set(tcKey, {
+          // v7.0.1: only a link to a TEST RUN is an affected case (see utils/affectedRuns.js);
+          // links to the cycle, the plan or the test case itself are not executions.
+          const runKey = runKeyOfLink(lt);
+          if (runKey) {
+            affectedMap.set(runKey, {
               key: lt.key,
               summary: lt.summary,
               status: lt.status || 'Ejecutado',

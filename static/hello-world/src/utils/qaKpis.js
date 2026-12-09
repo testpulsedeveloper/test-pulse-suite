@@ -81,6 +81,34 @@ export function severityGroup(severity) {
 }
 
 /**
+ * v7.0.1: the severity a bug was reported with, as people read it in Test Pulse.
+ *
+ * The SLA groups above merge severities (Bloqueante and Crítico share the 24 h target; Menor and
+ * Medio share another), so a list that showed the GROUP made a Blocker read "Crítico" and a Minor
+ * read "Medio". Lists must show the bug's own severity instead: the Spanish name of the same level
+ * when Jira has it in English (Blocker → Bloqueante, Critical → Crítico, Major → Mayor,
+ * Medium → Medio, Minor → Menor, Trivial → Trivial). A name that is none of these is shown as is.
+ *
+ * @param {string} severity - Severity value from Jira (any language, any case).
+ * @returns {{ label: string, rank: number }} `rank` 1 = most severe … 6 = trivial; 0 = unknown/none.
+ */
+export function severityDisplay(severity) {
+  const raw = String(severity || '').trim();
+  const s = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (!s || s === 'sin definir' || s === 'sin severidad' || s === 'none') return { label: 'Sin severidad', rank: 0 };
+  const levels = [
+    ['Bloqueante', 1, /^(bloqueante|blocker)$/],
+    ['Crítico', 2, /^(critico|critica|critical)$/],
+    ['Mayor', 3, /^(mayor|major)$/],
+    ['Medio', 4, /^(medio|media|medium|moderate|moderado)$/],
+    ['Menor', 5, /^(menor|minor)$/],
+    ['Trivial', 6, /^(trivial)$/]
+  ];
+  const found = levels.find(([, , rx]) => rx.test(s));
+  return found ? { label: found[0], rank: found[1] } : { label: raw, rank: 0 };
+}
+
+/**
  * MTTR and SLA compliance per severity group.
  *
  * @param {Array<{severity?: string, isDone?: boolean, hours?: number}>} bugs

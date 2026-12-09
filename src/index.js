@@ -5190,7 +5190,10 @@ resolver.define('getProjectUnlinkedBugs', async ({ payload }) => {
       const summary = other.fields?.summary || '';
       const otherKey = other.key || '';
       
-      const isTestEntity = typeName.includes('run') || 
+      const isTestEntity = (config?.testRunType && typeName === String(config.testRunType).toLowerCase().trim()) ||
+                           (config?.testCycleType && typeName === String(config.testCycleType).toLowerCase().trim()) ||
+                           typeName.includes('execution') ||
+                           typeName.includes('run') || 
                            typeName.includes('cycle') || 
                            typeName.includes('case') || 
                            typeName.includes('set') || 
@@ -5207,9 +5210,14 @@ resolver.define('getProjectUnlinkedBugs', async ({ payload }) => {
         isLinkedToTest = true;
         // v6.3.6: what the link points to. Only a case or a run is an AFFECTED CASE; a bug linked
         // to a cycle ("ligar al ciclo") or a plan only tells which cycle it belongs to.
-        const kind = (typeName.includes('cycle') || typeName.includes('ciclo')) ? 'cycle'
+        // v7.0.1: the project's own configured type names win over the name guesses.
+        const cfgRunType = String(config?.testRunType || '').toLowerCase().trim();
+        const cfgCycleType = String(config?.testCycleType || '').toLowerCase().trim();
+        const kind = (cfgCycleType && typeName === cfgCycleType) ? 'cycle'
+          : (cfgRunType && typeName === cfgRunType) ? 'run'
+          : (typeName.includes('cycle') || typeName.includes('ciclo')) ? 'cycle'
           : (typeName.includes('set') || typeName.includes('plan')) ? 'plan'
-          : (typeName.includes('run') || typeName.includes('ejecuci') || summary.startsWith('[Run]') || summary.startsWith('TR-')) ? 'run'
+          : (typeName.includes('run') || typeName.includes('ejecuci') || typeName.includes('execution') || summary.startsWith('[Run]') || summary.startsWith('TR-')) ? 'run'
           : 'case';
         linkedTests.push({
           id: other.id,

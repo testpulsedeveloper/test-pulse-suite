@@ -12,7 +12,7 @@
 import { CLOSURE_REASONS, closureOf } from '../utils/cycleClosure';
 import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '../utils/queryClient';
-import { slaLevelsOf, groupKeyOf, mttrBySeverity, slaCompliance, firstPassYield, severityGroup, formatBusinessDuration } from '../utils/qaKpis';
+import { slaLevelsOf, groupKeyOf, mttrBySeverity, slaCompliance, firstPassYield, severityGroup, severityDisplay, formatBusinessDuration } from '../utils/qaKpis';
 import { flattenExecutions, progressSeries, riskCoverage, impediments, automation, perCycle, defectMetrics, KPI_CATALOG, KPI_DEFAULTS, kpiValues, planGoNoGo } from '../utils/qualityData';
 
 // ── Widget catalogues per tab (id, name, description, on by default) ──
@@ -504,11 +504,19 @@ export default function QualityView5({ ctx, d }) {
   // lozenge shows the project's own severity name.
   const SEV_TONES = ['danger', 'orange', 'warning', 'info', 'neutral'];
   const customLevels = MTTR_GROUPS.some(g => Array.isArray(g.severities) && g.severities.length);
-  const sevTone = (s) => { const i = MTTR_GROUPS.findIndex(g => g.key === groupKeyOf(s, MTTR_GROUPS)); return i < 0 || MTTR_GROUPS[i].key === 'none' ? 'neutral' : SEV_TONES[Math.min(i, SEV_TONES.length - 1)]; };
-  const sevLabel = (s) => {
-    if (customLevels) return String(s || 'SIN SEVERIDAD').toUpperCase();
-    const g = severityGroup(s); return g === 'critical' ? 'CRÍTICO' : g === 'high' ? 'ALTO' : g === 'medium' ? 'MEDIO' : String(s || 'SIN SEVERIDAD').toUpperCase();
+  // v7.0.1: with the default levels each severity keeps its own tone (Bloqueante ≠ Crítico); with
+  // the project's custom levels the tone follows the position of its SLA level, as before.
+  const sevTone = (s) => {
+    if (!customLevels) {
+      const { rank } = severityDisplay(s);
+      if (rank > 0) return SEV_TONES[Math.min(rank - 1, SEV_TONES.length - 1)];
+    }
+    const i = MTTR_GROUPS.findIndex(g => g.key === groupKeyOf(s, MTTR_GROUPS));
+    return i < 0 || MTTR_GROUPS[i].key === 'none' ? 'neutral' : SEV_TONES[Math.min(i, SEV_TONES.length - 1)];
   };
+  // v7.0.1: always the severity the bug was born with (in Spanish when Jira has it in English),
+  // never the SLA group: a Blocker used to read "CRÍTICO" and a Minor "MEDIO".
+  const sevLabel = (s) => severityDisplay(s).label.toUpperCase();
   const bugsTab = (
     <>
       {show('cards') && (
