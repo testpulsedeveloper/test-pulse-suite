@@ -39,7 +39,7 @@ import { canEditLifecycle, initiativeKey } from './lifecycleResolvers.js';
 import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC_RESULT_LABELS, validateDocReview, mergeRound, DOC_AREAS, splitParts } from '../utils/arexKnowledge.js';
 import { lifecycleTeamsKey } from '../utils/lifecycleEditors.js';
 import { mergeReportStorage, refreshReportHeader } from '../utils/confluenceReportWriter.js';
-import { fillTemplate, DEFAULT_TEMPLATE } from '../utils/reportWorkspace.js';
+import { fillTemplate, DEFAULT_TEMPLATE, applyReportChanges } from '../utils/reportWorkspace.js';
 import { titleAdvice, TITLE_RULE_FOR_AGENT } from '../utils/titleRule.js';
 import { groupFeatures, featureGate, featureKeyOf, docTypeOf, docClosed, DEV_TYPES, PROVIDER_LABEL, USER_JOURNEY_TYPES } from '../utils/designFeatures.js';
 
@@ -434,6 +434,9 @@ export async function arexSaveDocReview(payload, context) {
  * and linked to the document. Everything AS THE USER: Confluence decides whether they may create
  * or edit there. Returns { ok, created, url, version } or { error }.
  */
+/** Report body with sections 4 and 7 recomputed from its findings (see writeReportForDoc). */
+const withSummaries = (value) => applyReportChanges(value, { summaries: true }).value;
+
 async function writeReportForDoc(doc, record) {
   const d = doc.deliverable;
   const round = record.rounds[record.rounds.length - 1];
@@ -444,7 +447,11 @@ async function writeReportForDoc(doc, record) {
     const getRes = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${reportId}?body-format=storage`, { headers: { Accept: 'application/json' } });
     if (!getRes.ok) return { error: getRes.status === 404 ? 'La página del reporte no existe o no tienes permiso para verla.' : `Confluence no permitió leer el reporte (HTTP ${getRes.status}).` };
     const page = await getRes.json();
-    const value = refreshReportHeader(mergeReportStorage(page?.body?.storage?.value || '', record.findings || []).value, meta);
+    // v7.1.2: sections 4 (executive summary) and 7 (open questions by role) are recomputed from
+    // the findings just written, with their status in section 9. Before, they kept what the
+    // empty template said ("No se registraron hallazgos" / "todos están atendidos"). Only
+    // sections Test Pulse wrote (or still empty / "[placeholder]") are rewritten.
+    const value = withSummaries(refreshReportHeader(mergeReportStorage(page?.body?.storage?.value || '', record.findings || []).value, meta));
     const putRes = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${reportId}`, {
       method: 'PUT', headers: JSON_HEADERS,
       body: JSON.stringify({ id: String(reportId), status: 'current', title: page.title, body: { representation: 'storage', value }, version: { number: Number(page?.version?.number || 0) + 1, message: `Test Pulse · AREX 5.0: hallazgos de la ronda ${round?.n || ''}` } })
@@ -463,7 +470,7 @@ async function writeReportForDoc(doc, record) {
   const parent = await parentRes.json();
   // v6.0.0: a new report is built on the team's TEMPLATE (CU2), not the old minimal page.
   const tpl = await reportTemplateBody(projectId);
-  const body = mergeReportStorage(fillTemplate(tpl.body, { documentType: d.docType || '', documentName: d.name, version: meta.version, initiative: meta.initiative, date: now, sourceUrl: d.sourceUrl || '', result: meta.result || 'EN ANÁLISIS' }), record.findings || []).value;
+  const body = withSummaries(mergeReportStorage(fillTemplate(tpl.body, { documentType: d.docType || '', documentName: d.name, version: meta.version, initiative: meta.initiative, date: now, sourceUrl: d.sourceUrl || '', result: meta.result || 'EN ANÁLISIS' }), record.findings || []).value);
   const create = (title) => api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
     method: 'POST', headers: JSON_HEADERS,
     body: JSON.stringify({ spaceId: String(parent.spaceId), status: 'current', title, parentId: String(parentId), body: { representation: 'storage', value: body } })

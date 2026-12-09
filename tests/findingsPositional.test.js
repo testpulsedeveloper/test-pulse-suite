@@ -50,3 +50,39 @@ test('position never steals the row of another finding', () => {
   const ws = readReportWorkspace(p);
   assert.deepEqual(ws.findings.map(f => f.status), ['Pendiente', 'Aclarado']);
 });
+
+// ── v7.1.2: AREX writing into the team template stored with HTML entities ──────────────────
+import { mergeReportStorage, refreshReportHeader } from '../src/utils/confluenceReportWriter.js';
+import { fillTemplate, DEFAULT_TEMPLATE } from '../src/utils/reportWorkspace.js';
+
+// The team template as Confluence may store it: accents as entities ("Descripci&oacute;n").
+const ENTITY_TEMPLATE = DEFAULT_TEMPLATE
+  .replace(/ó/g, '&oacute;').replace(/á/g, '&aacute;').replace(/Á/g, '&Aacute;').replace(/é/g, '&eacute;');
+const AREX = [
+  { id: 'H-01', tipo: 'Incompleto', seccion: 'Flujo', descripcion: 'Falta el recorrido del usuario', evidencia: '(falta)', impacto: 'Alto', recomendacion: 'Agregar el recorrido', area: 'PO', status: 'nuevo' },
+  { id: 'H-02', tipo: 'Ambigüedad', seccion: 'Reglas', descripcion: 'No define el plazo', evidencia: 'en tiempo oportuno', impacto: 'Medio', recomendacion: 'Indicar el plazo', area: 'Negocio', status: 'nuevo' }
+];
+
+test('AREX fills the description and the header labels of an entity-encoded template', () => {
+  const filled = fillTemplate(ENTITY_TEMPLATE, { version: 'v3', area: 'QA', date: '01/02/2026' });
+  const value = refreshReportHeader(mergeReportStorage(filled, AREX).value, { version: 'Ronda 1', date: '02/02/2026', result: 'EN ANÁLISIS' });
+  const ws = readReportWorkspace(value);
+  assert.equal(ws.findings[0].description, 'Falta el recorrido del usuario');
+  assert.match(ws.findings[1].description, /^No define el plazo \(Evidencia/);
+  assert.equal(ws.general.version, 'Ronda 1');
+  assert.equal(ws.general.area, 'QA');
+  assert.equal(ws.general.date, '02/02/2026');
+});
+
+test('sections 4 and 7 follow the findings and their section 9 status', () => {
+  const merged = mergeReportStorage(fillTemplate(ENTITY_TEMPLATE, {}), AREX).value;
+  const value = applyReportChanges(merged, { summaries: true }).value;
+  assert.match(value, /Se identificaron 2 hallazgos/);
+  assert.match(value, /Quedan 2 por atender, 1 de impacto crítico o alto/);
+  assert.doesNotMatch(value, /todos los hallazgos están atendidos/);
+  assert.match(value, /AX-01: Agregar el recorrido/);
+  // A status the team wrote in section 9 by hand is respected by the next AREX round.
+  const attended = applyReportChanges(value, { rows: [{ id: 'AX-01', status: 'Aclarado' }, { id: 'AX-02', status: 'Ajustado' }], summaries: true }).value;
+  const again = applyReportChanges(mergeReportStorage(attended, AREX).value, { summaries: true }).value;
+  assert.match(again, /Todos los hallazgos están atendidos/);
+});

@@ -34,12 +34,29 @@ const CLOSED = /\b(cerrad[oa]s?|corregid[oa]s?|resuelt[oa]s?|atendid[oa]s?|soluc
 // Marker of the minimal page AREX created before 6.0 (see confluenceReportWriter.newReportStorage).
 const MINIMAL_MARKER = 'Reporte generado y actualizado por Test Pulse';
 
-const decode = (s) => String(s || '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+// v7.1.2: Confluence storage may write accented letters as HTML entities ("Descripci&oacute;n").
+// Without decoding them, headers such as "Descripción del hallazgo" and labels such as "Versión"
+// were not recognized, so AREX left those cells empty.
+const ACCENT_ENTITIES = {
+  aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', uuml: 'ü',
+  Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ntilde: 'Ñ', Uuml: 'Ü',
+  iquest: '¿', iexcl: '¡', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', ndash: '–', mdash: '—', hellip: '…'
+};
+const decode = (s) => String(s || '')
+  .replace(/&([A-Za-z]+);/g, (whole, name) => ACCENT_ENTITIES[name] ?? whole)
+  .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+  .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+/** Regex source of a label where every accented letter also matches its entity forms. */
+const ENTITY_OF = Object.fromEntries(Object.entries(ACCENT_ENTITIES).map(([name, ch]) => [ch, name]));
+const flexLabel = (label) => [...String(label)].map(ch => {
+  const safe = ch.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  return ENTITY_OF[ch] ? `(?:${safe}|&${ENTITY_OF[ch]};|&#${ch.codePointAt(0)};)` : safe;
+}).join('');
 const cellText = (html) => decode(String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>\s*<p\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, ' ')).replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const idKey = (id) => norm(id).replace(/[^a-z0-9]/g, '');
-const escRx = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Multi-line text as Confluence paragraphs. */
 const paras = (value) => String(value ?? '').split(/\n+/).map(l => l.trim()).filter(Boolean).map(l => `<p>${esc(l)}</p>`).join('') || '<p></p>';
 
@@ -120,7 +137,7 @@ function withRows(table, rowsHtml) {
 // ── labelled lines ("Documento analizado: …", "Conclusión de QA: …") ──────────────────────
 
 /** Regex of "<strong>Label:</strong> value" up to the end of its paragraph / list item. */
-const labelRx = (label) => new RegExp(`(<strong>\\s*${escRx(label)}\\s*:?\\s*</strong>\\s*:?)([\\s\\S]*?)(</p>|</li>)`, 'i');
+const labelRx = (label) => new RegExp(`(<strong>\\s*${flexLabel(label)}\\s*:?\\s*</strong>\\s*:?)([\\s\\S]*?)(</p>|</li>)`, 'i');
 
 /** Value of a labelled line, or ''. */
 function labeled(html, label) {

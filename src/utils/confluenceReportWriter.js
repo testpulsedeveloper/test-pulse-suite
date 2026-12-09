@@ -15,7 +15,25 @@
  * No imports and no network: unit tested with `node --test` (tests/confluenceReportWriter.test.js).
  */
 
-const decode = (s) => String(s || '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+// v7.1.2: Confluence storage may write accented letters as HTML entities ("Descripci&oacute;n").
+// Without decoding them, headers such as "Descripción del hallazgo" and labels such as "Versión"
+// were not recognized, so AREX left those cells empty.
+const ACCENT_ENTITIES = {
+  aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', uuml: 'ü',
+  Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ntilde: 'Ñ', Uuml: 'Ü',
+  iquest: '¿', iexcl: '¡', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', ndash: '–', mdash: '—', hellip: '…'
+};
+const decode = (s) => String(s || '')
+  .replace(/&([A-Za-z]+);/g, (whole, name) => ACCENT_ENTITIES[name] ?? whole)
+  .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+  .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+/** Regex source of a label where every accented letter also matches its entity forms. */
+const ENTITY_OF = Object.fromEntries(Object.entries(ACCENT_ENTITIES).map(([name, ch]) => [ch, name]));
+const flexLabel = (label) => [...String(label)].map(ch => {
+  const safe = ch.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  return ENTITY_OF[ch] ? `(?:${safe}|&${ENTITY_OF[ch]};|&#${ch.codePointAt(0)};)` : safe;
+}).join('');
 const cellText = (html) => decode(String(html || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -149,7 +167,7 @@ export function newReportStorage(meta, findings) {
 export function refreshReportHeader(storage, meta) {
   let s = String(storage || '');
   const set = (label, value) => {
-    const rx = new RegExp(`(<p>\\s*<strong>${label}:<\\/strong>)([^<]*)(<\\/p>)`, 'i');
+    const rx = new RegExp(`(<p\\b[^>]*>\\s*<strong>\\s*${flexLabel(label)}\\s*:\\s*<\\/strong>)([^<]*)(<\\/p>)`, 'i');
     if (value && rx.test(s)) s = s.replace(rx, `$1 ${esc(value)}$3`);
   };
   set('Fecha del análisis', meta.date);
