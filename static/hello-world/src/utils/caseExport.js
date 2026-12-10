@@ -30,6 +30,42 @@ export const CASE_EXPORT_HEADERS = [
   'Prioridad', 'Etiquetas', 'Informador', 'Asignado', 'Creado'
 ];
 
+/** Columns added when the export includes the detail of each case (v7.3.0). */
+export const CASE_DETAIL_HEADERS = ['Descripción', 'Pasos', 'Resultado esperado'];
+
+// Excel cells hold at most 32,767 characters; a longer text is cut with a note.
+const MAX_CELL = 32000;
+const cellCut = (text) => (text.length > MAX_CELL ? `${text.slice(0, MAX_CELL)}… (texto recortado)` : text);
+
+/**
+ * The three detail cells of a case, from what getCaseDetailsForExport returns:
+ *   - Descripción: the Jira description as plain text;
+ *   - Pasos: traditional steps numbered ("1. Acción [Datos: …]"), the BDD scenarios (title and
+ *     Gherkin) or the free-text steps of the "continuous" format;
+ *   - Resultado esperado: the expected result of each step, with the same numbers.
+ * A case with no detail (or one Jira did not return) gives three empty cells.
+ *
+ * @param {{ description?: string, format?: { type: string, content: any } }|undefined} detail
+ * @returns {string[]} [description, steps, expected]
+ */
+export function caseDetailCells(detail) {
+  if (!detail) return ['', '', ''];
+  const description = String(detail.description || '').trim();
+  const format = detail.format || null;
+  let steps = '';
+  let expected = '';
+  if (format?.type === 'bdd' && Array.isArray(format.content)) {
+    steps = format.content.map(sc => [sc?.title ? `Escenario: ${sc.title}` : '', String(sc?.gherkin || '').trim()].filter(Boolean).join('\n')).filter(Boolean).join('\n\n');
+  } else if (Array.isArray(format?.content)) {
+    const list = format.content.filter(st => st && (st.action || st.data || st.expectedResult));
+    steps = list.map((st, i) => `${i + 1}. ${String(st.action || '').trim()}${st.data ? ` [Datos: ${String(st.data).trim()}]` : ''}`).join('\n');
+    expected = list.map((st, i) => (st.expectedResult ? `${i + 1}. ${String(st.expectedResult).trim()}` : '')).filter(Boolean).join('\n');
+  } else if (typeof format?.content === 'string') {
+    steps = format.content.trim();
+  }
+  return [cellCut(description), cellCut(steps), cellCut(expected)];
+}
+
 /**
  * One row per case.
  *
@@ -40,14 +76,16 @@ export const CASE_EXPORT_HEADERS = [
  * @param {Function} [opts.isAutomated] - Case → boolean, used when the execution-type field is empty.
  * @returns {string[][]} Header row first.
  */
-export function buildCaseExportRows(cases, { folderPathOf, config = {}, isAutomated } = {}) {
+export function buildCaseExportRows(cases, { folderPathOf, config = {}, isAutomated, details = null } = {}) {
   const pick = (raw, ...ids) => {
     for (const id of ids) {
       if (id && raw?.[id] !== undefined && raw?.[id] !== null && raw?.[id] !== '') return fieldText(raw[id]);
     }
     return '';
   };
-  const rows = [CASE_EXPORT_HEADERS];
+  // v7.3.0: with `details` (Map caseId → detail) three columns are added: description, steps
+  // and expected results (see caseDetailCells).
+  const rows = [details ? [...CASE_EXPORT_HEADERS, ...CASE_DETAIL_HEADERS] : CASE_EXPORT_HEADERS];
   for (const tc of Array.isArray(cases) ? cases : []) {
     const raw = tc?.rawFields || {};
     let execType = pick(raw, config.executionTypeFieldId, FIELD_EXECUTION_TYPE);
@@ -65,7 +103,8 @@ export function buildCaseExportRows(cases, { folderPathOf, config = {}, isAutoma
       Array.isArray(raw.labels) ? raw.labels.join(', ') : fieldText(raw.labels),
       fieldText(raw.reporter),
       fieldText(raw.assignee),
-      created ? String(created).slice(0, 10) : ''
+      created ? String(created).slice(0, 10) : '',
+      ...(details ? caseDetailCells(details.get(String(tc?.id))) : [])
     ]);
   }
   return rows;
@@ -111,7 +150,7 @@ function sheetXml(rows) {
   const widths = (rows[0] || []).map((_, c) => Math.min(60, Math.max(10, ...rows.slice(0, 200).map(r => String(r[c] ?? '').length + 2))));
   const cols = widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('');
   const data = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((c, ci) =>
-    `<c r="${columnName(ci)}${ri + 1}" t="inlineStr"${ri === 0 ? ' s="1"' : ''}><is><t xml:space="preserve">${xmlEscape(c ?? '')}</t></is></c>`).join('')}</row>`).join('');
+    `<c r="${columnName(ci)}${ri + 1}" t="inlineStr"${ri === 0 ? ' s="1"' : (String(c ?? '').includes('\n') ? ' s="2"' : '')}><is><t xml:space="preserve">${xmlEscape(c ?? '')}</t></is></c>`).join('')}</row>`).join('');
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
     '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
@@ -128,7 +167,7 @@ export function xlsxParts(rows, sheetName = 'Casos') {
     ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
     ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets>${rows.length > 1 && rows[0].length ? `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${name.replace(/'/g, "''")}'!$A$1:$${columnName(rows[0].length - 1)}$${rows.length}</definedName></definedNames>` : ''}</workbook>`],
     ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
-    ['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf fontId="0"/><xf fontId="1" applyFont="1"/></cellXfs></styleSheet>'],
+    ['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf fontId="0"/><xf fontId="1" applyFont="1"/><xf fontId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs></styleSheet>'],
     ['xl/worksheets/sheet1.xml', sheetXml(rows)]
   ];
 }

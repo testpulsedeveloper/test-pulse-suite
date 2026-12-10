@@ -53,7 +53,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '7.2.0'}`;
+const APP_VERSION = `v${packageJson.version || '7.3.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -315,7 +315,9 @@ function App() {
   // v7.1.0: "Exportar" menu of the Repositorio header.
   // v7.2.0: "Exportar" opens a dialog: selected cases (every page), this view, or folders.
   const [repoExportOpen, setRepoExportOpen] = useState(false);
-  const [repoExport, setRepoExport] = useState({ scope: 'view', folderIds: [], includeSubfolders: true, includeNoFolder: false, folderFilter: '' });
+  const [repoExport, setRepoExport] = useState({ scope: 'view', folderIds: [], includeSubfolders: true, includeNoFolder: false, folderFilter: '', includeDetail: false });
+  // v7.3.0: progress while the detail of the cases is read from Jira ({ done, total }).
+  const [repoExportProgress, setRepoExportProgress] = useState(null);
   const deferredExecutionSearch = useDeferredValue(executionSearchQuery);
   const [executionSortBy, setExecutionSortBy] = useState('none');
   const [executionCurrentPage, setExecutionCurrentPage] = useState(1);
@@ -2760,13 +2762,33 @@ Then el sistema valida la identidad.
     return filteredTestCasesAll;
   }, [repoExportOpen, repoExport, testCases, folders, selectedDesignTestIds, filteredTestCasesAll]);
 
-  const exportRepoCases = (format) => {
+  /**
+   * v7.3.0 — reads the detail (description, steps / BDD) of the cases to export, 100 per call
+   * (one Jira search each, see getCaseDetailsForExport). Returns Map caseId → detail.
+   */
+  const fetchCaseDetailsForExport = async (cases) => {
+    const ids = cases.map(t => String(t.id));
+    const out = new Map();
+    setRepoExportProgress({ done: 0, total: ids.length });
+    for (let i = 0; i < ids.length; i += 100) {
+      const batch = ids.slice(i, i + 100);
+      const res = await invoke('getCaseDetailsForExport', { ids: batch });
+      if (res?.error) throw new Error(res.error);
+      Object.entries(res?.details || {}).forEach(([id, d]) => out.set(String(id), d));
+      setRepoExportProgress({ done: Math.min(ids.length, i + batch.length), total: ids.length });
+    }
+    return out;
+  };
+
+  const exportRepoCases = async (format) => {
     try {
       const pathById = new Map(folderPaths.map(f => [f.id, f.path]));
+      const details = repoExport.includeDetail ? await fetchCaseDetailsForExport(repoExportCases) : null;
       const rows = buildCaseExportRows(repoExportCases, {
         folderPathOf: (id) => pathById.get(id) || '',
         config: projectConfig || {},
-        isAutomated: isAutomatedTest
+        isAutomated: isAutomatedTest,
+        details
       });
       const folderName = repoExport.scope === 'selected' ? 'seleccionados'
         : repoExport.scope === 'folders' ? (repoExport.folderIds.length === 1 && !repoExport.includeNoFolder ? (folders.find(f => f.id === repoExport.folderIds[0])?.name || 'carpetas') : 'carpetas')
@@ -2778,9 +2800,11 @@ Then el sistema valida la identidad.
         downloadFile(toXlsx(rows, 'Casos'), `${base}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       }
       setRepoExportOpen(false);
-      addNotification({ type: 'success', title: 'Exportación lista', description: `${rows.length - 1} casos exportados (${format === 'csv' ? 'CSV' : 'Excel'}). Los pasos de cada caso no se incluyen.` });
+      addNotification({ type: 'success', title: 'Exportación lista', description: `${rows.length - 1} casos exportados (${format === 'csv' ? 'CSV' : 'Excel'})${details ? ', con descripción, pasos y resultado esperado' : ''}.` });
     } catch (e) {
       addNotification({ type: 'error', title: 'No se pudo exportar', description: e?.message || String(e) });
+    } finally {
+      setRepoExportProgress(null);
     }
   };
 
@@ -2800,6 +2824,7 @@ Then el sistema valida la identidad.
     const picked = new Set(repoExport.folderIds.map(String));
     const toggleFolder = (id, on) => set({ folderIds: on ? [...repoExport.folderIds, id] : repoExport.folderIds.filter(x => String(x) !== String(id)) });
     const count = repoExportCases.length;
+    const busy = Boolean(repoExportProgress);
     const noFolderCount = testCases.filter(tc => !tc.folderId || !existingFolderIdSet.has(tc.folderId)).length;
     const scopes = [
       { id: 'selected', label: `Casos seleccionados (${selCount.toLocaleString('es-MX')})`, hint: 'Los que marcaste, de cualquier página.', disabled: selCount === 0 },
@@ -2807,7 +2832,7 @@ Then el sistema valida la identidad.
       { id: 'folders', label: 'Carpetas', hint: 'Elige una o varias carpetas.' }
     ];
     return (
-      <div className="tp5-modal-backdrop" role="presentation" onClick={() => setRepoExportOpen(false)}>
+      <div className="tp5-modal-backdrop" role="presentation" onClick={() => { if (!busy) setRepoExportOpen(false); }}>
         <div className="tp5-modal tp5-modal--wide" role="dialog" aria-modal="true" aria-label="Exportar casos" onClick={e => e.stopPropagation()}>
           <h2 className="tp5-pagehead__title" style={{ fontSize: 18, margin: 0 }}>Exportar casos</h2>
           <div role="radiogroup" aria-label="Qué exportar" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -2849,13 +2874,22 @@ Then el sistema valida la identidad.
               </label>
             </div>
           )}
-          <span className="tp5-subtle tp5-small">
-            {count.toLocaleString('es-MX')} caso{count === 1 ? '' : 's'} a exportar. Incluye la ruta de la carpeta de cada caso; los pasos no se incluyen.
+          {/* v7.3.0: the detail is read from Jira only when asked (it costs Jira points). */}
+          <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+            <input type="checkbox" checked={repoExport.includeDetail} disabled={busy} onChange={(e) => set({ includeDetail: e.target.checked })} />
+            <span><strong>Incluir el detalle del caso</strong><br />
+              <span className="tp5-subtle tp5-small">Descripción, pasos (o escenarios BDD) y resultado esperado. Se leen de Jira en bloques de 100{count > 0 ? ` (≈${Math.ceil(count / 100)} consulta${Math.ceil(count / 100) === 1 ? '' : 's'}, ≈${(count + Math.ceil(count / 100)).toLocaleString('es-MX')} puntos de la cuota de Jira)` : ''}.</span>
+            </span>
+          </label>
+          <span className="tp5-subtle tp5-small" role="status">
+            {busy
+              ? `Leyendo el detalle de los casos: ${repoExportProgress.done.toLocaleString('es-MX')} de ${repoExportProgress.total.toLocaleString('es-MX')}…`
+              : `${count.toLocaleString('es-MX')} caso${count === 1 ? '' : 's'} a exportar, con la ruta de la carpeta de cada uno${repoExport.includeDetail ? ' y su detalle' : ''}.`}
           </span>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-            <button type="button" className="tp5-btn tp5-btn--secondary" onClick={() => setRepoExportOpen(false)}>Cancelar</button>
-            <button type="button" className="tp5-btn tp5-btn--secondary" disabled={count === 0} onClick={() => exportRepoCases('csv')}>CSV</button>
-            <button type="button" className="tp5-btn tp5-btn--primary" disabled={count === 0} onClick={() => exportRepoCases('xlsx')}>Excel (.xlsx)</button>
+            <button type="button" className="tp5-btn tp5-btn--secondary" disabled={busy} onClick={() => setRepoExportOpen(false)}>Cancelar</button>
+            <button type="button" className="tp5-btn tp5-btn--secondary" disabled={count === 0 || busy} onClick={() => exportRepoCases('csv')}>CSV</button>
+            <button type="button" className="tp5-btn tp5-btn--primary" disabled={count === 0 || busy} onClick={() => exportRepoCases('xlsx')}>Excel (.xlsx)</button>
           </div>
         </div>
       </div>

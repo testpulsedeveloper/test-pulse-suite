@@ -89,3 +89,36 @@ test('casesInFolders: picked folders, subfolders on/off and "Sin carpeta"', () =
   assert.deepEqual(keys(casesInFolders(cases, folders, { folderIds: ['A', 'A1'] })), ['T-1', 'T-2', 'T-3']);
   assert.deepEqual(keys(casesInFolders(cases, folders, { folderIds: [], includeNoFolder: true })), ['T-5', 'T-6']);
 });
+
+// v7.3.0: "Incluir el detalle del caso" (made-up cases).
+import { caseDetailCells, CASE_DETAIL_HEADERS } from '../static/hello-world/src/utils/caseExport.js';
+
+test('caseDetailCells: traditional steps, BDD and missing detail', () => {
+  const steps = caseDetailCells({
+    description: 'Precondición: usuario dado de alta',
+    format: { type: 'traditional', content: [
+      { action: 'Abrir la venta', data: 'SKU 123', expectedResult: 'Se muestra el carrito' },
+      { action: 'Pagar con tarjeta', data: '', expectedResult: '' },
+      { action: 'Imprimir ticket', expectedResult: 'Ticket con descuento' }
+    ] }
+  });
+  assert.deepEqual(steps, [
+    'Precondición: usuario dado de alta',
+    '1. Abrir la venta [Datos: SKU 123]\n2. Pagar con tarjeta\n3. Imprimir ticket',
+    '1. Se muestra el carrito\n3. Ticket con descuento'
+  ]);
+  const bdd = caseDetailCells({ description: '', format: { type: 'bdd', content: [{ title: 'Venta', gherkin: 'Dado un carrito\nCuando pago\nEntonces se cobra' }] } });
+  assert.equal(bdd[1], 'Escenario: Venta\nDado un carrito\nCuando pago\nEntonces se cobra');
+  assert.equal(bdd[2], '');
+  assert.deepEqual(caseDetailCells(undefined), ['', '', '']);
+});
+
+test('export rows with details add three columns', () => {
+  const cases = [{ id: '10', key: 'T-1', summary: 'Venta OMS' }, { id: '11', key: 'T-2', summary: 'Sin detalle' }];
+  const details = new Map([['10', { description: 'Desc', format: { type: 'traditional', content: [{ action: 'Paso', expectedResult: 'Ok' }] } }]]);
+  const rows = buildCaseExportRows(cases, { details });
+  assert.deepEqual(rows[0].slice(-3), CASE_DETAIL_HEADERS);
+  assert.deepEqual(rows[1].slice(-3), ['Desc', '1. Paso', '1. Ok']);
+  assert.deepEqual(rows[2].slice(-3), ['', '', '']);
+  assert.equal(buildCaseExportRows(cases)[0].length, rows[0].length - 3);
+});

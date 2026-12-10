@@ -92,6 +92,7 @@ import {
 import { summarizeJiraError } from './utils/jiraErrors.js';
 import { partitionOrphanEntries, indexRunsByRef, runRefOf } from './utils/cycleIndexOrphans.js';
 import { wikiPanelsToHtml, plainTextToAdfWithPanels } from './utils/wikiPanels.js';
+import { adfToAgentText } from './utils/arexTemplates.js';
 
 // ── Enterprise Scalability Caches (Stage 3A+) ──
 // In-memory 10-minute TTL caches for `/rest/api/3/myself` and `/rest/api/3/mypermissions`
@@ -1601,6 +1602,46 @@ resolver.define('linkCaseToFolder', async ({ payload }) => {
   // The folder is an issue property: Jira's `updated` does not change, so the index is told directly.
   await caseIndex.folderMoved([caseId], folderId || null);
   return true;
+});
+
+/**
+ * v7.3.0 — detail of up to 100 cases for "Exportar › Incluir el detalle del caso".
+ *
+ * One JQL search (`id in (…)`) reads the description and the `testpulse-format` property (steps
+ * or BDD scenarios) of the whole batch, instead of one request per case. Jira charges 1 point
+ * per search plus 1 per issue, so 1,000 cases ≈ 1,010 points. The browser calls it in batches of
+ * 100 and shows the progress. Done AS THE USER: Jira only returns cases the person may see.
+ *
+ * @returns {{ details: Object<string, { description: string, format: Object|null }> } | { error: string }}
+ */
+resolver.define('getCaseDetailsForExport', async ({ payload }) => {
+  // Only numeric issue ids: they go into JQL, so anything else is dropped.
+  const ids = [...new Set((Array.isArray(payload?.ids) ? payload.ids : []).map(String).filter(id => /^\d{1,18}$/.test(id)))].slice(0, 100);
+  if (!ids.length) return { details: {} };
+  const page = await fetchJqlPage(`id in (${ids.join(',')})`, ['description'], null, ['testpulse-format'], null, 100);
+  if (page?.error) {
+    console.warn(`[export] case details failed ids=${ids.length}: ${String(page.error).slice(0, 200)}`);
+    return { error: 'Jira no devolvió el detalle de los casos. Intenta de nuevo en unos minutos.' };
+  }
+  const details = {};
+  for (const issue of page?.issues || []) {
+    const format = issue.properties?.['testpulse-format'] || null;
+    details[String(issue.id)] = {
+      // Rich text (ADF) to plain text here, so the answer stays small.
+      description: adfToAgentText(issue.fields?.description),
+      format: format && typeof format === 'object' ? {
+        type: format.type || 'traditional',
+        content: Array.isArray(format.content)
+          ? format.content.slice(0, 200).map(step => (step && typeof step === 'object' ? {
+            action: adfToAgentText(step.action), data: adfToAgentText(step.data), expectedResult: adfToAgentText(step.expectedResult),
+            title: String(step.title || ''), gherkin: String(step.gherkin || '')
+          } : step))
+          : adfToAgentText(format.content)
+      } : null
+    };
+  }
+  console.log(`[export] case details ids=${ids.length} found=${Object.keys(details).length}`);
+  return { details };
 });
 
 // === Test Case Details (BDD / Steps) ===
