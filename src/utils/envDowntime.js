@@ -109,3 +109,23 @@ export const downtimeHoursByEnv = (events, from, to) => {
   });
   return out;
 };
+
+/**
+ * v7.4.0 — who may report (and close) an "Ambiente no disponible": only the QA team.
+ *
+ * The QA team is the people marked with team "QA" in Configuración, in either list of the
+ * project: "Equipos" (lifecycleTeams) or "Editores de Ciclo de vida" (lifecycleEditors).
+ * Project administrators and Test Pulse superusers are always allowed (checked by the resolver).
+ * While a project has nobody marked as QA, everybody keeps the old behaviour (anyone with
+ * access may report), so a project that has not filled its teams is not locked out.
+ *
+ * @param {{ members?: Array, editors?: Array, accountId?: string }} input
+ * @returns {{ configured: boolean, allowed: boolean }}
+ */
+export function qaReporterState({ members = [], editors = [], accountId = '' } = {}) {
+  const qa = new Set([...(Array.isArray(members) ? members : []), ...(Array.isArray(editors) ? editors : [])]
+    .filter(p => p && String(p.team || '').trim().toLowerCase() === 'qa' && p.accountId)
+    .map(p => String(p.accountId)));
+  if (qa.size === 0) return { configured: false, allowed: true };
+  return { configured: true, allowed: Boolean(accountId) && qa.has(String(accountId)) };
+}

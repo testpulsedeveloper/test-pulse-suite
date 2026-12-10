@@ -64,3 +64,16 @@ test('resolvers check project access before touching storage', () => {
   assert.equal((src.match(/await requireProjectAccess\(payload\?\.projectId, context\)/g) || []).length, 3);
   assert.ok(!/displayName/.test(src), 'no names are stored or logged');
 });
+
+// v7.4.0: only the QA team reports "Ambiente no disponible" (made-up account ids).
+import { qaReporterState } from '../src/utils/envDowntime.js';
+
+test('qaReporterState: QA members/editors allowed, others not, open while no QA team', () => {
+  const members = [{ accountId: 'a-qa', team: 'qa' }, { accountId: 'a-dev', team: 'dev' }];
+  const editors = [{ accountId: 'e-qa', team: 'QA' }, { accountId: 'e-po', team: 'po' }];
+  assert.deepEqual(qaReporterState({ members, editors, accountId: 'a-qa' }), { configured: true, allowed: true });
+  assert.deepEqual(qaReporterState({ members, editors, accountId: 'e-qa' }), { configured: true, allowed: true });
+  assert.deepEqual(qaReporterState({ members, editors, accountId: 'a-dev' }), { configured: true, allowed: false });
+  assert.deepEqual(qaReporterState({ members, editors, accountId: '' }), { configured: true, allowed: false });
+  assert.deepEqual(qaReporterState({ members: [{ accountId: 'x', team: 'dev' }], accountId: 'x' }), { configured: false, allowed: true });
+});

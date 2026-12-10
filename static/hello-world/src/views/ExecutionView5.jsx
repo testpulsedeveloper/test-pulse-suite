@@ -545,6 +545,8 @@ export default function ExecutionView5({ ctx, d }) {
   const [syncOpen, setSyncOpen] = useState(false);
   const [downtimeFormOpen, setDowntimeFormOpen] = useState(false);
   const [openDowntime, setOpenDowntime] = useState([]); // open events, reported by EnvDowntimeBar
+  // v7.4.0: only the QA team may report a downtime; EnvDowntimeBar tells us what the server said.
+  const [canReportDowntime, setCanReportDowntime] = useState(false);
 
   const envName = cycleSched?.environment || selectedCycle?.environment || '';
   const envDown = openDowntime.filter(e => e.envName === envName);
@@ -635,7 +637,7 @@ export default function ExecutionView5({ ctx, d }) {
                     </div>
                   )}
                 </span>
-                <button type="button" className="tp5-btn tp5-btn--warn" onClick={() => setDowntimeFormOpen(true)}>⚠ Ambiente no disponible</button>
+                {canReportDowntime && <button type="button" className="tp5-btn tp5-btn--warn" onClick={() => setDowntimeFormOpen(true)}>⚠ Ambiente no disponible</button>}
                 {/* v5.1.1: report a bug without opening a case (an environment incident, for example). */}
                 <button type="button" className="tp5-btn tp5-btn--danger-subtle" onClick={() => ctx.handleCreateBug && ctx.handleCreateBug(null)}>🐞 Reportar bug</button>
                 <button type="button" className="tp5-btn tp5-btn--secondary" onClick={() => openAssignModal(filteredTests.map(t => ({ testRunId: t.testRunId || t.testRunKey, id: t.id })))}>Asignar tester</button>
@@ -652,6 +654,7 @@ export default function ExecutionView5({ ctx, d }) {
               formOpen={downtimeFormOpen}
               onFormOpenChange={setDowntimeFormOpen}
               onOpenEventsChange={setOpenDowntime}
+              onCanReportChange={setCanReportDowntime}
             />
 
             <div className="tp5-statcards">

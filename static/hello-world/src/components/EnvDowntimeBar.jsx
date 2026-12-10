@@ -34,7 +34,7 @@ const openTicket = (ticket) => {
   router.open(target).catch(() => {});
 };
 
-export default function EnvDowntimeBar({ projectId, environments, cycle, addNotification, variant, formOpen: formOpenProp, onFormOpenChange, onOpenEventsChange }) {
+export default function EnvDowntimeBar({ projectId, environments, cycle, addNotification, variant, formOpen: formOpenProp, onFormOpenChange, onOpenEventsChange, onCanReportChange }) {
   // v4.44.0: the 5.0 Ejecución header has its own "Ambiente no disponible" button, so the form
   // can be controlled from outside (formOpen / onFormOpenChange) and the bar shows the yellow
   // banner of the design (variant="v5").
@@ -42,6 +42,10 @@ export default function EnvDowntimeBar({ projectId, environments, cycle, addNoti
   const [historyOpen, setHistoryOpen] = useState(false);
   const [events, setEvents] = useState([]);
   const [loaded, setLoaded] = useState(false);
+  // v7.4.0: only the QA team (and project admins) may report or close a downtime. The server
+  // answers `canReport` with the list and checks again on every action; until it answers, the
+  // buttons stay hidden.
+  const [canReport, setCanReport] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [formOpenLocal, setFormOpenLocal] = useState(false);
   const formOpen = formOpenProp !== undefined ? formOpenProp : formOpenLocal;
@@ -54,6 +58,9 @@ export default function EnvDowntimeBar({ projectId, environments, cycle, addNoti
     try {
       const res = await invoke('getEnvDowntime', { projectId });
       setEvents(Array.isArray(res?.events) ? res.events : []);
+      const allowed = res?.canReport !== false;
+      setCanReport(allowed);
+      if (onCanReportChange) onCanReportChange(allowed);
     } catch (_) {
       // A failed read just leaves the bar without reports; reporting still works.
     } finally {
@@ -178,7 +185,7 @@ export default function EnvDowntimeBar({ projectId, environments, cycle, addNoti
           </form>
   );
 
-  const formModal = formOpen && (
+  const formModal = formOpen && canReport && (
     <div className="tp5-modal-backdrop" role="presentation" onClick={() => !saving && setFormOpen(false)}>
       {renderForm()}
     </div>
@@ -195,7 +202,7 @@ export default function EnvDowntimeBar({ projectId, environments, cycle, addNoti
               {ev.ticket ? <button type="button" className="tp5-ticketchip" onClick={() => openTicket(ev.ticket)}>{/^https:/i.test(ev.ticket) ? 'Ticket del incidente' : ev.ticket} ↗</button> : <span className="tp5-subtle tp5-small">Sin ticket</span>}
               <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 10, alignItems: 'center' }}>
                 <button type="button" className="tp5-link" onClick={() => setHistoryOpen(o => !o)}>Historial</button>
-                <button type="button" className="tp5-btn tp5-btn--success-outline tp5-btn--sm" onClick={() => restore(ev.id)} disabled={busyId === ev.id}>{busyId === ev.id ? 'Guardando…' : 'Marcar como restablecido'}</button>
+                {canReport && <button type="button" className="tp5-btn tp5-btn--success-outline tp5-btn--sm" onClick={() => restore(ev.id)} disabled={busyId === ev.id}>{busyId === ev.id ? 'Guardando…' : 'Marcar como restablecido'}</button>}
               </span>
             </div>
           </div>
@@ -229,9 +236,11 @@ export default function EnvDowntimeBar({ projectId, environments, cycle, addNoti
             {open.length === 1 ? '1 ambiente no disponible' : `${open.length} reportes de ambiente no disponible`}
           </span>
         )}
-        <button type="button" className="tp5-btn tp5-btn--danger-subtle" onClick={openForm} disabled={envList.length === 0}>
-          Ambiente no disponible
-        </button>
+        {canReport
+          ? <button type="button" className="tp5-btn tp5-btn--danger-subtle" onClick={openForm} disabled={envList.length === 0}>
+            Ambiente no disponible
+          </button>
+          : loaded && <span className="tp5-subtle tp5-small">Solo el equipo de QA reporta ambientes no disponibles.</span>}
       </div>
 
       {open.map(ev => (
@@ -243,9 +252,11 @@ export default function EnvDowntimeBar({ projectId, environments, cycle, addNoti
           {ev.ticket
             ? <button type="button" className="tp5-link" onClick={() => openTicket(ev.ticket)}>Ticket {/^https:/i.test(ev.ticket) ? 'del incidente' : ev.ticket}</button>
             : <span className="tp5-subtle tp5-small">Sin ticket</span>}
-          <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => restore(ev.id)} disabled={busyId === ev.id}>
-            {busyId === ev.id ? 'Guardando…' : 'Marcar como restablecido'}
-          </button>
+          {canReport && (
+            <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => restore(ev.id)} disabled={busyId === ev.id}>
+              {busyId === ev.id ? 'Guardando…' : 'Marcar como restablecido'}
+            </button>
+          )}
         </div>
       ))}
 
