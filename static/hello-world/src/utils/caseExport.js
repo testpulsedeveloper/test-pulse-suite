@@ -202,3 +202,41 @@ export function downloadFile(content, fileName, mime) {
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
+
+/**
+ * v7.2.0 — the cases of one or more folders, for "Exportar › Carpetas".
+ *
+ * @param {Object[]} cases - Every case of the project (already loaded: no Jira calls).
+ * @param {Object[]} folders - [{ id, parentId }] of the project.
+ * @param {Object} opts
+ * @param {Array<string>} opts.folderIds - Folders picked by the person.
+ * @param {boolean} [opts.includeSubfolders=true] - Also the cases of every subfolder.
+ * @param {boolean} [opts.includeNoFolder=false] - Also the cases with no folder (or whose folder
+ *        was deleted), i.e. what "Sin carpeta" shows.
+ * @returns {Object[]} cases in the order received, each one once.
+ */
+export function casesInFolders(cases, folders, { folderIds = [], includeSubfolders = true, includeNoFolder = false } = {}) {
+  const list = Array.isArray(cases) ? cases : [];
+  const all = Array.isArray(folders) ? folders : [];
+  const existing = new Set(all.map(f => String(f.id)));
+  // Children of each folder, built once so a deep tree is walked in one pass per picked folder.
+  const children = new Map();
+  for (const f of all) {
+    const parent = f.parentId == null ? null : String(f.parentId);
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(String(f.id));
+  }
+  const wanted = new Set();
+  const stack = folderIds.map(String);
+  while (stack.length) {
+    const id = stack.pop();
+    if (wanted.has(id)) continue;
+    wanted.add(id);
+    if (includeSubfolders) stack.push(...(children.get(id) || []));
+  }
+  return list.filter(tc => {
+    const id = tc?.folderId ? String(tc.folderId) : '';
+    if (!id || !existing.has(id)) return includeNoFolder;
+    return wanted.has(id);
+  });
+}

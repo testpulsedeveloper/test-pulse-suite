@@ -45,7 +45,7 @@ import {
 import { titleAdvice, TITLE_MAX } from './utils/titleRule';
 import { uploadFileToIssue } from './utils/jiraAttachments';
 import { invoke, queryClient, clearPersistentCache, findFoldersBackup, discardFoldersBackup, dropFoldersFromCache, invalidateModuleCache } from './utils/queryClient';
-import { buildCaseExportRows, toCsv, toXlsx, downloadFile } from './utils/caseExport';
+import { buildCaseExportRows, toCsv, toXlsx, downloadFile, casesInFolders } from './utils/caseExport';
 import { extractEpicAndRequirement } from './utils/traceabilityHelpers';
 // v4.23.1: editing a Test Case directly in the side panel of Design.
 import { useTestCaseInlineEdit, EditableCaseTitle, EditableCaseDescription, EditableCaseDetailRich, EditableCaseProperties, EditLink } from './components/TestCaseInlineEdit';
@@ -53,7 +53,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '7.1.2'}`;
+const APP_VERSION = `v${packageJson.version || '7.2.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -313,7 +313,9 @@ function App() {
   const [executionStatusFilter, setExecutionStatusFilter] = useState('ALL');
   const [executionSearchQuery, setExecutionSearchQuery] = useState('');
   // v7.1.0: "Exportar" menu of the Repositorio header.
+  // v7.2.0: "Exportar" opens a dialog: selected cases (every page), this view, or folders.
   const [repoExportOpen, setRepoExportOpen] = useState(false);
+  const [repoExport, setRepoExport] = useState({ scope: 'view', folderIds: [], includeSubfolders: true, includeNoFolder: false, folderFilter: '' });
   const deferredExecutionSearch = useDeferredValue(executionSearchQuery);
   const [executionSortBy, setExecutionSortBy] = useState('none');
   const [executionCurrentPage, setExecutionCurrentPage] = useState(1);
@@ -2748,25 +2750,116 @@ Then el sistema valida la identidad.
    * v7.1.0: downloads the cases of the current Repositorio view (folder, filters and search; every
    * page, not only the one on screen) as Excel or CSV. Uses data already loaded: no Jira calls.
    */
+  /** Cases the export dialog would download for its current choice (see repoExport.scope). */
+  const repoExportCases = useMemo(() => {
+    if (!repoExportOpen) return [];
+    if (repoExport.scope === 'selected') return testCases.filter(t => selectedDesignTestIds.has(t.id));
+    if (repoExport.scope === 'folders') {
+      return casesInFolders(testCases, folders, { folderIds: repoExport.folderIds, includeSubfolders: repoExport.includeSubfolders, includeNoFolder: repoExport.includeNoFolder });
+    }
+    return filteredTestCasesAll;
+  }, [repoExportOpen, repoExport, testCases, folders, selectedDesignTestIds, filteredTestCasesAll]);
+
   const exportRepoCases = (format) => {
     try {
       const pathById = new Map(folderPaths.map(f => [f.id, f.path]));
-      const rows = buildCaseExportRows(filteredTestCasesAll, {
+      const rows = buildCaseExportRows(repoExportCases, {
         folderPathOf: (id) => pathById.get(id) || '',
         config: projectConfig || {},
         isAutomated: isAutomatedTest
       });
-      const folderName = activeFolder === null ? 'sin-carpeta' : (folders.find(f => f.id === activeFolder)?.name || 'repositorio');
+      const folderName = repoExport.scope === 'selected' ? 'seleccionados'
+        : repoExport.scope === 'folders' ? (repoExport.folderIds.length === 1 && !repoExport.includeNoFolder ? (folders.find(f => f.id === repoExport.folderIds[0])?.name || 'carpetas') : 'carpetas')
+          : (activeFolder === null ? 'sin-carpeta' : (folders.find(f => f.id === activeFolder)?.name || 'repositorio'));
       const base = `casos-${String(folderName).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'repositorio'}-${new Date().toISOString().slice(0, 10)}`;
       if (format === 'csv') {
         downloadFile(toCsv(rows), `${base}.csv`, 'text/csv;charset=utf-8');
       } else {
         downloadFile(toXlsx(rows, 'Casos'), `${base}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       }
+      setRepoExportOpen(false);
       addNotification({ type: 'success', title: 'Exportación lista', description: `${rows.length - 1} casos exportados (${format === 'csv' ? 'CSV' : 'Excel'}). Los pasos de cada caso no se incluyen.` });
     } catch (e) {
       addNotification({ type: 'error', title: 'No se pudo exportar', description: e?.message || String(e) });
     }
+  };
+
+  /**
+   * v7.2.0 — "Exportar casos" dialog. Three choices:
+   *   - Casos seleccionados: every checked case, whatever page it is on;
+   *   - Esta vista: the open folder with its filters and search, every page;
+   *   - Carpetas: one or more folders (optionally with their subfolders and "Sin carpeta").
+   * Everything comes from the cases already loaded: exporting never calls Jira.
+   */
+  const renderRepoExportDialog = () => {
+    if (!repoExportOpen) return null;
+    const set = (patch) => setRepoExport(prev => ({ ...prev, ...patch }));
+    const selCount = selectedDesignTestIds.size;
+    const filter = repoExport.folderFilter.trim().toLowerCase();
+    const shownFolders = filter ? folderPaths.filter(f => f.path.toLowerCase().includes(filter)) : folderPaths;
+    const picked = new Set(repoExport.folderIds.map(String));
+    const toggleFolder = (id, on) => set({ folderIds: on ? [...repoExport.folderIds, id] : repoExport.folderIds.filter(x => String(x) !== String(id)) });
+    const count = repoExportCases.length;
+    const noFolderCount = testCases.filter(tc => !tc.folderId || !existingFolderIdSet.has(tc.folderId)).length;
+    const scopes = [
+      { id: 'selected', label: `Casos seleccionados (${selCount.toLocaleString('es-MX')})`, hint: 'Los que marcaste, de cualquier página.', disabled: selCount === 0 },
+      { id: 'view', label: `Esta vista (${filteredTestCasesAll.length.toLocaleString('es-MX')})`, hint: 'La carpeta abierta con sus filtros y búsqueda, todas las páginas.' },
+      { id: 'folders', label: 'Carpetas', hint: 'Elige una o varias carpetas.' }
+    ];
+    return (
+      <div className="tp5-modal-backdrop" role="presentation" onClick={() => setRepoExportOpen(false)}>
+        <div className="tp5-modal tp5-modal--wide" role="dialog" aria-modal="true" aria-label="Exportar casos" onClick={e => e.stopPropagation()}>
+          <h2 className="tp5-pagehead__title" style={{ fontSize: 18, margin: 0 }}>Exportar casos</h2>
+          <div role="radiogroup" aria-label="Qué exportar" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {scopes.map(sc => (
+              <label key={sc.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', opacity: sc.disabled ? 0.5 : 1 }}>
+                <input type="radio" name="tp5-export-scope" checked={repoExport.scope === sc.id} disabled={sc.disabled} onChange={() => set({ scope: sc.id })} />
+                <span><strong>{sc.label}</strong><br /><span className="tp5-subtle tp5-small">{sc.hint}</span></span>
+              </label>
+            ))}
+          </div>
+          {repoExport.scope === 'folders' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input type="search" className="tp5-select" style={{ flex: 1, minWidth: 180 }} placeholder="Filtrar carpetas" aria-label="Filtrar carpetas"
+                  value={repoExport.folderFilter} onChange={(e) => set({ folderFilter: e.target.value })} />
+                <button type="button" className="tp5-link" onClick={() => set({ folderIds: [...new Set([...repoExport.folderIds, ...shownFolders.map(f => f.id)])] })}>
+                  Marcar {filter ? 'las mostradas' : 'todas'}
+                </button>
+                <button type="button" className="tp5-link" onClick={() => set({ folderIds: [], includeNoFolder: false })}>Desmarcar</button>
+              </div>
+              <div className="tp5-card" style={{ maxHeight: 260, overflowY: 'auto', padding: '6px 10px' }}>
+                {!filter && (
+                  <label style={{ display: 'flex', gap: 8, padding: '3px 0' }}>
+                    <input type="checkbox" checked={repoExport.includeNoFolder} onChange={(e) => set({ includeNoFolder: e.target.checked })} />
+                    <span>Sin carpeta <span className="tp5-subtle tp5-small">({noFolderCount})</span></span>
+                  </label>
+                )}
+                {shownFolders.map(f => (
+                  <label key={f.id} style={{ display: 'flex', gap: 8, padding: '3px 0' }}>
+                    <input type="checkbox" checked={picked.has(String(f.id))} onChange={(e) => toggleFolder(f.id, e.target.checked)} />
+                    <span>{f.path} <span className="tp5-subtle tp5-small">({repoExport.includeSubfolders ? getFolderTotalCount(f.id) : getFolderDirectCount(f.id)})</span></span>
+                  </label>
+                ))}
+                {shownFolders.length === 0 && <span className="tp5-subtle tp5-small">Ninguna carpeta coincide.</span>}
+              </div>
+              <label style={{ display: 'flex', gap: 8 }}>
+                <input type="checkbox" checked={repoExport.includeSubfolders} onChange={(e) => set({ includeSubfolders: e.target.checked })} />
+                <span>Incluir los casos de las subcarpetas</span>
+              </label>
+            </div>
+          )}
+          <span className="tp5-subtle tp5-small">
+            {count.toLocaleString('es-MX')} caso{count === 1 ? '' : 's'} a exportar. Incluye la ruta de la carpeta de cada caso; los pasos no se incluyen.
+          </span>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button type="button" className="tp5-btn tp5-btn--secondary" onClick={() => setRepoExportOpen(false)}>Cancelar</button>
+            <button type="button" className="tp5-btn tp5-btn--secondary" disabled={count === 0} onClick={() => exportRepoCases('csv')}>CSV</button>
+            <button type="button" className="tp5-btn tp5-btn--primary" disabled={count === 0} onClick={() => exportRepoCases('xlsx')}>Excel (.xlsx)</button>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   const renderRepo5Header = () => {
@@ -2781,21 +2874,16 @@ Then el sistema valida la identidad.
           {isFetchingTests && testCases.length > 0 && <span className="tp5-subtle tp5-small">Sincronizando…</span>}
           <button type="button" className="tp5-btn tp5-btn--secondary" onClick={() => { setShowBulkUpload(v => !v); resetBulkUpload(); }}>Importar CSV</button>
           {/* v7.1.0: export the cases of this view (folder + filters + search, all pages). */}
-          <span className="tp5-menu">
-            <button type="button" className="tp5-btn tp5-btn--secondary" aria-haspopup="menu" aria-expanded={repoExportOpen}
-              disabled={filteredTestCasesAll.length === 0} onClick={() => setRepoExportOpen(o => !o)}
-              title={`Exporta los ${filteredTestCasesAll.length.toLocaleString('es-MX')} casos de esta vista`}>
-              Exportar <svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
-            </button>
-            {repoExportOpen && (
-              <div className="tp5-menu__panel" role="menu" onMouseLeave={() => setRepoExportOpen(false)}>
-                <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setRepoExportOpen(false); exportRepoCases('xlsx'); }}>Excel (.xlsx)</button>
-                <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setRepoExportOpen(false); exportRepoCases('csv'); }}>CSV</button>
-              </div>
-            )}
-          </span>
+          <button type="button" className="tp5-btn tp5-btn--secondary" disabled={testCases.length === 0}
+            onClick={() => {
+              // Selected cases (from any page) are the natural choice when there are some.
+              setRepoExport(prev => ({ ...prev, scope: selectedDesignTestIds.size > 0 ? 'selected' : 'view', folderFilter: '', folderIds: prev.folderIds.length ? prev.folderIds : (activeFolder ? [activeFolder] : []), includeNoFolder: prev.folderIds.length ? prev.includeNoFolder : activeFolder === null }));
+              setRepoExportOpen(true);
+            }}
+            title="Exporta casos a Excel o CSV: los seleccionados, los de esta vista o los de las carpetas que elijas">Exportar</button>
           <button type="button" className="tp5-btn tp5-btn--primary" onClick={() => setTestCaseEditor({ mode: 'create' })}>Nuevo caso</button>
         </div>
+        {renderRepoExportDialog()}
       </header>
     );
   };
@@ -2944,7 +3032,14 @@ Then el sistema valida la identidad.
         </div>
 
         <div className="tp5-pager">
-          <span>{first}–{last} de {filteredTestCasesAll.length.toLocaleString('es-MX')}</span>
+          <span>{first}–{last} de {filteredTestCasesAll.length.toLocaleString('es-MX')}
+            {/* v7.2.0: select the cases of EVERY page (not only this one), e.g. to export them. */}
+            {filteredTestCasesAll.length > filteredTestCases.length && !filteredTestCasesAll.every(t => selectedDesignTestIds.has(t.id)) && (
+              <> · <button type="button" className="tp5-link" onClick={() => setSelectedDesignTestIds(prev => new Set([...prev, ...filteredTestCasesAll.map(t => t.id)]))}>
+                Seleccionar los {filteredTestCasesAll.length.toLocaleString('es-MX')} de todas las páginas
+              </button></>
+            )}
+          </span>
           <span className="tp5-pager__btns">
             <button type="button" className="tp5-chip" disabled={currentPage <= 1} onClick={() => setCurrentPage(p => Math.max(1, p - 1))}>Anterior</button>
             <button type="button" className="tp5-chip" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}>Siguiente</button>

@@ -71,3 +71,21 @@ test('the .xlsx opens as a real spreadsheet with the same cells', async () => {
   assert.deepEqual(data[1], ['DEMO-1', 'Validación <OMS> & "venta"', 'Ventas > OMS']);
   assert.equal(data[2][1], '=no es fórmula');
 });
+
+// v7.2.0: "Exportar › Carpetas" (made-up folders and cases).
+import { casesInFolders } from '../static/hello-world/src/utils/caseExport.js';
+
+test('casesInFolders: picked folders, subfolders on/off and "Sin carpeta"', () => {
+  const folders = [{ id: 'A', parentId: null }, { id: 'A1', parentId: 'A' }, { id: 'A1x', parentId: 'A1' }, { id: 'B', parentId: null }];
+  const cases = [
+    { key: 'T-1', folderId: 'A' }, { key: 'T-2', folderId: 'A1' }, { key: 'T-3', folderId: 'A1x' },
+    { key: 'T-4', folderId: 'B' }, { key: 'T-5', folderId: null }, { key: 'T-6', folderId: 'BORRADA' }
+  ];
+  const keys = (list) => list.map(c => c.key);
+  assert.deepEqual(keys(casesInFolders(cases, folders, { folderIds: ['A'] })), ['T-1', 'T-2', 'T-3']);
+  assert.deepEqual(keys(casesInFolders(cases, folders, { folderIds: ['A'], includeSubfolders: false })), ['T-1']);
+  assert.deepEqual(keys(casesInFolders(cases, folders, { folderIds: ['A1', 'B'] })), ['T-2', 'T-3', 'T-4']);
+  // A folder and its own subfolder picked together: each case still once.
+  assert.deepEqual(keys(casesInFolders(cases, folders, { folderIds: ['A', 'A1'] })), ['T-1', 'T-2', 'T-3']);
+  assert.deepEqual(keys(casesInFolders(cases, folders, { folderIds: [], includeNoFolder: true })), ['T-5', 'T-6']);
+});
