@@ -1,3 +1,4 @@
+import { extractVersions, bugMatchesCycle } from '../utils/bugCycleMatch';
 import React from 'react';
 import { isDefectType, projectOfKey } from '../utils/bugLinks';
 import { view, router, requestJira } from '@forge/bridge';
@@ -289,68 +290,6 @@ export default function ReportsView({ ctx }) {
     }
 
     // Helper to extract clean version strings and semantic versions from an entity (bug, cycle, etc.)
-    const extractVersions = (entity, isBug = false) => {
-      if (!entity) return { versions: [], semanticVersions: [] };
-      const rawList = [];
-      const addVal = (val) => {
-        if (!val) return;
-        if (typeof val === 'string') {
-          val.split(',').forEach(s => {
-            const trimmed = s.trim();
-            if (trimmed && trimmed.toLowerCase() !== 'sin versión' && trimmed.toLowerCase() !== 'sin version') {
-              rawList.push(trimmed);
-            }
-          });
-        } else if (typeof val === 'object' && val !== null) {
-          const name = val.name || val.value || val.label || '';
-          if (name && typeof name === 'string') {
-            const trimmed = name.trim();
-            if (trimmed && trimmed.toLowerCase() !== 'sin versión' && trimmed.toLowerCase() !== 'sin version') {
-              rawList.push(trimmed);
-            }
-          }
-        }
-      };
-
-      const processList = (list) => {
-        if (!list) return;
-        if (Array.isArray(list)) list.forEach(addVal);
-        else addVal(list);
-      };
-
-      processList(entity.versions);
-      processList(entity.fixVersions);
-      processList(entity.version);
-      processList(entity.build);
-      processList(entity.buildVersion);
-      if (entity.rawFields) {
-        processList(entity.rawFields.versions);
-        processList(entity.rawFields.fixVersions);
-      }
-
-      // ONLY extract version from summary/name for non-bugs (e.g. cycles, plans, test suites)
-      if (!isBug) {
-        const entityName = String(entity.summary || entity.name || '').trim();
-        if (entityName) {
-          const semVerRegex = /\b\d+(\.\d+)+\b/g;
-          const matches = entityName.match(semVerRegex);
-          if (matches) {
-            matches.forEach(m => rawList.push(m));
-          }
-        }
-      }
-
-      const normalized = Array.from(new Set(rawList.map(v => v.trim().toLowerCase())));
-      const semanticVersions = Array.from(new Set(
-        normalized.flatMap(v => {
-          const m = v.match(/\b\d+(\.\d+)+\b/g);
-          return m ? m : [];
-        })
-      ));
-
-      return { versions: normalized, semanticVersions };
-    };
-
     // Helper to test if any item (bug, cycle, execution, test case) matches reportSelectedVersions
     const matchSelectedVersions = (item, selectedVers) => {
       if (!selectedVers || !Array.isArray(selectedVers) || selectedVers.length === 0) return true;
@@ -384,68 +323,7 @@ export default function ReportsView({ ctx }) {
     };
 
     // Helper to determine if a bug belongs to a specific cycle
-    const bugMatchesCycle = (bug, cycle) => {
-      if (!bug || !cycle) return false;
-
-      const bugVer = extractVersions(bug, true);
-      const cycleVer = extractVersions(cycle, false);
-
-      const bugHasExplicitVersion = bugVer.versions.length > 0 || bugVer.semanticVersions.length > 0;
-      const cycleHasExplicitVersion = cycleVer.versions.length > 0 || cycleVer.semanticVersions.length > 0;
-
-      // Check if bug was explicitly recorded in this cycle's test executions or Jira issuelinks
-      const isDirectlyExecutedInCycle = (
-        Array.isArray(bug.linkedTests) && bug.linkedTests.some(lt => lt && (
-          (lt.key && lt.key === cycle.key) ||
-          (lt.id && String(lt.id) === String(cycle.id))
-        ))
-      ) || (
-        Array.isArray(cycle.execution) && cycle.execution.some(ex => 
-          (Array.isArray(ex.linkedBugs) && ex.linkedBugs.some(lb => lb && (lb.key === bug.key || String(lb.id) === String(bug.id)))) ||
-          (Array.isArray(bug.linkedTests) && bug.linkedTests.some(lt => lt && (
-            (lt.key && (lt.key === ex.key || lt.key === ex.testCaseKey || lt.key === ex.testRunKey)) ||
-            (lt.id && (String(lt.id) === String(ex.id) || String(lt.id) === String(ex.testCaseId) || String(lt.id) === String(ex.testRunId)))
-          )))
-        )
-      );
-
-      // 1. If BOTH bug and cycle have semantic version numbers (e.g. Bug: 3.72.12.07 vs Cycle: 3.72.12.12)
-      if (bugVer.semanticVersions.length > 0 && cycleVer.semanticVersions.length > 0) {
-        const hasMatchingSemVer = bugVer.semanticVersions.some(bv => cycleVer.semanticVersions.includes(bv));
-        if (hasMatchingSemVer) return true;
-        // HARD CONFLICT: Bug is explicitly for a different version than this cycle!
-        // Never include in this cycle even if a test case has historical links.
-        return false;
-      }
-
-      // 2. If BOTH have named versions (e.g. Bug: "Release Sprint 4" vs Cycle: "Release Sprint 5")
-      if (bugVer.versions.length > 0 && cycleVer.versions.length > 0) {
-        const hasMatchingVer = bugVer.versions.some(bv => 
-          cycleVer.versions.some(cv => cv === bv || cv.includes(bv) || bv.includes(cv))
-        );
-        if (hasMatchingVer) return true;
-        // HARD CONFLICT: Named versions differ
-        return false;
-      }
-
-      // 3. If Bug has an explicit version, but Cycle has NO version info:
-      if (bugHasExplicitVersion && !cycleHasExplicitVersion) {
-        const cycleSummaryLower = String(cycle.summary || cycle.key || '').toLowerCase();
-        const matchesSummary = bugVer.versions.some(bv => cycleSummaryLower.includes(bv)) ||
-                               bugVer.semanticVersions.some(bv => cycleSummaryLower.includes(bv));
-        if (matchesSummary) return true;
-        // If not in summary, only include if directly executed in this unversioned cycle
-        return isDirectlyExecutedInCycle;
-      }
-
-      // 4. If Bug has NO version ("Sin versión"):
-      // It belongs to this cycle ONLY IF it was directly linked/executed in this cycle
-      if (!bugHasExplicitVersion) {
-        return isDirectlyExecutedInCycle;
-      }
-
-      return false;
-    };
+    // Which bugs belong to which cycle: utils/bugCycleMatch.js (shared with the Testing Exit Report).
 
     // 2. Cycle-filtered Cycles (cycles filtered by specific cycle selection for Runs & Cycle Bugs)
     let filteredCycles = planCycles;

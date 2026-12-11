@@ -1,3 +1,4 @@
+import { bugMatchesCycle } from '../utils/bugCycleMatch';
 import React from 'react';
 import { isDefectType, projectOfKey } from '../utils/bugLinks';
 import { view, router, requestJira } from '@forge/bridge';
@@ -978,8 +979,13 @@ export default function SettingsView({ ctx }) {
         const bKey = ub.key;
         if (bugsMap.has(bKey)) return;
 
+        // v7.4.1: same rule as Calidad (utils/bugCycleMatch.js). A bug of the project belongs to an
+        // evaluated cycle when it is linked in Jira to the cycle or to one of its Test Runs, or
+        // when its version matches the cycle's. Before, only bugs registered from an execution
+        // (ex.linkedBugs) were counted, so the Exit Report showed fewer bugs than Calidad.
+        const matchedCycleNames = evaluatedCycles.filter(c => bugMatchesCycle(ub, c)).map(c => c.key || formatCleanName(c, `Ciclo ${c.id || ''}`.trim()));
         // Verificar si pertenece a alguno de los ciclos evaluados o si el modo es todo el proyecto
-        let matchesEvaluatedScope = exitReportBugScope === 'PROJECT' || exitReportBugScope === 'ALL_PROJECT';
+        let matchesEvaluatedScope = matchedCycleNames.length > 0 || exitReportBugScope === 'PROJECT' || exitReportBugScope === 'ALL_PROJECT';
         if (!matchesEvaluatedScope && Array.isArray(ub.linkedTests) && ub.linkedTests.length > 0) {
           // Si no se restringió a ciclos específicos y no hay filtro de plan, incluir bugs vinculados a pruebas del proyecto
           if (exitReportPlanId === 'ALL' && (!exitReportCycleIds || exitReportCycleIds.length === 0)) {
@@ -1004,7 +1010,7 @@ export default function SettingsView({ ctx }) {
           isDone: done,
           assignee: assigneeName,
           created: ub.created || ub.rawFields?.created || null,
-          cycles: new Set(evaluatedCycleKeys.size > 0 ? ['Proyecto'] : ['General'])
+          cycles: new Set(matchedCycleNames.length > 0 ? matchedCycleNames : (evaluatedCycleKeys.size > 0 ? ['Proyecto'] : ['General']))
         });
       });
 
