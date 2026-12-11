@@ -28,7 +28,7 @@ export const QUALITY_WIDGETS = {
     { id: 'testers', name: 'Avance por tester', desc: 'Casos ejecutados y pendientes por persona.', on: false }
   ],
   bugs: [
-    { id: 'cards', name: 'Resumen de defectos', desc: 'Abiertos, SLA, reapertura, rechazados, densidad y retests.', on: true },
+    { id: 'cards', name: 'Resumen de defectos', desc: 'Abiertos, SLA, reapertura, total de bugs de los ciclos, densidad y retests.', on: true },
     { id: 'arrival', name: 'Llegada vs. cierre', desc: 'Defectos abiertos y cerrados acumulados en el tiempo.', on: true },
     { id: 'mttr', name: 'MTTR por severidad vs SLA', desc: 'Tiempo de corrección por severidad contra el SLA.', on: true },
     { id: 'list', name: 'Defectos abiertos', desc: 'Lista ordenada por severidad y antigüedad.', on: true },
@@ -215,6 +215,13 @@ export default function QualityView5({ ctx, d }) {
   // Configuración › Defectos y SLA when the project defined them.
   const slaHoursOf = (b) => MTTR_GROUPS.find(g => g.key === groupKeyOf(b.severity, MTTR_GROUPS))?.targetHours ?? null;
   const bugsForTab = (planBugs || []).filter(b => sevFilter === 'ALL' || groupKeyOf(b.severity, MTTR_GROUPS) === sevFilter);
+  // v7.5.0: bugs of the selected cycles (same list as the cycle bugs of Ejecuciones), for the
+  // "Total de bugs" card; environment incidents are already out (cycleBugs).
+  const cycleTotals = useMemo(() => {
+    const list = (cycleBugs || []).filter(b => sevFilter === 'ALL' || groupKeyOf(b.severity, MTTR_GROUPS) === sevFilter);
+    const open = list.filter(b => !b.isDone).length;
+    return { total: list.length, open, closed: list.length - open };
+  }, [cycleBugs, sevFilter, MTTR_GROUPS]);
   const defects = useMemo(() => defectMetrics({ bugs: bugsForTab, totalCases: execs.length, slaHoursOf, hoursOf: cachedBugBusinessHours }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [bugsForTab, execs.length]);
@@ -274,7 +281,7 @@ export default function QualityView5({ ctx, d }) {
             <option value="">Todos los planes</option>
             {testPlans.map(p => <option key={p.id} value={p.id}>{p.summary}</option>)}
           </select>
-          {tab === 'runs' && (
+          {(tab === 'runs' || tab === 'bugs') && (
             <span className="tp5-menu">
               <button type="button" className="tp5-select tp5-select--btn" aria-expanded={cyclesOpen} onClick={() => setCyclesOpen(o => !o)}>
                 {reportSelectedCycles.length ? `${reportSelectedCycles.length} ciclo${reportSelectedCycles.length === 1 ? '' : 's'}` : `${allPlanCycles.length} ciclos`} ▾
@@ -525,7 +532,9 @@ export default function QualityView5({ ctx, d }) {
             { label: 'Abiertos', value: defects.open, detail: `${defects.critOpen} bloqueantes/críticos · ${defects.highOpen} altos`, tone: defects.critOpen ? 'danger' : (defects.open ? 'warning' : 'success') },
             { label: 'Cumplimiento de SLA', value: slaPlan && slaPlan.closed ? `${Math.round(slaPlan.pct)}%` : '—', detail: slaPlan && slaPlan.closed ? `${slaPlan.withinSla} de ${slaPlan.closed} cerrados · meta ≥ 90 %` : 'Sin defectos cerrados', tone: !slaPlan?.closed ? 'neutral' : (slaPlan.pct >= 90 ? 'success' : 'warning') },
             { label: 'Reapertura', value: defects.reopenPct == null ? '—' : `${defects.reopenPct}%`, detail: defects.reopenPct == null ? 'Sin defectos cerrados' : `${defects.reopened} de ${defects.closed} cerrados · meta ≤ 5 %`, tone: defects.reopenPct == null ? 'neutral' : (defects.reopenPct <= 5 ? 'success' : 'warning') },
-            { label: 'Rechazados', value: defects.rejectedPct == null ? '—' : `${defects.rejectedPct}%`, detail: `${defects.rejected} de ${defects.total} reportes (duplicados o no es bug)`, tone: defects.rejectedPct == null ? 'neutral' : (defects.rejectedPct <= 10 ? 'success' : 'warning') },
+            // v7.5.0: total of bugs generated in the selected cycle(s) (all of the plan's cycles when
+            // none is picked), with the severity filter; replaces the "Rechazados" card.
+            { label: 'Total de bugs', value: cycleTotals.total, detail: `${cycleTotals.open} abiertos · ${cycleTotals.closed} cerrados · ${reportSelectedCycles.length ? `${reportSelectedCycles.length} ciclo${reportSelectedCycles.length === 1 ? '' : 's'} seleccionado${reportSelectedCycles.length === 1 ? '' : 's'}` : `${allPlanCycles.length} ciclos del plan`}`, tone: 'neutral' },
             { label: 'Densidad', value: defects.density == null ? '—' : defects.density, detail: 'bugs por 100 casos del plan', tone: 'neutral' },
             { label: 'Retests pendientes', value: defects.retests, detail: 'corregidos que esperan prueba', tone: defects.retests ? 'warning' : 'success' }
           ].map(c => (
