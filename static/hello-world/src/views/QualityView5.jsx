@@ -85,7 +85,7 @@ export default function QualityView5({ ctx, d }) {
   const { testPlans, reportSelectedPlans, setReportSelectedPlans, reportSelectedCycles, setReportSelectedCycles, reportSelectedVersions,
     setReportSelectedVersions, dashboardSubView, setDashboardSubView, selectedProjectId, projectConfig, setProjectConfig, isAdmin,
     findTc, folderPaths, setSelectedBug, addNotification, testCycles } = ctx;
-  const { scopeCycles, allPlanCycles, cycleBugs: cycleBugsAll, planBugs: planBugsAll, firstPassRuns, availableVersions, cachedBugBusinessHours,
+  const { scopeCycles, allPlanCycles, cycleBugs: cycleBugsAll, firstPassRuns, availableVersions, cachedBugBusinessHours,
     handleOpenExecutiveReportModal, handleSaveSnapshot, handlePrintPdf, modals } = d;
 
   // v5.3.0 — environment incidents (Reportar bug › "Incidente de ambiente") of the cycles in scope.
@@ -120,7 +120,6 @@ export default function QualityView5({ ctx, d }) {
     }
   };
   const cycleBugs = useMemo(() => (cycleBugsAll || []).filter(b => !incidentKeys.has(b.key)), [cycleBugsAll, incidentKeys]);
-  const planBugs = useMemo(() => (planBugsAll || []).filter(b => !incidentKeys.has(b.key)), [planBugsAll, incidentKeys]);
 
   const tab = dashboardSubView === 'bugs' ? 'bugs' : (dashboardSubView === 'kpis' ? 'kpis' : 'runs');
   const [customOpen, setCustomOpen] = useState(false);
@@ -211,17 +210,19 @@ export default function QualityView5({ ctx, d }) {
     return { label: mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ''}`, mins, top };
   }, [downtime, planSchedule.startDate]);
 
-  // Defects (plan-wide on the Defectos tab, as in the design). SLA targets come from
-  // Configuración › Defectos y SLA when the project defined them.
+  // Defects of the Defectos tab. SLA targets come from Configuración › Defectos y SLA when the
+  // project defined them.
+  // v7.6.0: every card, chart and list of the tab uses the bugs of the SELECTED cycles (all of
+  // the plan's cycles when none is picked) — the same list as Ejecuciones and the Testing Exit
+  // Report — so the numbers match each other. Before, the tab was plan-wide. Environment
+  // incidents are already out (cycleBugs). Memoized so the metrics below don't recompute on
+  // every render.
   const slaHoursOf = (b) => MTTR_GROUPS.find(g => g.key === groupKeyOf(b.severity, MTTR_GROUPS))?.targetHours ?? null;
-  const bugsForTab = (planBugs || []).filter(b => sevFilter === 'ALL' || groupKeyOf(b.severity, MTTR_GROUPS) === sevFilter);
-  // v7.5.0: bugs of the selected cycles (same list as the cycle bugs of Ejecuciones), for the
-  // "Total de bugs" card; environment incidents are already out (cycleBugs).
-  const cycleTotals = useMemo(() => {
-    const list = (cycleBugs || []).filter(b => sevFilter === 'ALL' || groupKeyOf(b.severity, MTTR_GROUPS) === sevFilter);
-    const open = list.filter(b => !b.isDone).length;
-    return { total: list.length, open, closed: list.length - open };
-  }, [cycleBugs, sevFilter, MTTR_GROUPS]);
+  const bugsForTab = useMemo(() => (cycleBugs || []).filter(b => sevFilter === 'ALL' || groupKeyOf(b.severity, MTTR_GROUPS) === sevFilter),
+    [cycleBugs, sevFilter, MTTR_GROUPS]);
+  const scopeLabel = reportSelectedCycles.length
+    ? `${reportSelectedCycles.length} ciclo${reportSelectedCycles.length === 1 ? '' : 's'} seleccionado${reportSelectedCycles.length === 1 ? '' : 's'}`
+    : `${allPlanCycles.length} ciclos del plan`;
   const defects = useMemo(() => defectMetrics({ bugs: bugsForTab, totalCases: execs.length, slaHoursOf, hoursOf: cachedBugBusinessHours }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [bugsForTab, execs.length]);
@@ -534,8 +535,8 @@ export default function QualityView5({ ctx, d }) {
             { label: 'Reapertura', value: defects.reopenPct == null ? '—' : `${defects.reopenPct}%`, detail: defects.reopenPct == null ? 'Sin defectos cerrados' : `${defects.reopened} de ${defects.closed} cerrados · meta ≤ 5 %`, tone: defects.reopenPct == null ? 'neutral' : (defects.reopenPct <= 5 ? 'success' : 'warning') },
             // v7.5.0: total of bugs generated in the selected cycle(s) (all of the plan's cycles when
             // none is picked), with the severity filter; replaces the "Rechazados" card.
-            { label: 'Total de bugs', value: cycleTotals.total, detail: `${cycleTotals.open} abiertos · ${cycleTotals.closed} cerrados · ${reportSelectedCycles.length ? `${reportSelectedCycles.length} ciclo${reportSelectedCycles.length === 1 ? '' : 's'} seleccionado${reportSelectedCycles.length === 1 ? '' : 's'}` : `${allPlanCycles.length} ciclos del plan`}`, tone: 'neutral' },
-            { label: 'Densidad', value: defects.density == null ? '—' : defects.density, detail: 'bugs por 100 casos del plan', tone: 'neutral' },
+            { label: 'Total de bugs', value: defects.total, detail: `${defects.open} abiertos · ${defects.total - defects.open} cerrados · ${scopeLabel}`, tone: 'neutral' },
+            { label: 'Densidad', value: defects.density == null ? '—' : defects.density, detail: 'bugs por 100 casos de los ciclos', tone: 'neutral' },
             { label: 'Retests pendientes', value: defects.retests, detail: 'corregidos que esperan prueba', tone: defects.retests ? 'warning' : 'success' }
           ].map(c => (
             <div key={c.label} className={`tp5-card tp5-tile5 tp5-tile5--${TONE_TOP[c.tone] || c.tone}`}>
@@ -548,7 +549,7 @@ export default function QualityView5({ ctx, d }) {
         <section className="tp5-card tp5-qcard">
           <div className="tp5-section__head"><h2 className="tp5-h2">Llegada vs. cierre de defectos</h2>
             {defects.series && <span className={`tp5-loz tp5-loz--${defects.series.stabilizing ? 'success' : 'warning'}`}>{defects.series.stabilizing ? 'SE ESTABILIZA' : 'AÚN NO SE ESTABILIZA'}</span>}</div>
-          {!defects.series ? <p className="tp5-subtle tp5-small">Sin defectos con fecha en el plan.</p> : (() => {
+          {!defects.series ? <p className="tp5-subtle tp5-small">Sin defectos con fecha en los ciclos seleccionados.</p> : (() => {
             const m = defects.series.max; const last = defects.series.pts[defects.series.pts.length - 1];
             const top = defects.series.pts.map(p => ({ x: p.x, y: p.opened / m })); const bot = defects.series.pts.map(p => ({ x: p.x, y: p.closed / m }));
             return (
