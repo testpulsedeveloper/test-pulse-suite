@@ -30,7 +30,7 @@ import { normalizeProjectRef, canAccessProject, canAdministerProject, Authorizat
 import {
   AREX_KINDS, AREX_KIND_LABELS, AREX_SUGGESTION_PROP, templatesOf, sanitizeTemplate,
   validateSections, sectionsToAdf, bugDraftOf, templateForAgent,
-  adfToAgentText, parseCurrentSections, lostContentErrors, coverageChangeErrors,
+  adfToAgentText, parseCurrentSections, lostContentErrors, coverageChangeErrors, formatChangeErrors,
   validateCaseBatch, AREX_CASES_PROP, COVERAGES, dataRowCount,
   backlogGate, validateBacklogProposal, sourceKind, storageToText, DRAFT_LABEL, GENERATED_LABEL,
   validateStoryBatch, AREX_STORIES_PROP
@@ -57,7 +57,7 @@ const GENERATE_RULES = [
 const REFINE_RULES = [
   'Refinar = conservar y mejorar, NO reescribir desde cero.',
   'Parte de currentSections (el contenido actual ya ordenado por Test Pulse en las secciones de la plantilla) y de unsorted (lo que no se pudo ubicar: acomódalo en la sección que corresponda).',
-  'Conserva el formato actual del caso (si ya es BDD sigue en BDD; si es Tradicional, sigue Tradicional) salvo que esté vacío.',
+  'Conserva el formato actual del caso (si ya es BDD sigue en BDD; si es Tradicional, sigue Tradicional) salvo que esté vacío. Un caso BDD NUNCA lleva Pasos (Tradicional) ni Tabla de datos aparte: sus variantes van en los Examples del Scenario Outline. Test Pulse rechaza la sugerencia si cambias el formato.',
   'Conserva TODOS los escenarios, pasos y filas de datos existentes y su orden; puedes corregir redacción, ortografía y claridad.',
   'Conserva el TIPO DE COBERTURA del caso (happy path, negativo o borde/límite; se ve en sus etiquetas, título u objetivo). Si agregas variantes a la tabla o a Examples, que sean del MISMO tipo: un caso happy path solo recibe variantes happy path.',
   'NO agregues escenarios ni filas de otro tipo de cobertura. Si notas que falta cobertura negativa o de límite, solo recomiéndala en tu respuesta: esos casos se crean aparte desde la historia.',
@@ -257,7 +257,7 @@ export async function arexSaveSuggestion(payload, context) {
       const added = dataRowCount(template, check.sections) - dataRowCount(template, beforeSections);
       variantsNote = added > 0 ? ` Variantes de datos agregadas: ${added}.` : ' No agregaste variantes de datos: si las reglas de la historia permiten más variantes del mismo tipo, agrégalas y vuelve a guardar; si no, explícalo en tu respuesta.';
     }
-    const lost = [...lostContentErrors(template, beforeSections, check.sections), ...(kind === 'case' ? coverageChangeErrors(beforeSections, check.sections) : [])];
+    const lost = [...lostContentErrors(template, beforeSections, check.sections), ...(kind === 'case' ? [...coverageChangeErrors(beforeSections, check.sections), ...formatChangeErrors(template, beforeSections, check.sections)] : [])];
     if (lost.length) { check.ok = false; check.errors.push(...lost); }
   }
   // v6.2.0: a new title for a test case must follow the team's rule (short, no lists).

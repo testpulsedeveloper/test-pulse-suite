@@ -396,6 +396,34 @@ export function lostContentErrors(template, before, after) {
   return errors;
 }
 
+/**
+ * v7.7.3 — a refinement keeps the case's FORMAT. A BDD case (it already has a Feature /
+ * Scenario section) must not grow "Pasos (Tradicional)" or a separate "Tabla de datos": its data
+ * variants go into the Examples of the Scenario Outline. A Traditional case (steps, no BDD) must
+ * not grow a BDD section. Before this check AREX could add steps to a BDD case (seen on a
+ * performance case), which the team then had to undo by hand.
+ *
+ * @param {Object} template - Case template ({ sections: [{ id, label, kind }] }).
+ * @param {Object} before - Current sections by id.
+ * @param {Object} after - Proposed sections by id.
+ * @returns {string[]} Errors for the agent (empty when the format is kept).
+ */
+export function formatChangeErrors(template, before, after) {
+  const has = (obj, kind) => template.sections.filter(x => x.kind === kind).some(x => String(obj?.[x.id] || '').trim());
+  const added = (kind) => template.sections.filter(x => x.kind === kind && !String(before?.[x.id] || '').trim() && String(after?.[x.id] || '').trim());
+  const errors = [];
+  const wasBdd = has(before, 'feature');
+  const wasTraditional = has(before, 'steps');
+  if (wasBdd && !wasTraditional) {
+    added('steps').forEach(x => errors.push(`El caso está en formato BDD: no agregues "${x.label}". Conserva el Scenario / Scenario Outline y deja esa sección vacía.`));
+    added('table').forEach(x => errors.push(`El caso está en formato BDD: las variantes de datos van en los Examples del Scenario Outline, no en "${x.label}". Deja esa sección vacía.`));
+  }
+  if (wasTraditional && !wasBdd) {
+    added('feature').forEach(x => errors.push(`El caso está en formato Tradicional: no agregues "${x.label}". Las variantes van en la Tabla de datos.`));
+  }
+  return errors;
+}
+
 // v5.7.3: refining keeps the case's coverage type. A happy path case only gets happy path
 // variants; negative and edge cases belong in their own cases (created from the story).
 const COVERAGE_TAGS = ['@happy_path', '@negative', '@edge_case'];
