@@ -1,6 +1,7 @@
 /**
  * @file CaseIndexCard.jsx
- * @description Settings card "Índice de casos (Forge SQL)" (v7.0.0). Superusers only.
+ * @description Settings card "Índice de casos (Forge SQL)" (v7.0.0). Superusers manage every
+ * project; since v7.7.0 a project admin manages the index of the project open in Test Pulse.
  *
  * Test Pulse can answer the case repository from a copy kept in Forge SQL instead of searching
  * Jira every time (each Jira search costs 1 point per case and the site has a points quota).
@@ -9,7 +10,8 @@
  *      the scheduled trigger continues every 5 minutes, or "Continuar ahora" runs the next step.
  *   2. When the state is LISTO, "Activar lectura" makes the repository read from the index.
  *   3. "Desactivar lectura" is the rollback: the repository reads from Jira again at once.
- * The server checks the superuser permission on every call (src/index.js, requireCaseIndexAdmin).
+ * The server checks the permission on every call (src/index.js, requireCaseIndexAdmin): superuser,
+ * or admin of the target project.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { invoke } from '../utils/queryClient';
@@ -54,7 +56,8 @@ export default function CaseIndexCard({ projectId, projectKey = '', addNotificat
     setLoading(true);
     setError('');
     try {
-      const res = await invoke('getCaseIndexStatus', {});
+      // v7.7.0: the open project is sent so a project admin (not a superuser) gets its state.
+      const res = await invoke('getCaseIndexStatus', projectId ? { targetProjectId: String(projectId) } : {});
       if (!res?.ok) throw new Error(res?.error || 'No se pudo leer el estado del índice.');
       setStates(res.states || []);
     } catch (err) {
@@ -62,7 +65,7 @@ export default function CaseIndexCard({ projectId, projectKey = '', addNotificat
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [projectId]);
 
   useEffect(() => { load(); }, [load]);
 

@@ -6998,11 +6998,21 @@ export const caseIndexTriggerHandler = async () => {
   }
 };
 
-/** Only Test Pulse superusers manage the case index. */
-async function requireCaseIndexAdmin(context) {
-  if (!(await isSuperuser(context))) {
-    throw new AuthorizationError('FORBIDDEN', 'Solo los superusuarios de Test Pulse pueden administrar el índice de casos.');
-  }
+/**
+ * Who may manage the case index of a project.
+ * v7.7.0: Test Pulse superusers manage every project; a project ADMIN manages only the index of
+ * a project they administer (checked as the user against Jira, so it can't be faked from the
+ * browser). Before, only superusers could, which left projects whose admins aren't in the
+ * superuser group without a way to turn the index on.
+ *
+ * @param {Object} context - Forge resolver context.
+ * @param {string} [ref] - Target project id or key (already validated by caseIndexTarget).
+ * @returns {Promise<{ superuser: boolean }>}
+ */
+async function requireCaseIndexAdmin(context, ref) {
+  if (await isSuperuser(context)) return { superuser: true };
+  if (ref && (await canAdministerProject(ref, context))) return { superuser: false };
+  throw new AuthorizationError('FORBIDDEN', 'Solo los administradores de este proyecto o los superusuarios de Test Pulse pueden administrar su índice de casos.');
 }
 
 /** A project reference sent by the admin card (id or key), validated. */
@@ -7033,12 +7043,15 @@ function presentCaseIndexState(row) {
   };
 }
 
-resolver.define('getCaseIndexStatus', async ({ context }) => {
-  await requireCaseIndexAdmin(context);
+resolver.define('getCaseIndexStatus', async ({ payload, context }) => {
+  // A superuser sees every project's index; a project admin only the project they asked about.
+  const ref = payload?.targetProjectId != null && payload.targetProjectId !== '' ? caseIndexTarget(payload) : '';
+  const { superuser } = await requireCaseIndexAdmin(context, ref);
   try {
     await applyExecutionIndexMigrations();
     const states = await listCaseIndexStates();
-    return { ok: true, states: states.map(presentCaseIndexState) };
+    const visible = superuser ? states : states.filter((s) => String(s.project_id) === String(ref));
+    return { ok: true, superuser, states: visible.map(presentCaseIndexState) };
   } catch (err) {
     return { ok: false, error: err?.message || String(err), states: [] };
   }
@@ -7049,8 +7062,8 @@ resolver.define('getCaseIndexStatus', async ({ context }) => {
  * The scheduled trigger continues it every 5 minutes; the card can also call runCaseIndexStep.
  */
 resolver.define('startCaseIndexBuild', async ({ payload, context }) => {
-  await requireCaseIndexAdmin(context);
   const ref = caseIndexTarget(payload);
+  await requireCaseIndexAdmin(context, ref);
   await applyExecutionIndexMigrations();
   const target = await runAsApp(() => caseIndex.requestRebuild(ref));
   const step = await runAsApp(() => caseIndex.rebuildStep(target.id, { budgetMs: 15_000, maxIssues: 1_500 }));
@@ -7060,8 +7073,8 @@ resolver.define('startCaseIndexBuild', async ({ payload, context }) => {
 });
 
 resolver.define('runCaseIndexStep', async ({ payload, context }) => {
-  await requireCaseIndexAdmin(context);
   const ref = caseIndexTarget(payload);
+  await requireCaseIndexAdmin(context, ref);
   if (!/^\d+$/.test(ref)) throw new AuthorizationError('INVALID_PROJECT', 'Usa el id numérico del proyecto.');
   const step = await runAsApp(() => caseIndex.rebuildStep(ref, { budgetMs: 15_000, maxIssues: 1_500 }));
   const states = await listCaseIndexStates();
@@ -7073,8 +7086,8 @@ resolver.define('runCaseIndexStep', async ({ payload, context }) => {
  * Switching on requires a finished build.
  */
 resolver.define('setCaseIndexRead', async ({ payload, context }) => {
-  await requireCaseIndexAdmin(context);
   const ref = caseIndexTarget(payload);
+  await requireCaseIndexAdmin(context, ref);
   if (!/^\d+$/.test(ref)) throw new AuthorizationError('INVALID_PROJECT', 'Usa el id numérico del proyecto.');
   const enabled = payload?.enabled === true;
   const states = await listCaseIndexStates();

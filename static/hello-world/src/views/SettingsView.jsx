@@ -85,7 +85,7 @@ const TP5_SETTINGS_GROUPS = [
   { name: 'Respaldo', items: [
     { id: 'historial', label: 'Historial de carpetas', hint: 'Versiones del árbol de carpetas del Repositorio para restaurar una anterior' },
     // v7.0.0: migration of the case repository to Forge SQL (superusers only, checked by the server).
-    { id: 'indice', label: 'Índice de casos (SQL)', hint: 'Copia de los casos en Forge SQL para que el Repositorio no gaste cuota de Jira. Solo superusuarios', isNew: true }
+    { id: 'indice', label: 'Índice de casos (SQL)', hint: 'Copia de los casos en Forge SQL para que el Repositorio no gaste cuota de Jira. Administradores del proyecto o superusuarios', isNew: true }
   ] }
 ];
 // Sections whose fields are saved with the "Guardar cambios" bar; the others save at once.
