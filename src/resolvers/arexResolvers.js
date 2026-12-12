@@ -196,8 +196,12 @@ export async function arexGetIssue(payload, context) {
     ];
   }
   // v5.17.0: an epic, or a story WITHOUT epic, may have a source document to refine against.
-  if (kind === 'epic' || (kind === 'story' && !issue.fields?.parent)) {
-    const src = await sourceForIssue(String(issue.fields?.project?.id || ''), issue.key, context);
+  // v7.7.2: since v6.0.0 every generated story hangs from the epic of its functionality, and
+  // the document is recorded on the EPIC, so refining a story (and its cases) stopped receiving
+  // the document. Now a story falls back to its epic's document, and a case to the document of
+  // the story it covers (or that story's epic).
+  if (['epic', 'story', 'case'].includes(kind)) {
+    const src = await sourceForRefine(String(issue.fields?.project?.id || ''), issue, kind, base.linkedStories, context);
     if (src) base.sourceDocument = { from: src.from, ...documentPart(src.text, payload?.part, 'refine') };
   }
   if (['case', 'story', 'epic'].includes(kind)) {
@@ -262,7 +266,8 @@ export async function arexSaveSuggestion(payload, context) {
     if (!advice.ok) { check.ok = false; check.errors.push(`summary: el título no sigue el estándar. ${advice.warnings.join(' ')} ${TITLE_RULE_FOR_AGENT}`); }
   }
   if (!check.ok) {
-    console.log(`[arex] rejected ${issueKey} kind=${kind} errors=${check.errors.length}`);
+    // v7.7.2: the reasons too (cut), so a rejection loop can be diagnosed from the logs.
+    console.log(`[arex] rejected ${issueKey} kind=${kind} errors=${check.errors.length} reasons=${JSON.stringify(check.errors.map(e => String(e).slice(0, 160)))}`);
     return { ok: false, errors: check.errors, howToFix: 'Corrige estos puntos y vuelve a llamar a "Guardar sugerencia de AREX". No cambies los ids de las secciones.' };
   }
   const summary = String(payload?.summary || '').trim().slice(0, 255);
@@ -556,6 +561,31 @@ async function sourceForIssue(projectId, issueKey, context) {
     if (!doc.error) {
       const src = await sourceTextOf(doc);
       if (src?.text) return { text: src.text, from: `documento revisado del que se generó: ${doc.deliverable.name}` };
+    }
+  }
+  return null;
+}
+
+/**
+ * v7.7.2 — source document for a refinement: the issue's own; for a story, its epic's; for a
+ * case, the one of the first linked story that has one (the story's own, else its epic's).
+ * Returns { text, from } or null. Reads at most a few storage keys and Jira issues.
+ */
+async function sourceForRefine(projectId, issue, kind, linkedStories, context) {
+  const own = await sourceForIssue(projectId, issue.key, context);
+  if (own) return own;
+  const viaEpic = async (epicKey, label) => {
+    if (!epicKey) return null;
+    const src = await sourceForIssue(projectId, epicKey, context);
+    return src ? { text: src.text, from: `${src.from} (${label})` } : null;
+  };
+  if (kind === 'story') return viaEpic(issue.fields?.parent?.key, `de la épica ${issue.fields?.parent?.key}`);
+  if (kind === 'case') {
+    for (const st of (linkedStories || []).slice(0, 3)) {
+      const src = await sourceForIssue(projectId, st.key, context);
+      if (src) return { text: src.text, from: `${src.from} (de la historia ${st.key})` };
+      const fromEpic = await viaEpic(st.parentKey, `de la épica ${st.parentKey} de la historia ${st.key}`);
+      if (fromEpic) return fromEpic;
     }
   }
   return null;
@@ -868,8 +898,9 @@ async function linkedStoriesOf(issue) {
     .filter(i => !/test|bug|defect|run|ejecuci/i.test(String(i.fields?.issuetype?.name || ''))).map(i => i.key).slice(0, 3);
   const out = [];
   for (const k of keys) {
-    const st = await readIssueSafe(k, ['summary', 'description']);
-    if (st) out.push({ key: st.key, summary: st.fields?.summary || '', description: plain(st.fields?.description) });
+    const st = await readIssueSafe(k, ['summary', 'description', 'parent']);
+    // v7.7.2: parentKey (the story's epic) lets a case refinement find the source document.
+    if (st) out.push({ key: st.key, summary: st.fields?.summary || '', description: plain(st.fields?.description), parentKey: st.fields?.parent?.key || '' });
   }
   return out;
 }
