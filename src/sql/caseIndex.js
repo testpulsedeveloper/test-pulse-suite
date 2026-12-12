@@ -117,6 +117,20 @@ export async function readCasePage(projectId, issueTypes, limit, after = null) {
     where += ' AND (created_at < ? OR (created_at = ? AND issue_id < ?))';
     params.push(after.createdAt, after.createdAt, after.issueId);
   }
-  params.push(Math.max(1, Math.min(1000, Number(limit) || 100)));
-  return run(`SELECT * FROM test_cases WHERE ${where} ORDER BY created_at DESC, issue_id DESC LIMIT ?`, params);
+  // v7.7.1: the page size goes into the SQL text as a validated integer (1..1000). A bound
+  // `LIMIT ?` failed in production with "Unknown SQL execution error" (the driver can send the
+  // number as a non-integer type, which TiDB rejects in LIMIT). This is the ONE exception to
+  // "every value is a bound parameter": it is a clamped integer, never user text.
+  const pageSize = Math.max(1, Math.min(1000, Math.trunc(Number(limit)) || 100));
+  // v7.7.1: two steps to keep the query memory small. First only the ids of the page, sorted
+  // (narrow rows, served by idx_project_list); then the full rows of just those ids. Sorting
+  // thousands of full rows (raw_fields JSON ≈ 2 KB each) can exceed Forge SQL's per-query
+  // memory limit.
+  const idRows = await run(`SELECT issue_id FROM test_cases WHERE ${where} ORDER BY created_at DESC, issue_id DESC LIMIT ${pageSize}`, params);
+  const ids = idRows.map((r) => String(r.issue_id)).filter(Boolean);
+  if (ids.length === 0) return [];
+  const rows = await run(`SELECT * FROM test_cases WHERE issue_id IN (${ids.map(() => '?').join(', ')})`, ids);
+  // Put the full rows back in the order of the first query (IN does not keep it).
+  const byId = new Map(rows.map((r) => [String(r.issue_id), r]));
+  return ids.map((id) => byId.get(id)).filter(Boolean);
 }

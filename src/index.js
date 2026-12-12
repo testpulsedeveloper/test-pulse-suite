@@ -1311,7 +1311,8 @@ resolver.define('getTestCases', async ({ payload, context }) => {
       if (perfStore) perfStore.caseSource = `jira reason=${fromIndex.fallback}`;
     } catch (err) {
       if (perfStore) perfStore.caseSource = 'fallback';
-      console.warn(`[getTestCases] index read failed, reading Jira: ${err?.message || err}`);
+      // v7.7.1: code/context of Forge SQL errors too, so the cause is visible in the logs.
+      console.warn(`[getTestCases] index read failed, reading Jira: ${err?.message || err}${err?.code ? ` code=${err.code}` : ''}${err?.context ? ` context=${JSON.stringify(err.context).slice(0, 500)}` : ''}${err?.suggestion ? ` suggestion=${err.suggestion}` : ''}`);
     }
   }
   if (isIndexToken(nextPageToken)) {
