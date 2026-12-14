@@ -162,6 +162,9 @@ export function syncWindowMinutes(lastSyncMs, nowMs = Date.now()) {
 
 /** Can a project's repository be read from the index right now? */
 export function canReadFromIndex(state, signature) {
-  return Boolean(state) && Number(state.read_enabled) === 1 && state.status === 'ready' &&
+  // v7.8.0: the index is on for every project. There is no per-project read switch any more
+  // (read_enabled is ignored): a READY index whose fields match is always served, and any doubt
+  // or SQL error still falls back to Jira in the caller.
+  return Boolean(state) && state.status === 'ready' &&
     Boolean(signature) && state.fields_signature === signature;
 }

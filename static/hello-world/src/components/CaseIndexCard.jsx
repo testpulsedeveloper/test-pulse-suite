@@ -5,11 +5,12 @@
  *
  * Test Pulse can answer the case repository from a copy kept in Forge SQL instead of searching
  * Jira every time (each Jira search costs 1 point per case and the site has a points quota).
- * This card is how a superuser runs the migration project by project:
- *   1. "Construir índice" copies the project's cases from Jira. Big projects take several steps;
- *      the scheduled trigger continues every 5 minutes, or "Continuar ahora" runs the next step.
- *   2. When the state is LISTO, "Activar lectura" makes the repository read from the index.
- *   3. "Desactivar lectura" is the rollback: the repository reads from Jira again at once.
+ * Since v7.8.0 the index is ON for every project that uses Test Pulse, with no option to switch
+ * it off: opening Test Pulse enrolls the project and the scheduled trigger copies its cases every
+ * 5 minutes; the repository reads from SQL as soon as the copy is READY (any doubt or SQL error
+ * still falls back to Jira on its own). This card only shows the state and offers maintenance:
+ *   - "Construir / Reconstruir índice" copies the project's cases again from Jira.
+ *   - "Continuar ahora" runs the next step of a build without waiting for the trigger.
  * The server checks the permission on every call (src/index.js, requireCaseIndexAdmin): superuser,
  * or admin of the target project.
  */
@@ -97,7 +98,7 @@ export default function CaseIndexCard({ projectId, projectKey = '', addNotificat
     <section className="tp5-card tp5-cfgcard">
       <div className="tp5-section__head" style={{ marginBottom: 0 }}>
         <h3 className="tp5-h2">Índice de casos (Forge SQL)</h3>
-        <span className="tp5-subtle tp5-small">El Repositorio lee los casos desde SQL en lugar de buscarlos en Jira. Jira sigue siendo la fuente de verdad.</span>
+        <span className="tp5-subtle tp5-small">Activo en todos los proyectos: el Repositorio lee los casos desde SQL en lugar de buscarlos en Jira (se inscriben solos al abrir Test Pulse). Jira sigue siendo la fuente de verdad.</span>
         <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" style={{ marginLeft: 'auto' }} onClick={load} disabled={loading}>{loading ? 'Cargando…' : 'Actualizar'}</button>
       </div>
       {error && <div className="tp5-warnbar" role="alert">{error}</div>}
@@ -115,12 +116,12 @@ export default function CaseIndexCard({ projectId, projectKey = '', addNotificat
           </button>
         </div>
       )}
-      {!error && !loading && states.length === 0 && <span className="tp5-subtle tp5-small">Ningún proyecto tiene índice todavía.</span>}
+      {!error && !loading && states.length === 0 && <span className="tp5-subtle tp5-small">Este proyecto se inscribe solo al abrir Test Pulse; la carga corre cada 5 minutos.</span>}
       {states.length > 0 && (
         <div className="tp5-table-wrap">
           <table className="tp5-table" style={{ minWidth: 0 }}>
             <thead>
-              <tr><th>Proyecto</th><th>Estado</th><th>Casos</th><th>Lectura</th><th>Última carga</th><th>Última sincronización</th><th><span className="tp5-sr-only">Acciones</span></th></tr>
+              <tr><th>Proyecto</th><th>Estado</th><th>Casos</th><th>Última carga</th><th>Última sincronización</th><th><span className="tp5-sr-only">Acciones</span></th></tr>
             </thead>
             <tbody>
               {states.map((s) => {
@@ -135,7 +136,6 @@ export default function CaseIndexCard({ projectId, projectKey = '', addNotificat
                       {s.lastError && <div className="tp5-subtle tp5-small" title={s.lastError}>{s.lastError.slice(0, 80)}</div>}
                     </td>
                     <td>{s.caseCount ?? '—'}</td>
-                    <td><span className={`tp5-loz ${s.readEnabled ? 'tp5-loz--success' : 'tp5-loz--neutral'}`}>{s.readEnabled ? 'ACTIVA' : 'APAGADA'}</span></td>
                     <td className="tp5-nowrap">{fmt(s.lastRebuildAt)}</td>
                     <td className="tp5-nowrap">{fmt(s.lastSyncAt)}</td>
                     <td className="tp5-nowrap" style={{ textAlign: 'right' }}>
@@ -144,15 +144,6 @@ export default function CaseIndexCard({ projectId, projectKey = '', addNotificat
                           {isBusy ? 'Copiando…' : 'Continuar ahora'}
                         </button>
                       )}{' '}
-                      {s.readEnabled ? (
-                        <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" disabled={!!busy} onClick={() => run(s.projectId, 'setCaseIndexRead', { enabled: false }, 'Lectura desde el índice apagada: el Repositorio lee de Jira.')}>
-                          Desactivar lectura
-                        </button>
-                      ) : (
-                        <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" disabled={!!busy || s.status !== 'ready'} title={s.status !== 'ready' ? 'Disponible cuando la carga termine' : ''} onClick={() => run(s.projectId, 'setCaseIndexRead', { enabled: true }, 'Lectura desde el índice activada.')}>
-                          Activar lectura
-                        </button>
-                      )}
                     </td>
                   </tr>
                 );

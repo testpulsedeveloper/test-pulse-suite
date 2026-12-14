@@ -87,7 +87,8 @@ test('the sync window covers the time since the last sync plus a safety margin',
 test('the index is only read when switched on, ready and built with the same fields', () => {
   const state = { read_enabled: 1, status: 'ready', fields_signature: 'abc' };
   assert.equal(canReadFromIndex(state, 'abc'), true);
-  assert.equal(canReadFromIndex({ ...state, read_enabled: 0 }, 'abc'), false);
+  // v7.8.0: no per-project switch any more — a READY index is served even with read_enabled 0.
+  assert.equal(canReadFromIndex({ ...state, read_enabled: 0 }, 'abc'), true);
   assert.equal(canReadFromIndex({ ...state, status: 'building' }, 'abc'), false);
   assert.equal(canReadFromIndex(state, 'other'), false);
   assert.equal(canReadFromIndex(null, 'abc'), false);
@@ -234,7 +235,7 @@ const readAll = async (service, req) => {
   return { cases: all };
 };
 
-test('a build runs in resumable steps and ends ready, with reads still off until switched on', async () => {
+test('a build runs in resumable steps and ends ready, serving reads right away (v7.8.0)', async () => {
   const { db, jira, service } = setup(250);
   await service.requestRebuild('10001');
   const first = await service.rebuildStep('10001', { budgetMs: 1e9, maxIssues: 100 });
@@ -248,7 +249,35 @@ test('a build runs in resumable steps and ends ready, with reads still off until
   assert.equal(state.case_count, 250);
   assert.equal(state.rebuild_cursor, null);
   const out = await service.readCases({ projectId: '10001', types: ['Test Case'], readerKnowsProjectTypes: true, fields: READER_FIELDS, token: null, pagesPerCall: 5 });
-  assert.match(out.fallback, /^state:ready\/0/);
+  assert.equal(out.fallback, undefined);
+  assert.equal(out.source, 'sql');
+});
+
+test('ensureIndexed enrolls a new project once and schedules its first build (v7.8.0)', async () => {
+  const { db, jira, service } = setup(120);
+  const first = await service.ensureIndexed('10001');
+  assert.equal(first.enrolled, true);
+  assert.equal(db.states.get('10001').status, 'building');
+  assert.ok(db.states.get('10001').rebuild_cursor);
+  // A second visit does not restart the build.
+  const cursorBefore = db.states.get('10001').rebuild_cursor;
+  await service.rebuildStep('10001', { budgetMs: 1e9, maxIssues: 100 });
+  const second = await service.ensureIndexed('10001');
+  assert.deepEqual(second, { enrolled: false, reason: 'exists' });
+  assert.notEqual(db.states.get('10001').rebuild_cursor, cursorBefore);
+  // The scheduled trigger finishes it and reads come from SQL with no switch.
+  await service.runScheduled({ budgetMs: 1e9 });
+  jira.now += 1000;
+  assert.equal(db.states.get('10001').status, 'ready');
+  const out = await service.readCases({ projectId: '10001', types: ['Test Case'], readerKnowsProjectTypes: true, fields: READER_FIELDS, token: null, pagesPerCall: 5 });
+  assert.equal(out.source, 'sql');
+});
+
+test('ensureIndexed ignores project keys and never throws', async () => {
+  const { db, service } = setup(10);
+  assert.deepEqual(await service.ensureIndexed('CUQ'), { enrolled: false, reason: 'project-key' });
+  db.getCaseIndexState = async () => { throw new Error('SQL caído'); };
+  assert.deepEqual(await service.ensureIndexed('10001'), { enrolled: false, reason: 'error' });
 });
 
 test('reading from the index returns every case once, newest first, in pages', async () => {

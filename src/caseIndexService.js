@@ -26,7 +26,9 @@
  * ------------
  *  - Jira stays the source of truth. If anything about the index is doubtful (not built, switched
  *    off, fields changed, SQL error), the caller reads from Jira exactly as before.
- *  - Reads are switched on per project (`read_enabled`), which is also the rollback switch.
+ *  - v7.8.0: every project that opens Test Pulse is enrolled automatically (ensureIndexed) and
+ *    reads from SQL as soon as its first build is READY. There is no per-project switch: the
+ *    rollback is the automatic fallback to Jira on any doubt or SQL error.
  *  - The copy is read from Jira AS THE APP, then served to people who can browse the project (the
  *    resolver wrapper checks that first). Jira issue security levels would make that unsafe, so a
  *    project with any case under a security level is never served from the index.
@@ -170,6 +172,30 @@ export function createCaseIndexService({ searchPage, countIssues, loadProject, d
       ...(keepServing ? {} : { fields_signature: target.signature, issue_types: JSON.stringify(target.types) })
     });
     return target;
+  }
+
+  /**
+   * v7.8.0 — enrolls a project in the index the first time Test Pulse sees it (bootstrap or a
+   * repository read). Cheap when the project already has a state row (one SQL read); otherwise it
+   * schedules the first build, which the scheduled trigger copies in steps every 5 minutes.
+   * Never throws: enrollment must not break the screen that triggered it.
+   *
+   * @param {string|number} projectId - Numeric Jira project id.
+   * @returns {Promise<{enrolled: boolean, reason?: string}>}
+   */
+  async function ensureIndexed(projectId) {
+    const id = String(projectId || '');
+    if (!isNumericId(id)) return { enrolled: false, reason: 'project-key' };
+    try {
+      const state = await db.getCaseIndexState(id);
+      if (state) return { enrolled: false, reason: 'exists' };
+      const target = await requestRebuild(id);
+      log.log(`[caseIndex] auto-enrolled project=${target.key || target.id}`);
+      return { enrolled: true };
+    } catch (err) {
+      log.warn(`[caseIndex] auto-enroll failed project=${id}: ${err?.message || err}`);
+      return { enrolled: false, reason: 'error' };
+    }
   }
 
   /**
@@ -409,6 +435,7 @@ export function createCaseIndexService({ searchPage, countIssues, loadProject, d
   return {
     describeProject,
     requestRebuild,
+    ensureIndexed,
     rebuildStep,
     syncProject,
     readCases,

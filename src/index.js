@@ -1309,6 +1309,9 @@ resolver.define('getTestCases', async ({ payload, context }) => {
         return fromIndex.result;
       }
       if (perfStore) perfStore.caseSource = `jira reason=${fromIndex.fallback}`;
+      // v7.8.0: a project read from Jira because it has no index yet is enrolled right here
+      // (in case it never went through the bootstrap); its first build runs in the background.
+      if (fromIndex.fallback === 'no-index') await runAsApp(() => caseIndex.ensureIndexed(String(projectId)));
     } catch (err) {
       if (perfStore) perfStore.caseSource = 'fallback';
       // v7.7.1: code/context of Forge SQL errors too, so the cause is visible in the logs.
@@ -7033,7 +7036,6 @@ function presentCaseIndexState(row) {
   return {
     projectId: String(row.project_id),
     status: row.status,
-    readEnabled: Number(row.read_enabled) === 1,
     building: Boolean(row.rebuild_cursor),
     issueTypes: types,
     caseCount: row.case_count === null || row.case_count === undefined ? null : Number(row.case_count),
@@ -7082,27 +7084,8 @@ resolver.define('runCaseIndexStep', async ({ payload, context }) => {
   return { ok: !step.error, step, state: presentCaseIndexState(states.find((s) => String(s.project_id) === ref)) };
 });
 
-/**
- * Switches reading from the index on or off for one project (the rollback switch).
- * Switching on requires a finished build.
- */
-resolver.define('setCaseIndexRead', async ({ payload, context }) => {
-  const ref = caseIndexTarget(payload);
-  await requireCaseIndexAdmin(context, ref);
-  if (!/^\d+$/.test(ref)) throw new AuthorizationError('INVALID_PROJECT', 'Usa el id numérico del proyecto.');
-  const enabled = payload?.enabled === true;
-  const states = await listCaseIndexStates();
-  const state = states.find((s) => String(s.project_id) === ref);
-  if (enabled && state?.status !== 'ready') {
-    return { ok: false, error: 'El índice de este proyecto aún no está listo: termina la carga primero.' };
-  }
-  await saveCaseIndexState(ref, { read_enabled: enabled ? 1 : 0 });
-  // Shared copies made before the switch are dropped, so the next load shows the new source.
-  await bumpSharedCacheVersion({ hard: true });
-  console.log(`[caseIndex] read ${enabled ? 'ON' : 'OFF'} project=${ref} by=${context?.accountId || 'n/a'}`);
-  const after = await listCaseIndexStates();
-  return { ok: true, state: presentCaseIndexState(after.find((s) => String(s.project_id) === ref)) };
-});
+// v7.8.0: the per-project read switch (setCaseIndexRead) was removed. Every project reads from
+// its index once it is READY; any doubt or SQL error falls back to Jira automatically.
 
 /**
  * Superuser-only diagnostic used to validate phase 0 on a site:
@@ -7359,6 +7342,11 @@ resolver.define('getProjectBootstrap', async ({ payload, context }) => {
   // A disabled project only needs the "disabled" screen, unless the user can re-enable it.
   let folders = null, plans = null, cycles = null, reportAutomation = null, permissions = null;
   if (isAllowed || isAdmin) {
+    // v7.8.0: every project that uses Test Pulse gets its case index (Forge SQL) without anyone
+    // switching it on. ensureIndexed is one SQL read when the project is already enrolled and
+    // never throws; it runs in parallel with the loads below, so it adds no wait to the screen.
+    const projectRef = payload?.projectId || context?.extension?.project?.id;
+    const enroll = isAllowed && projectRef ? runAsApp(() => caseIndex.ensureIndexed(projectRef)) : Promise.resolve(null);
     [folders, plans, cycles, reportAutomation, permissions] = await Promise.all([
       call('getFolders'),
       call('getTestPlans', { config: cfg, projectIssueTypes: types }),
@@ -7366,6 +7354,7 @@ resolver.define('getProjectBootstrap', async ({ payload, context }) => {
       call('getReportAutomationConfig'),
       call('getMyProjectPermissions')
     ]);
+    await enroll;
   }
 
   return { allowed, admin, config, issueTypes, folders, plans, cycles, reportAutomation, permissions };
