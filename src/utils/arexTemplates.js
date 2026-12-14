@@ -44,7 +44,7 @@ const s = (id, label, kind, required, hint = '') => ({ id, label, kind, required
  */
 export const DEFAULT_AREX_TEMPLATES = {
   case: {
-    guidance: 'Rol TL. Título (Summary): "[QA] - DOMINIO_MODULO_Accion_Condicion" (ej. [QA] - POS_VTA_Cancelacion_Abono_Mismo_Dia). Encabezado con Objetivo, Rol / Usuario, Nivel de Prueba, Tipo de Prueba, Tipo de Ejecución e Insumos. Formato: lógica de negocio / financiera / fiscal / API / backend → BDD; UI / navegación / hardware → Tradicional (acción | resultado esperado); en empate, si hay lógica de negocio va en BDD y la navegación como insumo o nota. BDD: Feature + Scenario (o Scenario Outline con Examples cuando hay variantes; la tabla lleva una columna Resultado_Esperado). Un caso tiene UN tipo de cobertura (happy path, negativo o borde/límite): sus variantes de datos son todas de ese mismo tipo. Palabras clave Given / When / Then / And (o Dado / Cuando / Entonces / Y). Trazabilidad: HU/Épica o "Pendiente de asignación".',
+    guidance: 'Rol TL. Título (Summary): "[QA] - DOMINIO_MODULO_Accion_Condicion" (ej. [QA] - POS_VTA_Cancelacion_Abono_Mismo_Dia). Encabezado con Objetivo, Rol / Usuario, Nivel de Prueba, Tipo de Prueba, Tipo de Ejecución e Insumos. Formato: lógica de negocio / financiera / fiscal / API / backend → BDD; UI / navegación / hardware → Tradicional (acción | resultado esperado); en empate, si hay lógica de negocio va en BDD y la navegación como insumo o nota. BDD: Feature + Scenario Outline con Examples SIEMPRE (los datos de prueba van en tabla, mínimo 3 filas, con columna Resultado_Esperado); Tradicional: pasos + Tabla de datos SIEMPRE. Un caso tiene UN tipo de cobertura (happy path, negativo o borde/límite): sus variantes de datos son todas de ese mismo tipo. Palabras clave Given / When / Then / And (o Dado / Cuando / Entonces / Y). Trazabilidad: HU/Épica o "Pendiente de asignación".',
     requireOneOf: [['escenarios_bdd', 'pasos']],
     sections: [
       s('objetivo', 'Objetivo', 'field', true, 'Qué valida el caso, en una frase.'),
@@ -55,7 +55,7 @@ export const DEFAULT_AREX_TEMPLATES = {
       s('insumos', 'Insumos', 'field', true, 'Precondiciones físicas y lógicas: transacciones, credenciales, terminal, datos.'),
       s('escenarios_bdd', 'Escenarios (BDD)', 'feature', false, 'Feature / Scenario Outline / Given / When / Then / And / Examples con su tabla | col | col |.'),
       s('pasos', 'Pasos (Tradicional)', 'steps', false, 'Una línea por paso: acción | resultado esperado.'),
-      s('tabla_datos', 'Tabla de datos', 'table', false, 'Para formato Tradicional con variantes del MISMO tipo de cobertura del caso; columna Resultado_Esperado.'),
+      s('tabla_datos', 'Tabla de datos', 'table', false, 'Obligatoria en formato Tradicional: variantes del MISMO tipo de cobertura del caso (mínimo 3 filas); columna Resultado_Esperado.'),
       s('etiquetas', 'Etiquetas de cobertura', 'list', false, '@happy_path @negative @edge_case @smoke @regression @data_driven'),
       s('trazabilidad', 'Trazabilidad', 'field', false, 'Clave de la HU / Épica o "Pendiente de asignación".')
     ]
@@ -259,7 +259,7 @@ export function templateForAgent(kind, template) {
     steps: 'una línea por paso con el formato "acción | resultado esperado"',
     table: 'tabla: primera línea el encabezado y una línea por fila, celdas separadas por | (ej. "| Tarjeta | Monto | Resultado_Esperado |"); todas las filas con las mismas columnas',
     gherkin: 'una línea por cláusula empezando con Dado / Cuando / Entonces / Y; escenarios numerados "Escenario 1. Título"',
-    feature: 'bloque Gherkin: Feature / Scenario (o Scenario Outline) / Given / When / Then / And y, si hay variantes, Examples con su tabla | col | col | (incluye Resultado_Esperado y mínimo 3 filas)'
+    feature: 'bloque Gherkin: Feature / Scenario (o Scenario Outline) / Given / When / Then / And con Scenario Outline y SIEMPRE Examples con su tabla | col | col | (incluye Resultado_Esperado y mínimo 3 filas de datos)'
   };
   return {
     kind, title: AREX_KIND_LABELS[kind], guidance: template.guidance,
@@ -424,6 +424,43 @@ export function formatChangeErrors(template, before, after) {
   return errors;
 }
 
+/**
+ * v7.8.0 — every test case carries its TEST DATA as a table. Before, the template and the rules
+ * said "si hay variantes" and the agent decided there were none, so cases such as a negative
+ * BIN check were born as a single Scenario with no data at all (seen on CUQ-8964).
+ * - BDD case (it has a Feature / Scenario section): a Scenario Outline with Examples and at least
+ *   MIN_DATA_ROWS data rows (the header row does not count).
+ * - Traditional case (it has steps): the "Tabla de datos" section with at least MIN_DATA_ROWS rows.
+ * Sections a project removed from its template are not required (the check only uses the kinds
+ * the template still has).
+ *
+ * @param {Object} template - Case template ({ sections: [{ id, label, kind }] }).
+ * @param {Object} sections - Proposed sections by id.
+ * @returns {string[]} Errors for the agent (empty when the data table is there).
+ */
+export const MIN_DATA_ROWS = 2;
+export function missingDataErrors(template, sections) {
+  const of = (kind) => template.sections.filter(x => x.kind === kind);
+  const filled = (list) => list.filter(x => String(sections?.[x.id] || '').trim());
+  const errors = [];
+  const features = filled(of('feature'));
+  const steps = filled(of('steps'));
+  if (features.length) {
+    const rows = features.reduce((n, x) => n + countDataRows(sections[x.id]), 0);
+    const hasExamples = features.some(x => /^\s*(examples|ejemplos)\s*:/im.test(sections[x.id]));
+    if (!hasExamples || rows < MIN_DATA_ROWS) {
+      errors.push(`"${features[0].label}": todo caso BDD lleva sus datos de prueba en tabla. Usa Scenario Outline con <parametros> y Examples con al menos ${MIN_DATA_ROWS} filas de datos (mejor 3 o más) y la columna Resultado_Esperado. Para un negativo o un límite, las filas son las variantes de ese mismo tipo (p. ej. distintos valores que incumplen la regla). Si un valor no está en la historia ni en el documento, escribe "Pendiente de definición" en la celda.`);
+    }
+  } else if (steps.length) {
+    const tables = of('table');
+    if (tables.length) {
+      const rows = tables.reduce((n, x) => n + countDataRows(sections?.[x.id]), 0);
+      if (rows < MIN_DATA_ROWS) errors.push(`"${tables[0].label}": todo caso Tradicional lleva su tabla de datos con al menos ${MIN_DATA_ROWS} filas (mejor 3 o más) y la columna Resultado_Esperado. Si un valor no está en la historia ni en el documento, escribe "Pendiente de definición" en la celda.`);
+    }
+  }
+  return errors;
+}
+
 // v5.7.3: refining keeps the case's coverage type. A happy path case only gets happy path
 // variants; negative and edge cases belong in their own cases (created from the story).
 const COVERAGE_TAGS = ['@happy_path', '@negative', '@edge_case'];
@@ -486,6 +523,8 @@ export function validateCaseBatch(template, raw, existing = []) {
     }
     const check = validateSections(template, sections);
     check.errors.forEach(e => errors.push(`${name}: ${e}`));
+    // v7.8.0: the data table is mandatory (Examples in BDD, Tabla de datos in Tradicional).
+    missingDataErrors(template, check.sections).forEach(e => errors.push(`${name}: ${e}`));
     cases.push({ summary, coverage, sections: check.sections });
   });
   const kinds = new Set(cases.map(c => c.coverage));

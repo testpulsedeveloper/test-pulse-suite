@@ -30,3 +30,41 @@ test('Traditional case that gains BDD is rejected, data table is fine', () => {
 test('An empty case may take any format', () => {
   assert.deepEqual(formatChangeErrors(tpl, {}, { pasos: 'a | b', escenarios_bdd: 'Feature: Q' }), []);
 });
+
+// v7.8.0 — every case carries its data table (Examples in BDD, Tabla de datos in Tradicional).
+import { missingDataErrors, validateCaseBatch } from '../src/utils/arexTemplates.js';
+
+const twoRows = 'Feature: Validar tarjeta\n  Scenario Outline: Rechazo por tarjeta no soportada\n    Given el cajero cobra con <Tarjeta>\n    Then el POS muestra <Resultado_Esperado>\n    Examples:\n      | Tarjeta | Resultado_Esperado |\n      | Extranjera | Rechazo |\n      | Prepago no soportada | Rechazo |';
+
+test('BDD case with a single Scenario and no Examples is rejected', () => {
+  const errs = missingDataErrors(tpl, { escenarios_bdd: 'Feature: X\n  Scenario: Y\n    Given a\n    Then b' });
+  assert.equal(errs.length, 1);
+  assert.match(errs[0], /Examples/);
+});
+
+test('BDD case with Examples but only one data row is rejected; two rows pass', () => {
+  const oneRow = twoRows.split('\n').slice(0, -1).join('\n');
+  assert.equal(missingDataErrors(tpl, { escenarios_bdd: oneRow }).length, 1);
+  assert.deepEqual(missingDataErrors(tpl, { escenarios_bdd: twoRows }), []);
+});
+
+test('Traditional case needs its Tabla de datos', () => {
+  assert.equal(missingDataErrors(tpl, { pasos: 'Cobrar | Se aprueba' }).length, 1);
+  assert.deepEqual(missingDataErrors(tpl, { pasos: 'Cobrar | Se aprueba', tabla_datos: '| Monto | Resultado_Esperado |\n| 100 | Aprobada |\n| 200 | Aprobada |' }), []);
+});
+
+test('A project template without a table section does not require one in Tradicional', () => {
+  const noTable = { ...tpl, sections: tpl.sections.filter(x => x.kind !== 'table') };
+  assert.deepEqual(missingDataErrors(noTable, { pasos: 'Cobrar | Se aprueba' }), []);
+});
+
+test('A generated batch with a case without data table is rejected', () => {
+  const head = { objetivo: 'o', rol: 'Cajero', nivel: 'Sistema', tipo_prueba: 'Funcional', tipo_ejecucion: 'Manual', insumos: 'Pinpad' };
+  const r = validateCaseBatch(tpl, [
+    { summary: '[Tenders] Cobro aprobado con tarjeta bancaria', coverage: 'happy', sections: { ...head, escenarios_bdd: twoRows } },
+    { summary: '[Tenders] Rechazo de tarjeta por BIN no configurado', coverage: 'negative', sections: { ...head, escenarios_bdd: 'Feature: X\n  Scenario: Y\n    Given a\n    Then b' } },
+    { summary: '[Tenders] Cobro con monto en el límite permitido', coverage: 'edge', sections: { ...head, escenarios_bdd: twoRows } }
+  ]);
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(' '), /Caso 2.*Examples/);
+});

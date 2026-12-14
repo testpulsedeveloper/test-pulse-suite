@@ -30,7 +30,7 @@ import { normalizeProjectRef, canAccessProject, canAdministerProject, Authorizat
 import {
   AREX_KINDS, AREX_KIND_LABELS, AREX_SUGGESTION_PROP, templatesOf, sanitizeTemplate,
   validateSections, sectionsToAdf, bugDraftOf, templateForAgent,
-  adfToAgentText, parseCurrentSections, lostContentErrors, coverageChangeErrors, formatChangeErrors,
+  adfToAgentText, parseCurrentSections, lostContentErrors, coverageChangeErrors, formatChangeErrors, missingDataErrors,
   validateCaseBatch, AREX_CASES_PROP, COVERAGES, dataRowCount,
   backlogGate, validateBacklogProposal, sourceKind, storageToText, DRAFT_LABEL, GENERATED_LABEL,
   validateStoryBatch, AREX_STORIES_PROP
@@ -46,8 +46,8 @@ import { groupFeatures, featureGate, featureKeyOf, docTypeOf, docClosed, DEV_TYP
 // v5.8.0: what "generar casos desde una historia" means (sent with the story read).
 const GENERATE_RULES = [
   'Genera casos NUEVOS a partir de la historia: cada caso con UN solo tipo de cobertura (happy, negative o edge).',
-  'Happy path: uno por cada escenario elegible / feliz de los criterios de aceptación (si hay variantes de datos del mismo tipo, usa Scenario Outline + Examples o la Tabla de datos).',
-  'Negativo: uno por cada regla de negocio (RN) que pueda incumplirse.',
+  'Happy path: uno por cada escenario elegible / feliz de los criterios de aceptación TODO caso lleva sus datos de prueba en tabla: BDD → Scenario Outline + Examples; Tradicional → Tabla de datos (mínimo 3 filas con Resultado_Esperado). Test Pulse rechaza casos sin tabla de datos.',
+  'Negativo: uno por cada regla de negocio (RN) que pueda incumplirse; su tabla de datos lista los valores que incumplen esa regla.',
   'Borde / límite: uno por cada límite (montos, fechas, cantidades, estatus frontera).',
   'No dupliques lo que ya existe en existingCases. Cada caso sigue la plantilla de caso del proyecto (pídela con "Obtener plantilla de AREX" kind case) y su título el formato de la plantilla.',
   'Guarda TODO el lote con "Guardar casos generados por AREX" (storyKey y casesJson = arreglo [{"summary", "coverage", "sections": {"id": "texto"}}]). Si responde ok:false, corrige y vuelve a guardar.'
@@ -61,7 +61,7 @@ const REFINE_RULES = [
   'Conserva TODOS los escenarios, pasos y filas de datos existentes y su orden; puedes corregir redacción, ortografía y claridad.',
   'Conserva el TIPO DE COBERTURA del caso (happy path, negativo o borde/límite; se ve en sus etiquetas, título u objetivo). Si agregas variantes a la tabla o a Examples, que sean del MISMO tipo: un caso happy path solo recibe variantes happy path.',
   'NO agregues escenarios ni filas de otro tipo de cobertura. Si notas que falta cobertura negativa o de límite, solo recomiéndala en tu respuesta: esos casos se crean aparte desde la historia.',
-  'ENRIQUECE LOS DATOS DE PRUEBA de ese mismo tipo: agrega a la tabla de datos o a los Examples nuevas variantes válidas del tipo del caso (para happy path: otros medios de pago, tipos de tarjeta, canales, montos o estatus que las reglas de linkedStories permiten). Propón al menos 2 variantes nuevas cuando las reglas lo permitan, al final de la tabla, con su Resultado_Esperado. Si el caso no tiene tabla y hay variantes, conviértelo en Scenario Outline + Examples (BDD) o agrega la Tabla de datos (Tradicional).',
+  'ENRIQUECE LOS DATOS DE PRUEBA de ese mismo tipo: agrega a la tabla de datos o a los Examples nuevas variantes válidas del tipo del caso (para happy path: otros medios de pago, tipos de tarjeta, canales, montos o estatus que las reglas de linkedStories permiten). Propón al menos 2 variantes nuevas cuando las reglas lo permitan, al final de la tabla, con su Resultado_Esperado. Si el caso no tiene tabla, SIEMPRE agrégala: en BDD convierte el Scenario en Scenario Outline con <parametros> + Examples (conservando sus pasos); en Tradicional llena la Tabla de datos. Test Pulse rechaza un caso sin tabla de datos (mínimo 2 filas).',
   'Las variantes salen de las reglas de la historia ligada (linkedStories) o del propio caso; no inventes valores que las reglas no mencionen. Si no hay de dónde sacar variantes, dilo en tu respuesta.',
   'Completa también lo que falte de la plantilla (secciones obligatorias vacías). Lo nuevo va al final de su sección.',
   'Si la respuesta trae sourceDocument (documento fuente de la épica o historia), compáralo con la incidencia: agrega los criterios de aceptación, reglas de negocio, alcance y métricas que el documento tiene y la incidencia no, al final de su sección y citando "Documento fuente". Lee TODAS sus partes antes de guardar.',
@@ -257,7 +257,7 @@ export async function arexSaveSuggestion(payload, context) {
       const added = dataRowCount(template, check.sections) - dataRowCount(template, beforeSections);
       variantsNote = added > 0 ? ` Variantes de datos agregadas: ${added}.` : ' No agregaste variantes de datos: si las reglas de la historia permiten más variantes del mismo tipo, agrégalas y vuelve a guardar; si no, explícalo en tu respuesta.';
     }
-    const lost = [...lostContentErrors(template, beforeSections, check.sections), ...(kind === 'case' ? [...coverageChangeErrors(beforeSections, check.sections), ...formatChangeErrors(template, beforeSections, check.sections)] : [])];
+    const lost = [...lostContentErrors(template, beforeSections, check.sections), ...(kind === 'case' ? [...coverageChangeErrors(beforeSections, check.sections), ...formatChangeErrors(template, beforeSections, check.sections), ...missingDataErrors(template, check.sections)] : [])];
     if (lost.length) { check.ok = false; check.errors.push(...lost); }
   }
   // v6.2.0: a new title for a test case must follow the team's rule (short, no lists).
