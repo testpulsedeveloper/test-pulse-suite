@@ -103,3 +103,43 @@ export function resolveStatusAfterIterationChange({
   // Editing a field of a not-yet-executed iteration must not wipe an existing status.
   return calculated === 'Not Run' && current !== 'Not Run' ? currentStatus : calculated;
 }
+
+/**
+ * v7.8.1 — what to save after ONE iteration field changed (status, expected data, actual result).
+ *
+ * Before, the save read the run from the per-cycle cache and sent ITS iterations and status. That
+ * copy could be older than the change: the case was not in the cycle list (opened from another
+ * screen) or React had not yet applied the update. The run was then saved with the OLD iteration
+ * ("Not Run") and the OLD overall status, while the screen showed "Passed"; a refresh showed the
+ * case as not executed (seen on CEL-16806 / run CEL-16819).
+ *
+ * Now the change is always applied again on top of the freshest copy, and the overall status is
+ * worked out from those iterations, so the save can never lose the change it was made for.
+ *
+ * @param {Object} args
+ * @param {Object|null} args.cached - The run as the per-cycle cache has it (null when not there).
+ * @param {Object} args.fallback - The run object the screen passed in.
+ * @param {Array} args.snapshotIterations - Iterations computed when the change was made.
+ * @param {string} args.iterId - Iteration that changed.
+ * @param {string} args.field - Field that changed.
+ * @param {*} args.value - Its new value.
+ * @param {boolean} args.isRunning - Whether Play is active for this run.
+ * @returns {{ iterations: Array, status: string }}
+ */
+export function iterationChangeToSave({ cached, fallback, snapshotIterations, iterId, field, value, isRunning }) {
+  const base = cached || fallback || {};
+  const baseIters = Array.isArray(base.iterations) && base.iterations.length > 0
+    ? base.iterations
+    : (Array.isArray(snapshotIterations) ? snapshotIterations : []);
+  const hasIter = baseIters.some(i => String(i.id) === String(iterId));
+  // The iteration may be missing from an old copy (just added): the snapshot then has it.
+  const source = hasIter ? baseIters : (Array.isArray(snapshotIterations) ? snapshotIterations : baseIters);
+  const iterations = source.map(i => (String(i.id) === String(iterId) ? { ...i, [field]: value } : i));
+  const status = resolveStatusAfterIterationChange({
+    previousIterations: source,
+    nextIterations: iterations,
+    currentStatus: base.status,
+    isRunning
+  });
+  return { iterations, status };
+}

@@ -93,3 +93,43 @@ test('v6.5.0: no path produces "In Progress" any more', () => {
     previousIterations: half, nextIterations: half, currentStatus: 'In Progress', isRunning: true
   }), 'Not Run');
 });
+
+// v7.8.1 — saving an iteration change never sends the run as it was before the change
+// (CEL-16806: the iteration was marked Passed, the save wrote Not Run). Made-up data only.
+import { iterationChangeToSave } from '../static/hello-world/src/utils/executionStatus.js';
+
+const oldRun = { id: '1', status: 'Not Run', iterations: [{ id: 'it1', status: 'Not Run', actualResult: 'TERM 1' }] };
+
+test('iteration save: the run is not in the cycle cache → the change is still saved', () => {
+  const out = iterationChangeToSave({ cached: null, fallback: oldRun, snapshotIterations: oldRun.iterations, iterId: 'it1', field: 'status', value: 'Passed', isRunning: false });
+  assert.equal(out.status, 'Passed');
+  assert.equal(out.iterations[0].status, 'Passed');
+  assert.equal(out.iterations[0].actualResult, 'TERM 1');
+});
+
+test('iteration save: a stale cache copy (before the change) still gets the change', () => {
+  const out = iterationChangeToSave({ cached: oldRun, fallback: oldRun, snapshotIterations: oldRun.iterations, iterId: 'it1', field: 'status', value: 'Failed', isRunning: false });
+  assert.equal(out.status, 'Failed');
+  assert.equal(out.iterations[0].status, 'Failed');
+});
+
+test('iteration save: a fresh cache keeps other fields edited meanwhile', () => {
+  const cached = { ...oldRun, iterations: [{ id: 'it1', status: 'Passed', actualResult: 'TERM 2 editado' }], status: 'Passed' };
+  const out = iterationChangeToSave({ cached, fallback: oldRun, snapshotIterations: oldRun.iterations, iterId: 'it1', field: 'status', value: 'Passed', isRunning: false });
+  assert.equal(out.status, 'Passed');
+  assert.equal(out.iterations[0].actualResult, 'TERM 2 editado');
+});
+
+test('iteration save: editing a text field keeps a status chosen by hand', () => {
+  const cached = { ...oldRun, status: 'Passed' };
+  const out = iterationChangeToSave({ cached, fallback: oldRun, snapshotIterations: oldRun.iterations, iterId: 'it1', field: 'actualResult', value: 'Nuevo', isRunning: false });
+  assert.equal(out.status, 'Passed');
+  assert.equal(out.iterations[0].actualResult, 'Nuevo');
+});
+
+test('iteration save: an iteration missing from an old copy comes from the snapshot', () => {
+  const snap = [...oldRun.iterations, { id: 'it2', status: 'Not Run' }];
+  const out = iterationChangeToSave({ cached: oldRun, fallback: oldRun, snapshotIterations: snap, iterId: 'it2', field: 'status', value: 'Passed', isRunning: false });
+  assert.equal(out.iterations.length, 2);
+  assert.equal(out.iterations[1].status, 'Passed');
+});

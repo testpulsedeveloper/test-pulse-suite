@@ -27,7 +27,7 @@ import {
   formatBugAge
 } from './utils/constants';
 // v4.16.2: keeps the overall status a tester chooses when iterations change or Stop is pressed.
-import { calculateOverallStatus, resolveStatusAfterIterationChange } from './utils/executionStatus';
+import { calculateOverallStatus, resolveStatusAfterIterationChange, iterationChangeToSave } from './utils/executionStatus';
 import { textToAdf, sanitizeRenderedHtml, adfToHtml, fetchAttachmentBlobData } from './utils/adfUtils';
 import {
   RichTextEditor,
@@ -53,7 +53,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '7.8.0'}`;
+const APP_VERSION = `v${packageJson.version || '7.8.1'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -6546,9 +6546,16 @@ Then el sistema valida la identidad.
     const timerKey = `${test.id}_${iterId}_${field}`;
     const persistToBackend = async () => {
       const freshList = perCycleCacheRef.current[cycleIdStr] || [];
-      const freshTest = freshList.find(t => String(t.id) === String(test.id)) || test;
-      const itersToSave = freshTest?.iterations || latestIterationsSnapshot;
-      const statusToSave = freshTest?.status || newStatus;
+      const cachedTest = freshList.find(t => String(t.id) === String(test.id)) || null;
+      const freshTest = cachedTest || test;
+      // v7.8.1: re-apply THIS change on top of the freshest copy (the cache could still hold the
+      // run as it was before the change, and the save then wrote the old iteration and status).
+      const { iterations: itersToSave, status: statusToSave } = iterationChangeToSave({
+        cached: cachedTest,
+        fallback: test,
+        snapshotIterations: latestIterationsSnapshot,
+        iterId, field, value, isRunning
+      });
       try {
         await invoke('updateTestStatus', {
           projectId: selectedProjectId,
