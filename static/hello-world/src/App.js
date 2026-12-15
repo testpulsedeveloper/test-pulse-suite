@@ -1,3 +1,4 @@
+import { evidenceErrors } from './utils/evidenceRule'; // v7.10.0: evidence required for a final result
 import React, { useEffect, useState, useRef, useMemo, useCallback, useDeferredValue, Suspense } from 'react';
 import { view, router, requestJira } from '@forge/bridge';
 import { CreateIssueModal } from '@forge/jira-bridge';
@@ -53,7 +54,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '7.9.0'}`;
+const APP_VERSION = `v${packageJson.version || '7.10.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -6296,6 +6297,21 @@ Then el sistema valida la identidad.
       return;
     }
 
+    // v7.10.0: a final result needs evidence (file or link) on the case or on each iteration with
+    // a result. Checked here first so the tester is told right away and nothing changes on screen;
+    // the backend checks it again (updateTestStatus).
+    const missingEvidence = evidenceErrors({
+      previousStatus: test?.status,
+      status,
+      previousIterations: test?.iterations || [],
+      iterations: test?.iterations || [],
+      evidences: test?.evidences || (test?.evidence ? [test.evidence] : [])
+    });
+    if (missingEvidence.length) {
+      addNotification({ type: 'warning', title: 'Falta evidencia', description: missingEvidence.join(' ') });
+      return;
+    }
+
     // Apply the chosen status locally BEFORE the save (which takes ~3 s). Both `cycleTests` and the
     // per-cycle cache must change: the iteration editor and the Stop button read the cache, and
     // before v4.16.2 it still held the old status, so they overwrote the tester's choice.
@@ -6332,6 +6348,8 @@ Then el sistema valida la identidad.
       const msg = e.message || String(e);
       if (msg.includes('LOCKED')) {
         addNotification({ type: 'error', title: '🔒 Ejecución protegida', description: 'Solo un administrador puede modificar esta ejecución.' });
+      } else if (msg.includes('EVIDENCIA_REQUERIDA')) {
+        addNotification({ type: 'warning', title: 'Falta evidencia', description: msg.replace(/^.*EVIDENCIA_REQUERIDA:\s*/, '') });
       } else {
         addNotification({ type: 'error', title: 'Error actualizando prueba', description: msg });
       }
@@ -6509,6 +6527,16 @@ Then el sistema valida la identidad.
       || (typeof testIdOrObj === 'object' ? testIdOrObj : null);
     if (!test) return;
 
+    // v7.10.0: an iteration can only get a final result when it has its own evidence.
+    if (field === 'status') {
+      const nextIters = (test.iterations || []).map(i => (String(i.id) === String(iterId) ? { ...i, status: value } : i));
+      const missingEvidence = evidenceErrors({ previousIterations: test.iterations || [], iterations: nextIters });
+      if (missingEvidence.length) {
+        addNotification({ type: 'warning', title: 'Falta evidencia', description: missingEvidence.join(' ') });
+        return;
+      }
+    }
+
     const isRunning = !!runningTests[test.id];
     let latestIterationsSnapshot = (test.iterations || []).map(i =>
       String(i.id) === String(iterId) ? { ...i, [field]: value } : i
@@ -6568,6 +6596,12 @@ Then el sistema valida la identidad.
         });
       } catch (e) {
         console.error('Error updating iteration:', e);
+        // v7.10.0: say it when the backend refused the change (e.g. no evidence) instead of
+        // leaving a result on screen that was never saved.
+        const msg = e?.message || String(e);
+        addNotification(msg.includes('EVIDENCIA_REQUERIDA')
+          ? { type: 'warning', title: 'Falta evidencia', description: msg.replace(/^.*EVIDENCIA_REQUERIDA:\s*/, '') }
+          : { type: 'error', title: 'No se guardó la iteración', description: msg });
       }
     };
 
@@ -6631,6 +6665,17 @@ Then el sistema valida la identidad.
         });
       } catch (e) {
         console.error('Error consolidating status upon stop:', e);
+        // v7.10.0: the backend refused the final result (e.g. an iteration without evidence):
+        // show the status that is really saved and say why.
+        const msg = e?.message || String(e);
+        setCycleTests(prev => {
+          const updated = prev.map(t => String(t.id) === String(testId) ? { ...t, status: test.status } : t);
+          perCycleCacheRef.current[cycleIdStr] = updated;
+          return updated;
+        });
+        addNotification(msg.includes('EVIDENCIA_REQUERIDA')
+          ? { type: 'warning', title: 'Falta evidencia', description: msg.replace(/^.*EVIDENCIA_REQUERIDA:\s*/, '') }
+          : { type: 'error', title: 'No se guardó el resultado', description: msg });
       }
     }
   };

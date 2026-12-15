@@ -1,3 +1,4 @@
+import { evidenceErrors } from './utils/evidenceRule.js';
 import Resolver from '@forge/resolver';
 import api, { route, webTrigger } from '@forge/api';
 import { kvs as storage } from '@forge/kvs';
@@ -4365,6 +4366,19 @@ resolver.define('updateTestStatus', async ({ payload, context }) => {
     }
     if (evidence) {
       newEvidences = filterNonIterationEvidences([...newEvidences, evidence], iterKeys);
+    }
+    // v7.10.0: every final result (Passed / Failed / Blocked) needs evidence — a file or a link —
+    // on the case, or on each iteration that gets a result. Checked here so no screen (old browser
+    // tab, other view) can skip it; only CHANGES are checked (see utils/evidenceRule.js).
+    const evidenceProblems = evidenceErrors({
+      previousStatus: currentProp.status || normalizeJiraStatus(runIssue?.fields?.status?.name),
+      status: newStatus,
+      previousIterations: currentProp.iterations || [],
+      iterations: newIterations,
+      evidences: newEvidences
+    });
+    if (evidenceProblems.length) {
+      throw new Error(`EVIDENCIA_REQUERIDA: ${evidenceProblems.join(' ')}`);
     }
     const newLinkedBugs = linkedBugs !== undefined ? linkedBugs : (currentProp.linkedBugs || []);
     const newExecutedBy = executorInfo !== undefined ? executorInfo : (currentExecutedBy || (userData ? { accountId: userData.accountId, displayName: userData.displayName } : null));

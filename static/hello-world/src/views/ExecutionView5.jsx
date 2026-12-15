@@ -305,7 +305,7 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
         </span>
       )}
       {evLink && evLink.url && !evLinkOk(evLink.url) && <small className="tp5-tone-danger">El enlace debe empezar con https://</small>}
-      {evidences.length === 0 && <span className="tp5-subtle tp5-small">Sin evidencias todavía{running ? '' : ' · se agregan durante la ejecución'}</span>}
+      {evidences.length === 0 && <span className="tp5-subtle tp5-small">Sin evidencias todavía{running ? '' : ' · se agregan durante la ejecución'}. Para marcar Passed, Failed o Blocked se necesita al menos una (archivo o enlace){iterations.length ? '; con iteraciones, cada iteración lleva la suya' : ''}.</span>}
     </section>
   );
 
