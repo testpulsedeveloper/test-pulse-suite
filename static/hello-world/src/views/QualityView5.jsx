@@ -121,6 +121,9 @@ export default function QualityView5({ ctx, d }) {
     }
   };
   const cycleBugs = useMemo(() => (cycleBugsAll || []).filter(b => !incidentKeys.has(b.key)), [cycleBugsAll, incidentKeys]);
+  // v8.0.3: the bugs left out above, named on the defects list. Without this, the list showed one
+  // bug less than Jira and it looked like an error.
+  const excludedBugs = useMemo(() => (cycleBugsAll || []).filter(b => incidentKeys.has(b.key)), [cycleBugsAll, incidentKeys]);
 
   const tab = dashboardSubView === 'bugs' ? 'bugs' : (dashboardSubView === 'kpis' ? 'kpis' : 'runs');
   const [customOpen, setCustomOpen] = useState(false);
@@ -235,6 +238,13 @@ export default function QualityView5({ ctx, d }) {
   const bugRows = bugFilter === 'abiertos' ? defects.openRows
     : bugFilter === 'cerrados' ? defects.allRows.filter(b => b.isDone)
       : defects.allRows;
+
+  // From the notice of the defects list to the card where an incident can be reclassified. The card
+  // is on the other tab, so the scroll waits until React has drawn it.
+  const goToImpediments = () => {
+    setDashboardSubView('runs');
+    setTimeout(() => document.getElementById('tp5-impediments')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+  };
 
   // ── Header actions per tab ──
   // v7.11.0: exports the rows the list shows (Todos / Abiertos / Cerrados).
@@ -426,7 +436,7 @@ export default function QualityView5({ ctx, d }) {
             </section>
           )}
           {show('impediments') && (
-            <section className="tp5-card tp5-qcard">
+            <section className="tp5-card tp5-qcard" id="tp5-impediments">
               <h2 className="tp5-h2">Impedimentos y retrabajo</h2>
               <div className="tp5-implist">
                 <div><span>Casos bloqueados<small>{imp.blockedPct} % del alcance · límite 10 %</small></span><strong className={imp.blockedPct >= 10 ? 'tp5-tone-danger' : undefined}>{imp.blocked}</strong></div>
@@ -615,6 +625,14 @@ export default function QualityView5({ ctx, d }) {
             </span>
             <span className="tp5-subtle tp5-small" style={{ marginLeft: 'auto' }}>Abiertos primero (severidad y antigüedad), luego cerrados · {scopeLabel} · clic para ver el detalle</span>
           </div>
+          {excludedBugs.length > 0 && (
+            <div className="tp5-excluded" role="note">
+              <span>{excludedBugs.length === 1 ? '1 incidente de ambiente no se cuenta aquí:' : `${excludedBugs.length} incidentes de ambiente no se cuentan aquí:`}</span>
+              {excludedBugs.slice(0, 6).map(b => <button key={b.key} type="button" className="tp5-link tp5-mono" title={b.summary} onClick={() => setSelectedBug && setSelectedBug(b)}>{b.key}</button>)}
+              {excludedBugs.length > 6 && <span>y {excludedBugs.length - 6} más</span>}
+              {!hiddenFor('runs').includes('impediments') && <button type="button" className="tp5-link" onClick={goToImpediments}>Ver o reclasificar en Impedimentos</button>}
+            </div>
+          )}
           <div className="tp5-table-wrap">
             <table className="tp5-table">
               <thead><tr><th>Clave</th><th>Resumen</th><th>Severidad</th><th>Estado</th><th>Días abierto</th><th>SLA</th><th>Casos afectados</th><th>Asignado</th></tr></thead>

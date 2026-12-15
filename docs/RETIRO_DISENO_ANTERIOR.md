@@ -1,6 +1,6 @@
 # Retiro del diseño anterior (vista clásica 4.x)
 
-**Estado (fase 3 hecha en v8.0.2, 2026-12-15):** Test Pulse 5.0 es el **único** diseño para todos los proyectos y
+**Estado (fase 4 hecha en v8.0.3, 2026-12-15):** Test Pulse 5.0 es el **único** diseño para todos los proyectos y
 todas las personas. Ya no existe forma de volver a la vista anterior:
 
 - Se borró `utils/designFlag.js`; los nombres de las pestañas viven en `utils/tabLabels.js`.
@@ -45,9 +45,12 @@ En total se espera retirar **~10 000–12 000 líneas** y reducir el bundle prin
    ~7 130 líneas, `LifecycleView` de 2 665 a ~2 480 y `SettingsView` de 4 516 a ~2 970. También se
    quitaron los estados y funciones que nadie leía y una consulta (`getTestCaseDetails`) que se
    hacía cada vez que se abría un caso del Repositorio sin usar la respuesta.
-4. **Fase 4 — componentes y CSS:** quitar ramas `v5` de componentes (`TestCaseEditor`, `LifecycleTeamsCard`,
-   `LifecycleEditorsCard`, `FolderHistoryCard`, `EnvDowntimeBar`…); borrar componentes sin uso
-   (`CycleHealthCard`, revisar `LifecycleTimeline`) y de `index.css` las clases que ya nadie usa.
+4. **Fase 4 — hecha (v8.0.3):** los componentes compartidos ya no tienen ramas `v5`; se borraron
+   `CycleHealthCard`, `LifecycleTimeline` (sus reglas viven en `utils/timelineRules.js`) y dos logos
+   sin uso. `index.css` pasó de 4 403 a ~2 250 líneas. Se compararon 40 pantallas con datos
+   inventados, contenido y estilos calculados: solo cambió lo buscado (el aviso de incidentes en
+   Defectos y el bloque «Tablero del diseño anterior», que se quitó de Configuración).
+   El consejo de título (v6.2.0) solo existía en el formulario clásico: ahora está en el de 5.0.
 5. **Fase 5 — limpieza de datos:** `newDesignEnabled` en `testops-config` y la preferencia
    `tp_design_pref_v5` del navegador quedan sin efecto; se pueden dejar (no estorban) o borrar el
    resolver `setNewDesignEnabled` (y `logDesignChoice`, `saveBulkMapping`, `getBulkMapping`…, que ya

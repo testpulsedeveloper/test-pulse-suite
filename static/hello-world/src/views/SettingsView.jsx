@@ -57,7 +57,7 @@ const TP5_SETTINGS_GROUPS = [
   ] }
 ];
 // Sections whose fields are saved with the "Guardar cambios" bar; the others save at once.
-const TP5_FORM_SECTIONS = ['tipos', 'vista', 'trazabilidad', 'defectos', 'tableros'];
+const TP5_FORM_SECTIONS = ['tipos', 'vista', 'trazabilidad', 'defectos'];
 
 // 5.0 settings building blocks (module level so React keeps their children mounted).
 const Row = ({ title, help, children, tag }) => (
@@ -536,20 +536,6 @@ export default function SettingsView({ ctx }) {
                 </Row>
               </section>
               <p className="tp5-subtle tp5-small" style={{ margin: 0 }}>Los predeterminados se editan en Calidad › «Personalizar» eligiendo «Para todo el proyecto». Cada usuario puede ajustar su propia vista sin cambiar la del proyecto.</p>
-              <details className="tp5-card tp5-cfgcard tp5-cfgdetails">
-                <summary><strong>Tablero del diseño anterior</strong> <span className="tp5-subtle tp5-small">· solo para quien regrese a la vista anterior (hasta el 14 dic)</span></summary>
-                <div className="tp5-cfgchecks">
-                  {[['showProgreso', 'Progreso por ciclo'], ['showTesterStats', 'Distribución por tester'], ['showExecTypeStats', 'Manuales vs. automatizadas'], ['showBugTimes', 'Tiempo de resolución (MTTR)'], ['showFeatureStats', 'Estado por módulo']].map(([k, l]) => (
-                    <label key={k} className="tp5-cfgcheck"><input type="checkbox" checked={projectConfig[k] !== false} onChange={e => setProjectConfig(prev => ({ ...(prev || {}), [k]: e.target.checked }))} /> {l}</label>
-                  ))}
-                </div>
-                <span className="tp5-eyebrow">Severidades visibles</span>
-                <div className="tp5-cfgchecks">
-                  {[['showSevBloqueante', 'Bloqueante'], ['showSevCritico', 'Crítico'], ['showSevMayor', 'Mayor'], ['showSevMedio', 'Medio'], ['showSevMenor', 'Menor'], ['showSevSinDefinir', 'Sin definir']].map(([k, l]) => (
-                    <label key={k} className="tp5-cfgcheck"><input type="checkbox" checked={(projectConfig || {})[k] !== false} onChange={e => setProjectConfig(prev => ({ ...(prev || {}), [k]: e.target.checked }))} /> {l}</label>
-                  ))}
-                </div>
-              </details>
             </>
           );
         }
@@ -572,14 +558,14 @@ export default function SettingsView({ ctx }) {
             </section>
           );
         }
-        case 'editores': return <LifecycleEditorsCard v5 projectId={selectedProjectId} addNotification={addNotification} />;
+        case 'editores': return <LifecycleEditorsCard projectId={selectedProjectId} addNotification={addNotification} />;
         case 'arex': return (<>
           <ArexTemplatesCard projectId={selectedProjectId} addNotification={addNotification} />
           {/* v5.10.0: business knowledge AREX consults and cites. */}
           <ArexKnowledgeCard projectId={selectedProjectId} addNotification={addNotification} />
         </>);
-        case 'equipos': return <LifecycleTeamsCard v5 projectId={selectedProjectId} addNotification={addNotification} />;
-        case 'historial': return <FolderHistoryCard v5 projectKey={projectKey} projectId={selectedProjectId} addNotification={addNotification} onFoldersChanged={setFolders} />;
+        case 'equipos': return <LifecycleTeamsCard projectId={selectedProjectId} addNotification={addNotification} />;
+        case 'historial': return <FolderHistoryCard projectKey={projectKey} projectId={selectedProjectId} addNotification={addNotification} onFoldersChanged={setFolders} />;
         case 'indice': return <CaseIndexCard projectKey={projectKey} projectId={selectedProjectId} addNotification={addNotification} />;
         default: return null;
       }

@@ -36,3 +36,14 @@ test('an incident reported by mistake goes back to being a defect (v6.3.2)', () 
   assert.deepEqual(removeIncident(list, 'ABC-9').map(i => i.key), ['ABC-2', 'ABC-1']);
   assert.deepEqual(removeIncident(null, 'ABC-1'), []);
 });
+
+test('v8.0.3: the defects list names the incidents it leaves out, and the case form shows the title advice', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(`../static/hello-world/src/${f}`, import.meta.url), 'utf8');
+  const quality = read('views/QualityView5.jsx');
+  // Same source and same keys for what is counted and what is announced: the two always add up.
+  assert.match(quality, /const cycleBugs = useMemo\(\(\) => \(cycleBugsAll \|\| \[\]\)\.filter\(b => !incidentKeys\.has\(b\.key\)\)/);
+  assert.match(quality, /const excludedBugs = useMemo\(\(\) => \(cycleBugsAll \|\| \[\]\)\.filter\(b => incidentKeys\.has\(b\.key\)\)/);
+  assert.match(quality, /incidente de ambiente no se cuenta aquí/);
+  assert.match(read('components/TestCaseEditor.jsx'), /!advice\.ok && <div className="tp5-warnbar"/);
+});

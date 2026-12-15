@@ -16,16 +16,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { invoke } from '../utils/queryClient';
 
-// Same look as the other Settings cards.
-const cardStyle = {
-  background: 'var(--bg-surface, #161b22)',
-  border: '1px solid var(--ds-border, #30363d)',
-  borderRadius: '10px',
-  padding: '1.5rem 1.75rem',
-  boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
-};
-const mutedStyle = { color: 'var(--text-secondary, #8b949e)', fontSize: '0.88rem' };
-const linkBtn = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--jira-blue, #0C66E4)', fontSize: '0.82rem', fontWeight: 600 };
 
 // What each operation in the history means, in the user's words.
 const OP_LABELS = {
@@ -43,7 +33,7 @@ const OP_LABELS = {
  * @param {Function} props.addNotification - Toast helper of the app.
  * @param {Function} [props.onFoldersChanged] - Receives the new tree after a restore.
  */
-export default function FolderHistoryCard({ projectId, addNotification, onFoldersChanged, v5 = false, projectKey = '' }) {
+export default function FolderHistoryCard({ projectId, addNotification, onFoldersChanged, projectKey = '' }) {
   const [versions, setVersions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -85,9 +75,8 @@ export default function FolderHistoryCard({ projectId, addNotification, onFolder
   };
 
   // Test Pulse 5.0 (v4.49.0): table of versions as in the approved board, same actions.
-  if (v5) {
-    const fmt = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
-    return (
+  const fmt = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+return (
       <section className="tp5-card tp5-cfgcard">
         <div className="tp5-section__head" style={{ marginBottom: 0 }}>
           <h3 className="tp5-h2">Versiones del árbol de carpetas{projectKey ? ` · ${projectKey}` : ''}</h3>
@@ -131,54 +120,4 @@ export default function FolderHistoryCard({ projectId, addNotification, onFolder
         <div className="tp5-infobox"><p style={{ margin: 0 }}>Protección activa: si una lectura de Jira falla, Test Pulse <strong>no</strong> guarda el árbol vacío. «Recuperar faltantes» solo agrega lo que falta; «Volver a esta versión» deja el árbol exactamente como estaba. Los casos de prueba no se modifican.</p></div>
       </section>
     );
-  }
-
-  return (
-    <div className="glass" style={cardStyle}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
-        <span style={{ fontSize: '1.3rem' }}>🗂️</span>
-        <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '600', color: 'var(--text-primary, #e6edf3)' }}>Historial de carpetas</h2>
-        <button type="button" style={{ ...linkBtn, marginLeft: 'auto' }} onClick={load} disabled={loading}>{loading ? 'Cargando…' : 'Actualizar'}</button>
-      </div>
-      <p style={{ ...mutedStyle, marginTop: 0 }}>
-        Antes de cada cambio en las carpetas del repositorio se guarda la versión anterior (las últimas 30).
-        "Recuperar faltantes" solo agrega las carpetas que ya no están; "Volver a esta versión" deja el árbol exactamente como estaba.
-        Los casos de prueba no se modifican.
-      </p>
-      {error && <div style={{ ...mutedStyle, color: '#F87168' }}>{error}</div>}
-      {!error && !loading && versions.length === 0 && (
-        <div style={mutedStyle}>Aún no hay versiones guardadas. Se guardará una en el próximo cambio de carpetas.</div>
-      )}
-      {versions.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          {versions.map(version => (
-            <div key={version.id} style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--ds-border, #30363d)' }}>
-              <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary, #e6edf3)' }}>{new Date(version.savedAt).toLocaleString('es-MX')}</strong>
-              <span style={mutedStyle}>{version.count} {version.count === 1 ? 'carpeta' : 'carpetas'}</span>
-              <span style={mutedStyle}>{OP_LABELS[version.op] || version.op}{version.byName ? ` · ${version.byName}` : ''}</span>
-              <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: '14px' }}>
-                <button type="button" style={linkBtn} disabled={!!busyId} onClick={() => restore(version, 'merge')}>
-                  {busyId === version.id ? 'Restaurando…' : 'Recuperar faltantes'}
-                </button>
-                <button type="button" style={{ ...linkBtn, color: '#F87168' }} disabled={!!busyId} onClick={() => setConfirmId(version.id)}>
-                  Volver a esta versión
-                </button>
-              </span>
-              {confirmId === version.id && (
-                <div style={{ flexBasis: '100%', ...mutedStyle, display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                  <span>
-                    El árbol quedará exactamente como estaba en esta versión ({version.count} carpetas): se deshacen los cambios
-                    posteriores y se quitan las carpetas creadas después. Los casos no se modifican y el árbol actual queda en el historial.
-                  </span>
-                  <button type="button" className="btn-primary" style={{ fontSize: '0.8rem', padding: '0.25rem 0.7rem' }} disabled={!!busyId}
-                    onClick={() => { setConfirmId(null); restore(version, 'replace'); }}>Confirmar</button>
-                  <button type="button" className="btn-secondary" style={{ fontSize: '0.8rem', padding: '0.25rem 0.7rem' }} onClick={() => setConfirmId(null)}>Cancelar</button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }

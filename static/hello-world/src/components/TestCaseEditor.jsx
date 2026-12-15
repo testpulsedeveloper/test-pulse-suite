@@ -24,31 +24,6 @@ import { invoke } from '../utils/queryClient';
 import { SearchableSelect } from './CommonComponents';
 import { titleAdvice } from '../utils/titleRule';
 
-// What the description box suggests when it is empty: the layout of the CSV template.
-const DESCRIPTION_PLACEHOLDER = [
-  'Pre-conditions:',
-  'Usuario activo en base de datos.',
-  '',
-  'Test Script:',
-  'Given que el POS muestra la pantalla de ingreso.',
-  'When el usuario ingresa un Usuario y Password correctos.',
-  'Then el sistema valida la identidad.'
-].join('\n');
-
-const styles = {
-  overlay: { position: 'fixed', inset: 0, background: 'rgba(9, 30, 66, 0.54)', zIndex: 2000, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '4vh 16px', overflowY: 'auto' },
-  dialog: { width: '100%', maxWidth: '860px', background: '#FFFFFF', borderRadius: '8px', boxShadow: '0 8px 32px rgba(9, 30, 66, 0.25)', display: 'flex', flexDirection: 'column' },
-  header: { padding: '16px 20px', borderBottom: '1px solid #DCDFE4', display: 'flex', alignItems: 'center', gap: '10px' },
-  body: { padding: '16px 20px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '14px 16px' },
-  footer: { padding: '12px 20px', borderTop: '1px solid #DCDFE4', display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'flex-end' },
-  label: { display: 'block', fontSize: '11px', fontWeight: 700, color: '#44546F', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.03em' },
-  input: { width: '100%', boxSizing: 'border-box', height: '34px', padding: '0 8px', border: '1px solid #8590A2', borderRadius: '4px', fontSize: '0.88rem', color: '#172B4D', background: '#FFFFFF' },
-  textarea: { width: '100%', boxSizing: 'border-box', minHeight: '220px', padding: '8px', border: '1px solid #8590A2', borderRadius: '4px', fontSize: '0.85rem', lineHeight: 1.5, color: '#172B4D', background: '#FFFFFF', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', resize: 'vertical' },
-  muted: { fontSize: '11px', color: '#626F86', marginTop: '4px' },
-  error: { fontSize: '0.82rem', color: '#AE2A19', background: '#FFECEB', border: '1px solid #FD9891', borderRadius: '4px', padding: '8px 10px' },
-  warning: { fontSize: '0.82rem', color: '#7F5F01', background: '#FFF7D6', border: '1px solid #F8E6A0', borderRadius: '4px', padding: '8px 10px' }
-};
-
 const isEpicType = (typeName) => {
   const name = String(typeName || '').toLowerCase();
   return name.includes('epic') || name.includes('épica') || name.includes('epica');
@@ -67,10 +42,8 @@ const NO_FIELD = { available: false, required: false, multiple: false, options: 
  * @param {Function} props.addNotification
  * @param {Function} props.onClose
  * @param {Function} props.onSaved         - Called with { id, key } of the new case.
- * @param {boolean} [props.v5]             - v5.4.3: Test Pulse 5.0 layout with the rich editor
- *        (tables, links… kept) and, in projects that use them, Precondiciones / Pasos / Resultados.
  */
-export default function TestCaseEditor({ projectId, projectConfig, requirementsMap, folderPaths, defaultFolderId, addNotification, onClose, onSaved, v5 = false }) {
+export default function TestCaseEditor({ projectId, projectConfig, requirementsMap, folderPaths, defaultFolderId, addNotification, onClose, onSaved }) {
   const issueTypeName = projectConfig?.testCaseType || 'Test Case';
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -80,7 +53,7 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
   const [descAdf, setDescAdf] = useState(null);
   const [stepDrafts, setStepDrafts] = useState({});
   const [form, setForm] = useState({
-    summary: '', descriptionText: '', storyKey: '', epicKey: '', priorityId: '',
+    summary: '', storyKey: '', epicKey: '', priorityId: '',
     testLevel: '', testType: '', executionType: '', folderId: defaultFolderId || ''
   });
 
@@ -130,9 +103,11 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
   const storyEpicKey = requirementsMap?.[form.storyKey]?.epicKey || '';
 
   const missingRequired = listFields.some(field => field.required && field.options.length > 0 && !form[field.name])
-    || (v5 && meta.stepFields.some(f => f.required && isAdfEmpty(stepDrafts[f.fieldId])));
-  // The classic form cannot fill the step fields: a required one is warned about like the others.
-  const otherRequired = v5 ? meta.otherRequired : [...meta.otherRequired, ...meta.stepFields.filter(f => f.required).map(f => f.name)];
+    || (meta.stepFields.some(f => f.required && isAdfEmpty(stepDrafts[f.fieldId])));
+  // Required fields this form does not have: the person is warned before trying to save.
+  const otherRequired = meta.otherRequired;
+  // v6.2.0 rule, shown again since v8.0.3: short title, no lists, no all caps. Warns, never blocks.
+  const advice = titleAdvice(form.summary);
   const canSave = !loading && !saving && form.summary.trim() && !missingRequired;
 
   const handleSave = async () => {
@@ -141,12 +116,12 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
     try {
       // Only the fields that have a value are sent.
       const changes = { summary: form.summary };
-      if (v5) {
-        if (descAdf && !isAdfEmpty(descAdf)) changes.descriptionAdf = descAdf;
-        const richFields = {};
-        meta.stepFields.forEach(f => { if (stepDrafts[f.fieldId] && !isAdfEmpty(stepDrafts[f.fieldId])) richFields[f.fieldId] = { rich: f.rich, value: stepDrafts[f.fieldId] }; });
-        if (Object.keys(richFields).length) changes.richFields = richFields;
-      } else if (form.descriptionText.trim()) changes.descriptionText = form.descriptionText;
+      if (descAdf && !isAdfEmpty(descAdf)) changes.descriptionAdf = descAdf;
+      const richFields = {};
+      meta.stepFields.forEach(f => {
+        if (stepDrafts[f.fieldId] && !isAdfEmpty(stepDrafts[f.fieldId])) richFields[f.fieldId] = { rich: f.rich, value: stepDrafts[f.fieldId] };
+      });
+      if (Object.keys(richFields).length) changes.richFields = richFields;
       if (form.priorityId) changes.priorityId = form.priorityId;
       if (form.epicKey) changes.epicKey = form.epicKey;
       listFields.forEach(field => {
@@ -183,14 +158,13 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
   };
 
   // ── v5.4.3: Test Pulse 5.0 layout ──
-  if (v5) {
-    const sel = (field, list, emptyLabel, disabled) => (
-      <select value={form[field]} onChange={set(field)} disabled={disabled}>
-        <option value="">{emptyLabel}</option>
-        {list.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
-      </select>
-    );
-    return (
+  const sel = (field, list, emptyLabel, disabled) => (
+    <select value={form[field]} onChange={set(field)} disabled={disabled}>
+      <option value="">{emptyLabel}</option>
+      {list.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+    </select>
+  );
+  return (
       <div className="tp5-modal-backdrop tp5-drawer-backdrop--top" role="presentation" onClick={() => !saving && onClose()}>
         <div className="tp5-modal tp5-newcase" role="dialog" aria-modal="true" aria-labelledby="tp5-newcase-title" onClick={e => e.stopPropagation()}>
           <header className="tp5-newcase__head">
@@ -203,6 +177,7 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
               <label className="tp5-field"><span>Resumen <em className="tp5-tone-danger">*</em></span>
                 <input type="text" value={form.summary} onChange={set('summary')} maxLength={255} autoFocus placeholder="Qué valida el caso, en una línea" />
               </label>
+              {!advice.ok && <div className="tp5-warnbar" role="note">{advice.warnings.join(' ')} Ejemplo: «[CRM Clienteling] Campos obligatorios del registro de cliente».</div>}
               <div className="tp5-field tp5-richedit"><span>Descripción</span>
                 <RichAdfEditor resetKey="new" value={null} onChange={setDescAdf} disabled={saving} ariaLabel="Descripción" minHeight={180}
                   placeholder="Objetivo, precondiciones, pasos y resultado esperado. Puedes insertar tablas y pegar desde Excel o Confluence." />
@@ -250,99 +225,4 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
         </div>
       </div>
     );
-  }
-
-  return (
-    <div style={styles.overlay} role="dialog" aria-modal="true" aria-label="Nuevo caso de prueba">
-      <div style={styles.dialog}>
-        <div style={styles.header}>
-          <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#172B4D' }}>Nuevo caso de prueba</h2>
-          <button type="button" onClick={onClose} disabled={saving} aria-label="Cerrar" title="Cerrar"
-            style={{ marginLeft: 'auto', border: 'none', background: 'none', fontSize: '1.1rem', color: '#626F86', cursor: 'pointer' }}>✕</button>
-        </div>
-
-        {loading ? (
-          <div style={{ padding: '32px 20px', color: '#626F86', fontSize: '0.88rem' }}>Cargando…</div>
-        ) : (
-          <div style={styles.body}>
-            {otherRequired.length > 0 && (
-              <div style={{ ...styles.warning, gridColumn: '1 / -1' }}>
-                Este proyecto exige campos que este formulario no tiene: {otherRequired.join(', ')}. Es posible que no se pueda crear el caso hasta agregarlos.
-              </div>
-            )}
-
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={styles.label}>Resumen *</label>
-              <input style={styles.input} value={form.summary} onChange={set('summary')} maxLength={255} autoFocus placeholder="[Módulo] Qué se prueba + condición clave" />
-              {/* v6.2.0: the team's title rule (short, no lists, no all caps). Warns, never blocks. */}
-              {(() => {
-                const advice = titleAdvice(form.summary);
-                return advice.ok ? null : (
-                  <div role="note" style={{ ...styles.warning, marginTop: '6px' }}>
-                    {advice.warnings.join(' ')} Ejemplo: «[CRM Clienteling] Campos obligatorios del registro de cliente».
-                  </div>
-                );
-              })()}
-            </div>
-
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={styles.label}>Descripción (Pre-conditions y Test Script)</label>
-              <textarea style={styles.textarea} value={form.descriptionText} onChange={set('descriptionText')} placeholder={DESCRIPTION_PLACEHOLDER} />
-              <div style={styles.muted}>Texto simple. Las etiquetas al inicio de una línea, como "Pre-conditions:" o "Test Script:", se guardan en negritas. Tablas: una línea por fila, <code>||Encabezado||Encabezado||</code> y <code>|celda|celda|</code>.</div>
-            </div>
-
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={styles.label}>Historia que prueba (is tested by)</label>
-              <SearchableSelect value={form.storyKey} options={storyOptions} placeholder="Sin historia"
-                onChange={(value) => setForm(prev => ({ ...prev, storyKey: value || '' }))} />
-            </div>
-
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={styles.label}>Épica</label>
-              <select style={styles.input} value={form.epicKey} onChange={set('epicKey')} disabled={!epicField.available}>
-                <option value="">{!epicField.available ? 'No disponible en este proyecto' : (storyEpicKey ? `La de su historia (${storyEpicKey})` : 'Sin épica')}</option>
-                {epicOptions.map(([key, summary]) => <option key={key} value={key}>{key} — {summary}</option>)}
-              </select>
-            </div>
-
-            {listFields.map(field => (
-              <div key={field.name}>
-                <label style={styles.label}>{field.label}{field.required ? ' *' : ''}</label>
-                <select style={styles.input} value={form[field.name]} onChange={set(field.name)} disabled={field.options.length === 0}>
-                  <option value="">{field.options.length === 0 ? 'No disponible en este proyecto' : 'Sin especificar'}</option>
-                  {field.options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-                </select>
-              </div>
-            ))}
-
-            <div>
-              <label style={styles.label}>Prioridad</label>
-              <select style={styles.input} value={form.priorityId} onChange={set('priorityId')} disabled={priority.options.length === 0}>
-                <option value="">{priority.options.length === 0 ? 'No disponible en este proyecto' : 'La predeterminada del proyecto'}</option>
-                {priority.options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-              </select>
-            </div>
-
-            <div>
-              <label style={styles.label}>Carpeta</label>
-              <select style={styles.input} value={form.folderId} onChange={set('folderId')}>
-                <option value="">Raíz (sin carpeta)</option>
-                {(folderPaths || []).map(folder => <option key={folder.id} value={folder.id}>{folder.path}</option>)}
-              </select>
-            </div>
-
-            {error && <div style={{ ...styles.error, gridColumn: '1 / -1' }}>{error}</div>}
-          </div>
-        )}
-
-        <div style={styles.footer}>
-          {!loading && error && !meta.options.priority && <span style={{ ...styles.muted, marginTop: 0, marginRight: 'auto' }}>Las listas no se pudieron cargar.</span>}
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>Cancelar</button>
-          <button type="button" className="btn-primary" onClick={handleSave} disabled={!canSave}>
-            {saving ? 'Creando…' : 'Crear caso de prueba'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
 }

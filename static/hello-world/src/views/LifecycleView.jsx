@@ -19,7 +19,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from '@forge/bridge';
 import TestPulseLoader from '../components/TestPulseLoader';
 // v4.26.0: Gantt-style timeline of plans, cycles and deliverable milestones.
-import { planColor } from '../components/LifecycleTimeline';
+import { planColor } from '../utils/timelineRules';
 import LifecycleTimeline5 from '../components/LifecycleTimeline5';
 import { invoke, invalidateResolverCache, subscribeToMutations } from '../utils/queryClient';
 import { designTotals, designState, reportDocumentName } from '../utils/designTotals';

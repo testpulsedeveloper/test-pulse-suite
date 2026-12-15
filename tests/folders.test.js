@@ -263,7 +263,7 @@ test('a version of another project cannot be restored', async () => {
 test('UI: Settings shows the folder history card', () => {
   const settings = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/views/SettingsView.jsx'), 'utf8');
   const qc = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/utils/queryClient.js'), 'utf8');
-  assert.ok(settings.includes('<FolderHistoryCard v5 projectKey={projectKey} projectId={selectedProjectId}'));
+  assert.ok(settings.includes('<FolderHistoryCard projectKey={projectKey} projectId={selectedProjectId}'));
   assert.ok(qc.includes("'restoreFolderVersion',"));
 });
 

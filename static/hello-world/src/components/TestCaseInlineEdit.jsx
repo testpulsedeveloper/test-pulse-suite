@@ -17,7 +17,6 @@
  *   - useTestCaseInlineEdit   → the logic: loads what is needed to edit (on demand), keeps the
  *                               drafts, saves, and tells Design what to refresh on screen.
  *   - EditableCaseTitle       → the title, with a pencil to edit it.
- *   - EditableCaseDescription → the text box of the description (Pre-conditions / Test Script).
  *   - EditableCaseProperties  → the lists of the properties column, with Guardar / Cancelar.
  *
  * Performance:
@@ -290,14 +289,7 @@ const labelStyle = { display: 'block', fontSize: '11px', fontWeight: 600, color:
 const selectStyle = { width: '100%', boxSizing: 'border-box', height: '30px', padding: '0 6px', border: '1px solid #8590A2', borderRadius: '4px', fontSize: '0.82rem', color: '#172B4D', background: '#FFFFFF' };
 const mutedStyle = { fontSize: '11px', color: '#626F86' };
 const smallBtn = { fontSize: '0.78rem', padding: '0.3rem 0.7rem' };
-const linkBtn = { border: 'none', background: 'none', color: '#0C66E4', fontSize: '11px', fontWeight: 600, cursor: 'pointer', padding: 0 };
 
-/** "✎ Editar" link used by the description and the properties. */
-export const EditLink = ({ onClick, loading, disabled, title }) => (
-  <button type="button" onClick={onClick} disabled={disabled || loading} title={title} style={{ ...linkBtn, opacity: disabled ? 0.5 : 1 }}>
-    {loading ? 'Abriendo…' : '✎ Editar'}
-  </button>
-);
 
 // ── Title ───────────────────────────────────────────────────────────────────────────────────
 
@@ -355,36 +347,6 @@ export const EditableCaseDetailRich = ({ edit }) => {
   );
 };
 
-/** Text box of the description, shown in place of the rendered description while editing. */
-export const EditableCaseDescription = ({ edit }) => {
-  const saving = edit.savingPart === 'description';
-  const changed = edit.descDraft !== edit.data.descriptionText;
-  // A description with tables, images or links would be flattened to plain text.
-  const blocked = edit.data.hasRichDescription && changed && !edit.replaceRich;
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingBottom: '1rem' }}>
-      <textarea autoFocus value={edit.descDraft} disabled={saving} onChange={(event) => edit.setDescDraft(event.target.value)}
-        placeholder={'Pre-conditions:\n…\n\nTest Script:\nGiven …\nWhen …\nThen …'}
-        style={{ width: '100%', boxSizing: 'border-box', minHeight: '300px', padding: '8px', border: '1px solid #8590A2', borderRadius: '4px', fontSize: '0.84rem', lineHeight: 1.5, color: '#172B4D', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', resize: 'vertical' }} />
-      <span style={mutedStyle}>Texto simple. Las etiquetas al inicio de una línea, como "Pre-conditions:" o "Test Script:", se guardan en negritas. Tablas: una línea por fila, <code>||Encabezado||Encabezado||</code> y <code>|celda|celda|</code>.</span>
-      {edit.data.hasRichDescription && (
-        <div style={{ fontSize: '0.8rem', color: '#7F5F01', background: '#FFF7D6', border: '1px solid #F8E6A0', borderRadius: '4px', padding: '8px 10px' }}>
-          Esta descripción tiene formato que aquí no se puede conservar (imágenes, enlaces, código o tablas con varias líneas por celda). Si la guardas, quedará como texto simple.
-          {changed && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px', cursor: 'pointer' }}>
-              <input type="checkbox" checked={edit.replaceRich} onChange={(event) => edit.setReplaceRich(event.target.checked)} />
-              Entiendo y quiero reemplazar el formato
-            </label>
-          )}
-        </div>
-      )}
-      <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-        <button type="button" className="btn-secondary" style={smallBtn} disabled={saving} onClick={edit.cancelDescriptionEdit}>Cancelar</button>
-        <button type="button" className="btn-primary" style={smallBtn} disabled={saving || blocked || !changed} onClick={edit.saveDescription}>{saving ? 'Guardando…' : 'Guardar descripción'}</button>
-      </div>
-    </div>
-  );
-};
 
 // ── Properties ──────────────────────────────────────────────────────────────────────────────
 

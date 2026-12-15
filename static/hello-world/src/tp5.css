@@ -56,29 +56,6 @@
 .tp5 .nav-tab { font-family: var(--tp5-font); font-size: 14px !important; }
 .tp5 .nav-tab.active { color: var(--tp5-primary) !important; font-weight: 600 !important; }
 
-/* Design menu (Probar nuevo diseño / Volver a la vista anterior). Shown in both designs. */
-.tp-design-menu { position: relative; }
-.tp-design-menu__btn {
-  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px;
-  border: 1px solid var(--tp5-border); border-radius: 6px; background: var(--tp5-surface); cursor: pointer;
-  font: 500 12.5px Inter, -apple-system, sans-serif; color: var(--tp5-text-subtle); white-space: nowrap;
-}
-.tp-design-menu__btn:hover { background: var(--tp5-bg); }
-.tp-design-menu__btn--new { border-color: #85B8FF; background: var(--tp5-info-bg); color: var(--tp5-info-text); }
-.tp-design-menu__panel {
-  position: absolute; right: 0; top: calc(100% + 6px); z-index: 200; width: 300px;
-  background: var(--tp5-surface); border: 1px solid var(--tp5-border); border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(9, 30, 66, .18); padding: 8px; display: flex; flex-direction: column; gap: 2px;
-}
-.tp-design-menu__item {
-  display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px;
-  border: 0; border-radius: 6px; background: transparent; cursor: pointer; color: var(--tp5-text);
-  font: 600 13.5px Inter, -apple-system, sans-serif;
-}
-.tp-design-menu__item:hover { background: var(--tp5-neutral); }
-.tp-design-menu__item span { font-weight: 400; font-size: 12px; color: var(--tp5-text-subtlest); }
-.tp-design-menu__note { padding: 8px 12px 4px; font: 12px Inter, -apple-system, sans-serif; color: var(--tp5-text-subtlest); border-top: 1px solid var(--tp5-neutral); margin-top: 4px; }
-
 /* ── Shared components ───────────────────────────────────── */
 .tp5 .tp5-card { background: var(--tp5-surface); border: 1px solid var(--tp5-border); border-radius: var(--tp5-radius); }
 .tp5 .tp5-h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--tp5-text); }
@@ -166,7 +143,6 @@
 }
 .tp5 .tp5-todo:hover { background: var(--tp5-bg); }
 .tp5 .tp5-todo__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.tp5 .tp5-todo__more { align-self: flex-start; margin-top: 8px; }
 .tp5 .tp5-tile { flex: 0 0 auto; min-width: 32px; height: 32px; padding: 0 6px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; box-sizing: border-box; }
 .tp5 .tp5-tile--info { background: var(--tp5-info-bg); color: var(--tp5-info-text); }
 .tp5 .tp5-tile--warning { background: var(--tp5-warning-bg); color: var(--tp5-warning-text); }
@@ -206,22 +182,6 @@
 
 /* ── Repositorio (phase 2) ───────────────────────────────── */
 .tp5 .tp5-eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--tp5-text-subtle); }
-/* The eyebrow takes its own line above the folder title (the row wraps). */
-.tp5 .tp5-repo-eyebrow { flex-basis: 100%; }
-.tp5 .tp5-page-title { font-size: 22px !important; letter-spacing: -.01em; }
-/* Case list as one bordered table-like block instead of separate floating cards.
-   Only colours, spacing and borders change: drag-to-folder and selection keep working. */
-.tp5 .test-list {
-  gap: 0 !important; background: var(--tp5-surface); border: 1px solid var(--tp5-border); border-radius: var(--tp5-radius);
-  overflow-x: hidden;
-}
-.tp5 .test-list .modern-test-card {
-  border: 0; border-bottom: 1px solid var(--tp5-divider); border-radius: 0; padding: 0.6rem 1rem; box-shadow: none;
-}
-.tp5 .test-list .modern-test-card:last-child { border-bottom: 0; }
-.tp5 .test-list .modern-test-card:hover { background: var(--tp5-bg); box-shadow: none; border-color: var(--tp5-divider); }
-.tp5 .test-list .modern-test-card.selected { background: var(--tp5-info-bg); box-shadow: inset 3px 0 0 var(--tp5-primary); }
-.tp5 .test-list .modern-test-card.dragging { border: 1.5px dashed var(--tp5-liverpool-pink) !important; }
 
 /* ── Ejecución: sync menu and "Ambiente no disponible" (phase 4) ── */
 .tp5 .tp5-btn--sm { height: 30px; padding: 0 10px; font-size: 12.5px; }
@@ -231,19 +191,6 @@
 .tp5 .tp5-btn--danger-subtle:hover { background: var(--tp5-danger-border); }
 .tp5 .tp5-btn:disabled { opacity: .6; cursor: not-allowed; }
 .tp5 .tp5-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
-.tp5 .tp5-dot--ok { background: var(--tp5-success); }
-.tp5 .tp5-dot--bad { background: var(--tp5-danger); }
-
-.tp5 .tp5-downtime { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 0; }
-.tp5 .tp5-downtime__row { display: flex; align-items: center; gap: 12px; }
-.tp5 .tp5-downtime__row .tp5-btn { margin-left: auto; }
-.tp5 .tp5-downtime__ok, .tp5 .tp5-downtime__title { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--tp5-text-subtle); }
-.tp5 .tp5-downtime__title { color: var(--tp5-danger-text); font-weight: 600; }
-.tp5 .tp5-downtime__event {
-  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 14px;
-  background: var(--tp5-danger-bg); border: 1px solid var(--tp5-danger-border); border-left: 4px solid var(--tp5-danger); border-radius: 8px;
-}
-.tp5 .tp5-downtime__what { display: flex; flex-direction: column; gap: 2px; flex: 1 1 260px; min-width: 0; font-size: 13.5px; }
 
 /* Sync actions grouped in a menu (5.0). In classic the wrapper is display: contents. */
 .tp5 .tp5-menu { position: relative; display: inline-flex; }
@@ -265,14 +212,6 @@
 .tp5 .tp5-field select, .tp5 .tp5-field input[type="text"] { height: 36px; padding: 0 10px; border: 1px solid var(--tp5-border); border-radius: var(--tp5-radius-sm); font: 14px var(--tp5-font); color: var(--tp5-text); background: var(--tp5-surface); }
 .tp5 .tp5-field select:focus, .tp5 .tp5-field input[type="text"]:focus { outline: 2px solid var(--tp5-primary-border); border-color: var(--tp5-primary); }
 .tp5 .tp5-radio { display: flex; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; }
-
-/* ── Planeación: Salud del ciclo (phase 3) ───────────────── */
-.tp5 .tp5-health { padding: 18px 22px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
-.tp5 .tp5-health .tp5-section__head { margin-bottom: 0; flex-wrap: wrap; }
-.tp5 .tp5-health__custom { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 10px 12px; background: var(--tp5-bg); border-radius: 8px; font-size: 13px; }
-.tp5 .tp5-health__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
-.tp5 .tp5-health__item { border: 1px solid var(--tp5-border); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
-.tp5 .tp5-health__value { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 
 /* ── Calidad: Preparación Go / No-Go (phase 5) ───────────── */
 .tp5 .tp5-gonogo { padding: 18px 22px; margin: 0 0 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -539,8 +478,6 @@
 .tp5 .tp5-sidecard { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
 .tp5 .tp5-btnrow { display: flex; gap: 8px; flex-wrap: wrap; }
 .tp5 .tp5-btnrow .tp5-chip { height: 32px; font-size: 13px; }
-.tp5 .tp5-evgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
-.tp5 .tp5-evthumb { height: 64px; border-radius: 8px; border: 1px solid var(--tp5-border); background: var(--tp5-neutral); color: var(--tp5-text-subtle); font: 12px var(--tp5-font); cursor: pointer; padding: 0 8px; display: flex; align-items: center; justify-content: center; min-width: 0; }
 .tp5 .tp5-bugrow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--tp5-danger-border); border-radius: 8px; background: var(--tp5-danger-bg); color: var(--tp5-text); font: 13.5px var(--tp5-font); cursor: pointer; text-align: left; }
 .tp5 .tp5-bugrow .tp5-mono { color: var(--tp5-danger-text); }
 .tp5 .tp5-bugrow .tp5-loz { margin-left: auto; }
@@ -768,20 +705,9 @@ button.tp5-folder__chev:hover { background: rgba(9, 30, 66, .08); }
 .tp5 .tp5-evview__pill { flex: 0 0 auto; max-width: 220px; border: 1px solid var(--tp5-border); background: var(--tp5-surface); border-radius: 999px; padding: 4px 12px; font: 12px var(--tp5-font); color: var(--tp5-text-subtle); cursor: pointer; }
 .tp5 .tp5-evview__pill.is-on { background: var(--tp5-primary); border-color: var(--tp5-primary); color: #FFFFFF; font-weight: 600; }
 
-/* Configuración 5.0: show only the active section (v4.48.2). Static rules because Forge's CSP
-   blocks inline <style> tags; the form carries data-active="<section id>". */
-.tp5 .tp5-settings__body:not([data-active="acceso"]) [data-tp5-sec="acceso"],
-.tp5 .tp5-settings__body:not([data-active="tipos"]) [data-tp5-sec="tipos"],
-.tp5 .tp5-settings__body:not([data-active="ambientes"]) [data-tp5-sec="ambientes"],
-.tp5 .tp5-settings__body:not([data-active="vista"]) [data-tp5-sec="vista"],
-.tp5 .tp5-settings__body:not([data-active="mantenimiento"]) [data-tp5-sec="mantenimiento"],
-.tp5 .tp5-settings__body:not([data-active="trazabilidad"]) [data-tp5-sec="trazabilidad"],
-.tp5 .tp5-settings__body:not([data-active="defectos"]) [data-tp5-sec="defectos"],
-.tp5 .tp5-settings__body:not([data-active="tableros"]) [data-tp5-sec="tableros"],
-.tp5 .tp5-settings__body:not([data-active="reportes"]) [data-tp5-sec="reportes"],
-.tp5 .tp5-settings__body:not([data-active="editores"]) [data-tp5-sec="editores"],
-.tp5 .tp5-settings__body:not([data-active="equipos"]) [data-tp5-sec="equipos"],
-.tp5 .tp5-settings__body:not([data-active="historial"]) [data-tp5-sec="historial"] { display: none !important; }
+/* Configuración 5.0: the reports block stays mounted and is shown only in its own section (v4.48.2).
+   Static rule because Forge's CSP blocks inline \3c style> tags; the form carries data-active. */
+.tp5 .tp5-settings__body:not([data-active="reportes"]) [data-tp5-sec="reportes"] { display: none !important; }
 
 /* Ejecución: status pills with their status color (v4.49.0) */
 .tp5 .tp5-pills > button { display: inline-flex; align-items: center; gap: 7px; }
@@ -854,11 +780,9 @@ button.tp5-folder__chev:hover { background: rgba(9, 30, 66, .08); }
 .tp5 .tp5-cfgteams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .tp5 .tp5-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--tp5-warning-bg); border: 1px solid var(--tp5-warning-border); font-size: 13px; }
 .tp5 .tp5-confirm > span { flex: 1 1 320px; }
-.tp5 .tp5-cfgdetails summary { cursor: pointer; font-size: 14px; }
 .tp5 .tp5-cfgchecks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .tp5 .tp5-cfgcheck { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; cursor: pointer; }
 .tp5 .tp5-cfgmono { flex: 1; min-width: 0; padding: 8px 10px; background: var(--tp5-bg); border-radius: 6px; font-size: 12px; }
-.tp5 .tp5-infobox--warn { background: var(--tp5-warning-bg); border-color: var(--tp5-warning-border); }
 @media (max-width: 900px) {
   .tp5 .tp5-cfgrow { grid-template-columns: 1fr; gap: 8px; }
   .tp5 .tp5-cfgteams, .tp5 .tp5-cfgadd { grid-template-columns: 1fr; }
@@ -1288,3 +1212,6 @@ html[data-color-mode='dark'] .tp5 .tp5-ws__status--success { color: #7EE2B8; }
 /* v6.3.8 — external evidence link form in the bug drawer. */
 .tp5 .tp5-buglink { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 .tp5 .tp5-buglink .tp5-input { flex: 1 1 200px; min-width: 0; height: 32px; }
+
+/* Defectos: which bugs are left out of the list for being environment incidents (v8.0.3) */
+.tp5 .tp5-excluded { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 10px; padding: 8px 12px; border: 1px solid var(--tp5-border); border-radius: 8px; background: var(--tp5-primary-subtle); font-size: 13px; color: var(--tp5-text); }

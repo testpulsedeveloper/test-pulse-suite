@@ -412,7 +412,7 @@ const V5_WIDE_RATIO = 0.62;
  * It maps onto the same positions the app already supports: Lateral and Amplio are the right
  * dock at two widths, Flotante is the centred window. Nothing new is stored.
  */
-function PanelDockSwitcherV5({ dockPosition, onChange }) {
+export default function PanelDockSwitcher({ dockPosition, onChange }) {
   const [dockWidth, setDockWidth] = usePanelDockWidth();
   const wideThreshold = (V5_LATERAL_PX + Math.round((typeof window !== 'undefined' ? window.innerWidth : 1440) * V5_WIDE_RATIO)) / 2;
   const active = dockPosition === 'center' ? 'float' : (dockPosition === 'right' ? (dockWidth > wideThreshold ? 'wide' : 'side') : null);
@@ -434,94 +434,5 @@ function PanelDockSwitcherV5({ dockPosition, onChange }) {
           title={m.title} onClick={() => pick(m.id)}>{m.label}</button>
       ))}
     </span>
-  );
-}
-
-export default function PanelDockSwitcher({ dockPosition, onChange }) {
-  // The 5.0 design is active when the app root carries the `tp5` class (see App.js).
-  const isV5 = typeof document !== 'undefined' && Boolean(document.querySelector('.app-container.tp5'));
-  if (isV5) return <PanelDockSwitcherV5 dockPosition={dockPosition} onChange={onChange} />;
-  const modes = [
-    {
-      id: 'left',
-      title: 'Acoplar como panel lateral izquierdo (permite interactuar con la lista a la derecha)',
-      label: 'Izq',
-      icon: (
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
-          <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
-          <rect x="2.5" y="3.5" width="4.5" height="9" rx="1" fill="currentColor" stroke="none" />
-        </svg>
-      )
-    },
-    {
-      id: 'center',
-      title: 'Mostrar como ventana flotante centrada',
-      label: 'Centro',
-      icon: (
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
-          <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
-          <rect x="4.2" y="4.5" width="7.6" height="7" rx="1" fill="currentColor" stroke="none" />
-        </svg>
-      )
-    },
-    {
-      id: 'right',
-      title: 'Acoplar como panel lateral derecho (permite interactuar con la lista a la izquierda)',
-      label: 'Der',
-      icon: (
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
-          <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
-          <rect x="9" y="3.5" width="4.5" height="9" rx="1" fill="currentColor" stroke="none" />
-        </svg>
-      )
-    }
-  ];
-
-  return (
-    <div
-      onClick={(e) => e.stopPropagation()}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        backgroundColor: '#F1F2F4',
-        border: '1px solid #DCDFE4',
-        borderRadius: '6px',
-        padding: '2px',
-        gap: '2px',
-        flexShrink: 0
-      }}
-      title="Posición del panel (se guarda automáticamente)"
-    >
-      {modes.map((m) => {
-        const active = dockPosition === m.id;
-        return (
-          <button
-            key={m.id}
-            type="button"
-            onClick={() => onChange(m.id)}
-            title={m.title}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              padding: '3px 7px',
-              borderRadius: '4px',
-              border: 'none',
-              backgroundColor: active ? '#FFFFFF' : 'transparent',
-              color: active ? '#0C66E4' : '#626F86',
-              boxShadow: active ? '0 1px 2px rgba(9, 30, 66, 0.16)' : 'none',
-              fontSize: '11px',
-              fontWeight: active ? 700 : 600,
-              cursor: 'pointer',
-              lineHeight: 1,
-              transition: 'all 0.15s ease'
-            }}
-          >
-            {m.icon}
-            <span>{m.label}</span>
-          </button>
-        );
-      })}
-    </div>
   );
 }

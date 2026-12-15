@@ -34,14 +34,12 @@ const openTicket = (ticket) => {
   router.open(target).catch(() => {});
 };
 
-export default function EnvDowntimeBar({ projectId, environments, cycle, addNotification, variant, formOpen: formOpenProp, onFormOpenChange, onOpenEventsChange, onCanReportChange }) {
+export default function EnvDowntimeBar({ projectId, environments, cycle, addNotification, formOpen: formOpenProp, onFormOpenChange, onOpenEventsChange, onCanReportChange }) {
   // v4.44.0: the 5.0 Ejecución header has its own "Ambiente no disponible" button, so the form
   // can be controlled from outside (formOpen / onFormOpenChange) and the bar shows the yellow
-  // banner of the design (variant="v5").
-  const isV5 = variant === 'v5';
+  // banner of the design.
   const [historyOpen, setHistoryOpen] = useState(false);
   const [events, setEvents] = useState([]);
-  const [loaded, setLoaded] = useState(false);
   // v7.4.0: only the QA team (and project admins) may report or close a downtime. The server
   // answers `canReport` with the list and checks again on every action; until it answers, the
   // buttons stay hidden.
@@ -63,8 +61,6 @@ export default function EnvDowntimeBar({ projectId, environments, cycle, addNoti
       if (onCanReportChange) onCanReportChange(allowed);
     } catch (_) {
       // A failed read just leaves the bar without reports; reporting still works.
-    } finally {
-      setLoaded(true);
     }
   }, [projectId]);
 
@@ -92,10 +88,6 @@ export default function EnvDowntimeBar({ projectId, environments, cycle, addNoti
   const selectedEnv = envList.find(e => e.id === (form.envId || defaultEnvId)) || null;
   const components = selectedEnv?.components || [];
 
-  const openForm = () => {
-    setForm({ envId: defaultEnvId, scope: 'all', component: '', ticket: '', note: '' });
-    setFormOpen(true);
-  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -191,8 +183,7 @@ export default function EnvDowntimeBar({ projectId, environments, cycle, addNoti
     </div>
   );
 
-  if (isV5) {
-    return (
+  return (
       <>
         {open.map(ev => (
           <div key={ev.id} className="tp5-downbanner" role="status">
@@ -220,51 +211,4 @@ export default function EnvDowntimeBar({ projectId, environments, cycle, addNoti
         {formModal}
       </>
     );
-  }
-
-  return (
-    <div className="tp5-downtime">
-      <div className="tp5-downtime__row">
-        {open.length === 0 ? (
-          <span className="tp5-downtime__ok">
-            <span className="tp5-dot tp5-dot--ok" aria-hidden="true" />
-            {loaded ? 'Sin reportes de ambiente no disponible' : 'Consultando ambientes…'}
-          </span>
-        ) : (
-          <span className="tp5-downtime__title">
-            <span className="tp5-dot tp5-dot--bad" aria-hidden="true" />
-            {open.length === 1 ? '1 ambiente no disponible' : `${open.length} reportes de ambiente no disponible`}
-          </span>
-        )}
-        {canReport
-          ? <button type="button" className="tp5-btn tp5-btn--danger-subtle" onClick={openForm} disabled={envList.length === 0}>
-            Ambiente no disponible
-          </button>
-          : loaded && <span className="tp5-subtle tp5-small">Solo el equipo de QA reporta ambientes no disponibles.</span>}
-      </div>
-
-      {open.map(ev => (
-        <div key={ev.id} className="tp5-downtime__event" role="status">
-          <span className="tp5-downtime__what">
-            <strong>{ev.envName}{ev.component ? ` · ${ev.component}` : ' · todo el ambiente'}</strong>
-            <span className="tp5-subtle tp5-small">Sin servicio desde hace {since(ev.startedAt)}{ev.note ? ` · ${ev.note}` : ''}</span>
-          </span>
-          {ev.ticket
-            ? <button type="button" className="tp5-link" onClick={() => openTicket(ev.ticket)}>Ticket {/^https:/i.test(ev.ticket) ? 'del incidente' : ev.ticket}</button>
-            : <span className="tp5-subtle tp5-small">Sin ticket</span>}
-          {canReport && (
-            <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" onClick={() => restore(ev.id)} disabled={busyId === ev.id}>
-              {busyId === ev.id ? 'Guardando…' : 'Marcar como restablecido'}
-            </button>
-          )}
-        </div>
-      ))}
-
-      {formOpen && (
-        <div className="tp5-modal-backdrop" role="presentation" onClick={() => !saving && setFormOpen(false)}>
-          {renderForm()}
-        </div>
-      )}
-    </div>
-  );
 }

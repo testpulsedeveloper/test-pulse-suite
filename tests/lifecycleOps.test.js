@@ -190,11 +190,7 @@ test('cycle dates travel with the cycle listing and the general timeline is a la
 });
 
 test('timeline bar states: done, late, in progress, pending', async () => {
-  // The component file is JSX; only its pure barState rule is evaluated here.
-  const source = read('static/hello-world/src/components/LifecycleTimeline.jsx');
-  const body = source.slice(source.indexOf('export const barState'), source.indexOf('const STATE_COLORS'));
-  // eslint-disable-next-line no-new-func
-  const barState = new Function(`${body.replace('export const barState', 'const barState')}; return barState;`)();
+  const { barState } = await import('../static/hello-world/src/utils/timelineRules.js');
   const today = Date.UTC(2026, 10, 17);
   const past = Date.UTC(2026, 10, 1);
   const future = Date.UTC(2026, 11, 1);
@@ -232,20 +228,17 @@ test('the Traceability sub-view and its project-wide load are gone', () => {
 });
 
 test('the timeline shows names, one colour per plan, and aligned rows', () => {
-  const timeline = read('static/hello-world/src/components/LifecycleTimeline.jsx');
-  assert.match(timeline, /export const planColor/);
+  const timeline = read('static/hello-world/src/components/LifecycleTimeline5.jsx');
+  assert.match(read('static/hello-world/src/utils/timelineRules.js'), /export const planColor/);
   // v4.51.1: indentation grows with the level (cycle under plan under initiative).
-  assert.match(timeline, /boxSizing: 'border-box', padding: `5px 8px 5px \$\{\(Number\(row\.level\) \|\| 0\) \* 18\}px`/);
+  assert.match(timeline, /const lvl = Number\(r\.level\) \|\| 0;/);
   const view = read('static/hello-world/src/views/LifecycleView.jsx');
   assert.match(view, /label: plan\.summary \|\| plan\.key/);
   assert.match(view, /label: cycle\.summary \|\| cycle\.key/);
 });
 
-test('a cycle whose start date passed without executions is late; running ones are on time (v4.28.2)', () => {
-  const source = read('static/hello-world/src/components/LifecycleTimeline.jsx');
-  const body = source.slice(source.indexOf('export const barState'), source.indexOf('const OUTLINES'));
-  // eslint-disable-next-line no-new-func
-  const barState = new Function(`${body.replace('export const barState', 'const barState')}; return barState;`)();
+test('a cycle whose start date passed without executions is late; running ones are on time (v4.28.2)', async () => {
+  const { barState } = await import('../static/hello-world/src/utils/timelineRules.js');
   const today = Date.UTC(2026, 10, 17);
   const startedAgo = Date.UTC(2026, 10, 10);
   const startsLater = Date.UTC(2026, 10, 25);
@@ -254,8 +247,8 @@ test('a cycle whose start date passed without executions is late; running ones a
   assert.equal(barState(none, endLater, today, startedAgo), 'late');
   assert.equal(barState(none, endLater, today, startsLater), 'pending');
   assert.equal(barState({ total: 5, passed: 1, failed: 0, blocked: 0 }, endLater, today, startedAgo), 'progress');
-  assert.match(source, /progress: '#1F845A'/);
-  assert.match(source, /outlineOffset: '-2px'/);
+  // A late bar is flagged in words, not only with a colour.
+  assert.match(read('static/hello-world/src/components/LifecycleTimeline5.jsx'), /late: \{ label: 'Atrasado'/);
 });
 
 // ── v4.29.0: out-of-cycle runs, undated rows, Lifecycle kept in memory ──────────────────────
@@ -270,9 +263,10 @@ test('runs removed from their cycle are not counted and states have clearer name
 });
 
 test('cycles without dates keep their row in the timeline', () => {
-  const timeline = read('static/hello-world/src/components/LifecycleTimeline.jsx');
-  assert.match(timeline, /\{dated\.map\(row => \{/);
-  assert.match(timeline, /Sin fechas en Planeación\{total > 0/);
+  const timeline = read('static/hello-world/src/components/LifecycleTimeline5.jsx');
+  // Every row is drawn unless the person hides the undated ones.
+  assert.match(timeline, /const visible = hideUndated \? prepared\.filter/);
+  assert.match(timeline, /'Sin fechas en Planeación'/);
 });
 
 test('Lifecycle stays mounted after the first visit and reloads only on demand', () => {

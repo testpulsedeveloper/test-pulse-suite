@@ -650,7 +650,6 @@ export default function ExecutionView5({ ctx, d }) {
               environments={availableEnvironments}
               cycle={{ ...selectedCycle, environment: envName }}
               addNotification={addNotification}
-              variant="v5"
               formOpen={downtimeFormOpen}
               onFormOpenChange={setDowntimeFormOpen}
               onOpenEventsChange={setOpenDowntime}

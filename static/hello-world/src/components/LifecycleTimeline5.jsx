@@ -1,7 +1,7 @@
 /**
  * LifecycleTimeline5.jsx — Gantt of "Ciclo de vida" in Test Pulse 5.0 (v4.52.0).
  *
- * Same rows as the classic LifecycleTimeline (initiative → plans → cycles), drawn as a real
+ * Rows initiative → plans → cycles, drawn as a real
  * Gantt chart:
  *   - a two-level date axis (months, then weeks or days) with a "Hoy" marker and weekends shaded;
  *   - zoom Semanas / Meses / Trimestre and a "Hoy" button that scrolls to today;
@@ -15,12 +15,12 @@
  * Plain HTML/CSS (classes in tp5.css): positions are pixels from the first day, so it scrolls
  * horizontally instead of squeezing months into the page width.
  *
- * Props: the same as LifecycleTimeline: rows, milestones, onOpen, emptyText — plus, v6.3.0,
+ * Props: rows, milestones, onOpen, emptyText — plus, v6.3.0,
  *   planFilter = { options: [{ value, label }], value: [planKey], onChange } to show only some
  *   Test Plans (the parent view decides which rows to pass; this only draws the control).
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { barState } from './LifecycleTimeline';
+import { barState } from '../utils/timelineRules';
 import Tp5ChipSelect from './Tp5ChipSelect';
 
 const DAY = 24 * 60 * 60 * 1000;

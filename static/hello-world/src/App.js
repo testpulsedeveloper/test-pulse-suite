@@ -34,7 +34,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.0.2'}`;
+const APP_VERSION = `v${packageJson.version || '8.0.3'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -3413,7 +3413,6 @@ Then el sistema valida la identidad.
           addNotification={addNotification}
           onClose={() => setTestCaseEditor(null)}
           onSaved={handleTestCaseSaved}
-          v5
         />
       </Suspense>
     );
