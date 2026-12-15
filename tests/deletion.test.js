@@ -32,7 +32,7 @@ test('backend: only NOT executed runs are deleted; executed runs are kept and fl
 });
 
 test('frontend: actions only with the permission, always behind a danger confirmation', () => {
-  assert.ok(app.includes('{selectedDesignTestIds.size > 0 && canDeleteIssues && !deleteProgress && ('), 'Design delete button gated by permission');
+  assert.ok(/\{canDeleteIssues && \(\s*<button[^>]*tp5-chip--danger" onClick=\{\(\) => handleDeleteTestCases/.test(app), 'Design delete button gated by permission');
   assert.ok(planning.includes('{canDeleteIssues && <button'), 'cycle delete button gated by permission');
   assert.ok(app.includes("{ danger: true, confirmLabel: 'Eliminar de Jira' }"));
   assert.ok(app.includes("{ danger: true, confirmLabel: 'Eliminar ciclo' }"));

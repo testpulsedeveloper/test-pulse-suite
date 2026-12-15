@@ -1,30 +1,12 @@
 /**
  * @file designFlagHome.test.js
- * @description Tests for the Test Pulse 5.0 design switch and the Inicio summary (v4.41.0).
+ * @description Tests for the Inicio summary (v4.41.0).
  * Run with: node --test tests/designFlagHome.test.js
  */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveNewDesign, isRollbackWindowOpen } from '../static/hello-world/src/utils/designFlag.js';
 import { buildHomeSummary, cycleHealth, isCycleDone } from '../static/hello-world/src/utils/homeSummary.js';
-
-const before = new Date(2026, 10, 28, 10); // Sat 28 Nov 2026
-const after = new Date(2026, 11, 15, 10);  // Tue 15 Dec 2026 (rollback window closed)
-
-test('v8.0.0: 5.0 is fixed — project switch and personal preference are ignored', () => {
-  for (const cfg of [null, {}, { newDesignEnabled: false }, { newDesignEnabled: true }]) {
-    for (const pref of [null, 'old', 'new']) {
-      assert.equal(resolveNewDesign(cfg, pref, before), true);
-      assert.equal(resolveNewDesign(cfg, pref, after), true);
-    }
-  }
-});
-
-test('rollback window includes 14 Dec and closes on 15 Dec', () => {
-  assert.equal(isRollbackWindowOpen(new Date(2026, 11, 14, 23, 59)), true);
-  assert.equal(isRollbackWindowOpen(after), false);
-});
 
 // Made-up cycles (no real data).
 const cyc = (id, status, meta, startDate, endDate) => ({ id, key: `TP-${id}`, summary: `Ciclo ${id}`, status, executionMeta: meta, schedule: startDate ? { startDate, endDate } : null });

@@ -186,7 +186,7 @@ test('cycle dates travel with the cycle listing and the general timeline is a la
   // The general timeline is requested only from the button, never on load.
   assert.match(view, /const toggleGeneralTimeline = async/);
   assert.equal((view.match(/invoke\('getLifecycleTimeline'/g) || []).length, 1);
-  assert.match(view, /renderInitiativeTimeline\(initiative, progress\)/);
+  assert.match(view, /<LifecycleTimeline5/);
 });
 
 test('timeline bar states: done, late, in progress, pending', async () => {
@@ -237,7 +237,7 @@ test('the timeline shows names, one colour per plan, and aligned rows', () => {
   // v4.51.1: indentation grows with the level (cycle under plan under initiative).
   assert.match(timeline, /boxSizing: 'border-box', padding: `5px 8px 5px \$\{\(Number\(row\.level\) \|\| 0\) \* 18\}px`/);
   const view = read('static/hello-world/src/views/LifecycleView.jsx');
-  assert.match(view, /label: plan\.summary \|\| key/);
+  assert.match(view, /label: plan\.summary \|\| plan\.key/);
   assert.match(view, /label: cycle\.summary \|\| cycle\.key/);
 });
 

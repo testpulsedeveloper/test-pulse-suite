@@ -1,18 +1,16 @@
 # Retiro del diseño anterior (vista clásica 4.x)
 
-**Estado (fase 2 hecha en v8.0.1, 2026-12-15):** Test Pulse 5.0 es el **único** diseño para todos los proyectos y
+**Estado (fase 3 hecha en v8.0.2, 2026-12-15):** Test Pulse 5.0 es el **único** diseño para todos los proyectos y
 todas las personas. Ya no existe forma de volver a la vista anterior:
 
-- `utils/designFlag.js`: `resolveNewDesign()` e `isProjectDesignOn()` devuelven siempre `true`;
-  se ignoran el interruptor del proyecto (`newDesignEnabled`) y la preferencia personal del navegador.
+- Se borró `utils/designFlag.js`; los nombres de las pestañas viven en `utils/tabLabels.js`.
 - Se quitó el menú «Diseño 5.0 / Volver a la vista anterior» de la barra superior.
 - En Configuración › Acceso y estado el interruptor se cambió por la etiqueta **FIJO**.
 - El resolver `setNewDesignEnabled` rechaza apagar el diseño (pestañas viejas aún podrían llamarlo).
 
-El código del diseño anterior **sigue en el repositorio pero ya no se ejecuta**. Este documento es
-el inventario para borrarlo por fases sin romper nada.
+Este documento es el inventario para borrar el código anterior por fases sin romper nada.
 
-## Cómo está armado hoy
+## Cómo estaba armado (v8.0.0, antes de borrar)
 
 Las vistas clásicas son también el "contenedor" de las 5.0: calculan estado y datos (hooks,
 filtros, paginación) y, si `ctx.newDesign`, devuelven la vista 5.0 pasándole ese estado en `d={...}`.
@@ -43,13 +41,17 @@ En total se espera retirar **~10 000–12 000 líneas** y reducir el bundle prin
    - Ejecución: enlace al comentario de Jira de donde salió un resultado automatizado.
    - Calidad: aviso «Fusible: suspender ciclo» por exceso de casos bloqueados (la 5.0 muestra el
      porcentaje y el límite de 10 %, sin ese aviso).
-3. **Fase 3 — App.js, LifecycleView y SettingsView:** reemplazar `newDesign` por `true` y
-   simplificar cada rama (`newDesign ? A : B` → `A`, `!newDesign && …` → nada). Quitar `TAB_LABELS.classic`.
-4. **Fase 4 — componentes y CSS:** quitar ramas `v5`/`newDesign` de componentes; borrar de
-   `index.css` las clases que ya nadie usa.
+3. **Fase 3 — hecha (v8.0.2):** `newDesign` ya no existe en el código. `App.js` pasó de 9 856 a
+   ~7 130 líneas, `LifecycleView` de 2 665 a ~2 480 y `SettingsView` de 4 516 a ~2 970. También se
+   quitaron los estados y funciones que nadie leía y una consulta (`getTestCaseDetails`) que se
+   hacía cada vez que se abría un caso del Repositorio sin usar la respuesta.
+4. **Fase 4 — componentes y CSS:** quitar ramas `v5` de componentes (`TestCaseEditor`, `LifecycleTeamsCard`,
+   `LifecycleEditorsCard`, `FolderHistoryCard`, `EnvDowntimeBar`…); borrar componentes sin uso
+   (`CycleHealthCard`, revisar `LifecycleTimeline`) y de `index.css` las clases que ya nadie usa.
 5. **Fase 5 — limpieza de datos:** `newDesignEnabled` en `testops-config` y la preferencia
    `tp_design_pref_v5` del navegador quedan sin efecto; se pueden dejar (no estorban) o borrar el
-   resolver `setNewDesignEnabled` cuando ya no haya pestañas viejas abiertas.
+   resolver `setNewDesignEnabled` (y `logDesignChoice`, `saveBulkMapping`, `getBulkMapping`…, que ya
+   ninguna pantalla llama) cuando ya no haya pestañas viejas abiertas.
 
 ## Riesgos y cómo cubrirlos
 

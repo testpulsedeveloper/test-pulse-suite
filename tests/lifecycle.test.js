@@ -198,7 +198,7 @@ test('only lifecycle editors can save, and only project admins manage the list (
   assert.match(body('saveLifecycleEditors', 'saveLifecycleInitiative'), /await requireProjectAdmin\(projectId, context\)/);
   assert.match(body('getLifecycle', 'getLifecycleEditors'), /canEditLifecycle\(projectId, context\)/);
   const view = read('static/hello-world/src/views/LifecycleView.jsx');
-  assert.match(view, /canEdit && !initiativeForm/);
+  assert.match(view, /canEdit && <button[^>]*onClick=\{\(\) => setInitiativeForm\(\{ name: ''/);
   assert.match(read('static/hello-world/src/views/SettingsView.jsx'), /<LifecycleEditorsCard /);
 });
 

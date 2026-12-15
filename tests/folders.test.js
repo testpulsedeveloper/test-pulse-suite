@@ -104,9 +104,10 @@ test('missing folders are reported', async () => {
 test('UI: no floating bar, selection actions inline, folders draggable', () => {
   const app = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/App.js'), 'utf8');
   assert.ok(!app.includes('className="batch-floating-bar"'), 'floating bar removed');
-  assert.ok(app.includes('{selectedDesignTestIds.size > 0 && canDeleteIssues && !deleteProgress && ('), 'delete action next to the selection counter');
-  assert.ok(app.includes("e.dataTransfer.setData('application/x-tp-folder', String(folder.id))"));
-  assert.ok(app.includes('handleMoveFolder(draggedFolderId, folder.id)') && app.includes('handleMoveFolder(draggedFolderId, null)'));
+  assert.ok(/\{canDeleteIssues && \(\s*<button[^>]*onClick=\{\(\) => handleDeleteTestCases/.test(app), 'delete action next to the selection counter');
+  assert.ok(app.includes('onDragStart={(e) => { setDraggedFolderId(f.id);'), 'folders can be dragged');
+  // Dropping on "Sin carpeta" (__ROOT__) takes the folder to the first level.
+  assert.ok(app.includes("handleMoveFolder(draggedFolderId, targetId === '__ROOT__' ? null : targetId)"));
 });
 
 // ── v4.35.0: a failed read must never be written back as "no folders" (CUQ, 2026-11-19) ─────
@@ -262,7 +263,7 @@ test('a version of another project cannot be restored', async () => {
 test('UI: Settings shows the folder history card', () => {
   const settings = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/views/SettingsView.jsx'), 'utf8');
   const qc = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/utils/queryClient.js'), 'utf8');
-  assert.ok(settings.includes('<FolderHistoryCard projectId={selectedProjectId}'));
+  assert.ok(settings.includes('<FolderHistoryCard v5 projectKey={projectKey} projectId={selectedProjectId}'));
   assert.ok(qc.includes("'restoreFolderVersion',"));
 });
 
@@ -270,7 +271,7 @@ test('UI: Design filters cases by reporter and can select every filtered case (v
   const app = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/App.js'), 'utf8');
   assert.ok(app.includes("const [designReporterFilter, setDesignReporterFilter] = useState('all');"));
   assert.ok(app.includes("designReporterFilter === 'all' || reporterOfCase(tc).id === designReporterFilter"), 'filter applied to the list');
-  assert.ok(app.includes('<option value="all">Informador: todos</option>'));
+  assert.ok(app.includes('value={designReporterFilter}'));
   assert.ok(app.includes('Seleccionar los {filteredTestCasesAll.length} filtrados'));
   // The reporter comes from data the case list already loads (no extra Jira calls).
   const fields = fs.readFileSync(path.join(ROOT_DIR, 'src/utils/customFieldConfig.js'), 'utf8');
@@ -282,8 +283,8 @@ test('UI: a folder lists only its own cases; badge counts direct cases (v4.38.0)
   const scope = app.slice(app.indexOf('const activeFolderScopedTestCases = useMemo('), app.indexOf('const activeFolderScopedTestCases = useMemo(') + 600);
   assert.ok(scope.includes('String(tc.folderId) === String(activeFolder)'), 'only cases filed directly in the folder');
   assert.ok(!scope.includes('getFolderDescendantIds'), 'subfolders are no longer mixed in');
-  assert.ok(app.includes(': getFolderDirectCount(folder.id);'), 'tree badge = direct cases');
-  assert.ok(app.includes('contando sus subcarpetas'), 'tooltip keeps the total with subfolders');
+  assert.ok(app.includes('getFolderDirectCount(f.id)}</span>'), 'tree badge = direct cases');
+  assert.ok(app.includes('con subcarpetas`}'), 'tooltip keeps the total with subfolders');
   assert.ok(app.includes('Esta carpeta no tiene casos propios'), 'hint when the cases live in subfolders');
 });
 

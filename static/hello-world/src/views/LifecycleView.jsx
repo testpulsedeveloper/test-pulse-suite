@@ -19,7 +19,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from '@forge/bridge';
 import TestPulseLoader from '../components/TestPulseLoader';
 // v4.26.0: Gantt-style timeline of plans, cycles and deliverable milestones.
-import LifecycleTimeline, { planColor } from '../components/LifecycleTimeline';
+import { planColor } from '../components/LifecycleTimeline';
 import LifecycleTimeline5 from '../components/LifecycleTimeline5';
 import { invoke, invalidateResolverCache, subscribeToMutations } from '../utils/queryClient';
 import { designTotals, designState, reportDocumentName } from '../utils/designTotals';
@@ -132,27 +132,6 @@ const sumRuns = (items) => {
   return totals;
 };
 
-/** Status of a phase, derived from its deliverables (or from Jira figures for automatic phases). */
-const phaseStatus = (initiative, phase, progress) => {
-  if (phase.id === 'build') {
-    // Nothing is known until the epics' figures have arrived (they load apart from the plans).
-    if (!progress?.epicsLoaded || !progress.cases) return 'pending';
-    return progress.stories > 0 && progress.storiesWithCases >= progress.stories ? 'delivered' : 'in_progress';
-  }
-  if (phase.id === 'execute') {
-    // v4.21.0: when Test Plans were added to the phase, their cycles decide the status;
-    // otherwise the executions found through the epics do.
-    const runs = planTotals(progress) || progress?.runs;
-    if (!runs || runs.total === 0) return 'pending';
-    const executed = runs.passed + runs.failed + runs.blocked;
-    if (executed === 0) return 'pending';
-    return runs.passed === runs.total ? 'delivered' : 'in_progress';
-  }
-  const list = deliverablesOf(initiative, phase.id);
-  if (list.length === 0) return 'pending';
-  if (list.every(d => d.status === 'delivered')) return 'delivered';
-  return list.some(d => d.status !== 'pending') ? 'in_progress' : 'pending';
-};
 
 const formatDateTime = (iso) => {
   if (!iso) return '';
@@ -599,13 +578,13 @@ const LifecycleView = ({ ctx }) => {
   const [arexPending, setArexPending] = useState([]);
   const [arexTick, setArexTick] = useState(0);
   useEffect(() => {
-    if (!ctx.newDesign || !isActive || !selectedProjectId) return undefined;
+    if (!isActive || !selectedProjectId) return undefined;
     let cancelled = false;
     invoke('getArexPending', { projectId: selectedProjectId })
       .then(res => { if (!cancelled) setArexPending(Array.isArray(res?.items) ? res.items : []); })
       .catch(() => { if (!cancelled) setArexPending([]); });
     return () => { cancelled = true; };
-  }, [ctx.newDesign, isActive, selectedProjectId, arexTick, ctx.arexSignal]);
+  }, [isActive, selectedProjectId, arexTick, ctx.arexSignal]);
   // v5.9.0 — backlog generated from reviewed documents: status per document ("initId:docId" →
   // { status: 'pending' | 'created', keys, count }) for the documents that have a source link.
   const [backlogById, setBacklogById] = useState({});
@@ -619,9 +598,8 @@ const LifecycleView = ({ ctx }) => {
   // v6.3.0: Test Plans shown in the timelines ([] = all): one list for the general timeline and
   // one per initiative.
   const [generalPlanFilter, setGeneralPlanFilter] = useState([]);
-  const [initPlanFilter, setInitPlanFilter] = useState({});
   useEffect(() => {
-    if (!ctx.newDesign || !isActive || !selectedProjectId) return undefined;
+    if (!isActive || !selectedProjectId) return undefined;
     let cancelled = false;
     (async () => {
       const next = {};
@@ -647,7 +625,7 @@ const LifecycleView = ({ ctx }) => {
       if (!cancelled) { setBacklogById(next); setRoundsById(rounds); }
     })();
     return () => { cancelled = true; };
-  }, [ctx.newDesign, isActive, selectedProjectId, initiatives, arexTick, ctx.arexSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isActive, selectedProjectId, initiatives, arexTick, ctx.arexSignal]); // eslint-disable-line react-hooks/exhaustive-deps
   const docRefOf = (initiative, d) => `TPDOC:${String(selectedProjectId)}:${initiative.id}:${d.id}`;
   // v5.13.0: upload the document file (text extracted in the browser; the file is not kept).
   const [uploadingDoc, setUploadingDoc] = useState('');
@@ -927,7 +905,7 @@ const LifecycleView = ({ ctx }) => {
    *  analysis was the document's findings report; what is left is the refinement against the
    *  Definition of Ready. The button removes the draft label in Jira. */
   const draftMark = (item) => {
-    if (!ctx.newDesign || !item?.draft) return null;
+    if (!item?.draft) return null;
     return (
       <span className="tp5-arexrow" style={{ flex: '0 0 auto' }}>
         <span className="tp5-loz tp5-loz--warning" title="Creado por AREX 5.0 desde un documento revisado (su análisis estático es el reporte de hallazgos). Falta refinarlo contra la Definición de Ready antes de generar casos.">BORRADOR · PENDIENTE DE REFINAMIENTO</span>
@@ -946,7 +924,7 @@ const LifecycleView = ({ ctx }) => {
 
   /** v5.10.0: result of the accepted static review of a story (label in Jira). */
   const AE_TONE = { 'Apta': 'success', 'Apta con observaciones': 'warning', 'No apta': 'danger' };
-  const aeMark = (item) => (ctx.newDesign && item?.ae
+  const aeMark = (item) => (item?.ae
     ? <span className={`tp5-loz tp5-loz--${AE_TONE[item.ae] || 'neutral'}`} style={{ flex: '0 0 auto' }} title="Resultado del análisis estático aceptado">AE: {String(item.ae).toUpperCase()}</span>
     : null);
 
@@ -968,11 +946,10 @@ const LifecycleView = ({ ctx }) => {
   };
 
   const arexActions = (key, isEpic, item, canSource = false) => {
-    if (!ctx.newDesign || !key) return null;
+    if (!key) return null;
     const k = String(key).toUpperCase();
     const pend = arexPending.filter(p => p.issueKey === k);
     const batch = pend.find(p => p.kind === 'cases');
-    const stat = pend.find(p => p.kind === 'static');
     const storiesProp = pend.find(p => p.kind === 'stories');
     const sug = pend.find(p => !['cases', 'static', 'stories'].includes(p.kind));
     const done = () => setArexTick(t => t + 1);
@@ -1026,8 +1003,8 @@ const LifecycleView = ({ ctx }) => {
   const [v5Menu, setV5Menu] = useState(false);
   // 5.0 shows one initiative at a time: open the first one when none is selected.
   useEffect(() => {
-    if (ctx.newDesign && !expandedId && initiatives.length > 0) setExpandedId(initiatives[0].id);
-  }, [ctx.newDesign, expandedId, initiatives]);
+    if (!expandedId && initiatives.length > 0) setExpandedId(initiatives[0].id);
+  }, [expandedId, initiatives]);
   const progressTokenRef = useRef({});                       // initiativeId → latest request of Jira figures
   const refreshedRef = useRef(new Set());                    // initiatives auto-refreshed in this visit
 
@@ -1356,21 +1333,6 @@ const LifecycleView = ({ ctx }) => {
 
   // ── Rendering helpers ──────────────────────────────────────────────────────────────────────
 
-  const renderStepper = (initiative, progress) => (
-    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${PHASES.length}, minmax(0, 1fr))`, gap: '6px' }}>
-      {PHASES.map(phase => {
-        const status = phaseStatus(initiative, phase, progress);
-        const color = status === 'delivered' ? '#1F845A' : status === 'in_progress' ? 'var(--jira-blue, #0C66E4)' : 'var(--jira-border, #DCDFE4)';
-        return (
-          <div key={phase.id} style={{ borderTop: `4px solid ${color}`, paddingTop: '6px', minWidth: 0 }}>
-            <div style={{ fontSize: '0.7rem', color: 'var(--jira-subtle, #626F86)', fontWeight: 600 }}>{phase.number} · {phase.subtitle}</div>
-            <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--jira-text, #172B4D)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{phase.title}</div>
-            <Lozenge status={status} />
-          </div>
-        );
-      })}
-    </div>
-  );
 
   const renderDeliverable = (initiative, phase, deliverable) => {
     const isEditing = editing && editing.initiativeId === initiative.id && editing.deliverable?.id === deliverable.id;
@@ -1808,7 +1770,7 @@ const LifecycleView = ({ ctx }) => {
           {draftMark(story)}
           {aeMark(story)}
           {/* v6.0.0: validation story of what the provider delivers (reception tests). */}
-          {ctx.newDesign && story.provider && <span className="tp5-loz tp5-loz--brand" style={{ flex: '0 0 auto' }} title="Historia de validación de lo que entrega el proveedor (pruebas de recepción en Liverpool); el proveedor lleva su desarrollo en su propio Jira">VALIDACIÓN PROVEEDOR</span>}
+          {story.provider && <span className="tp5-loz tp5-loz--brand" style={{ flex: '0 0 auto' }} title="Historia de validación de lo que entrega el proveedor (pruebas de recepción en Liverpool); el proveedor lleva su desarrollo en su propio Jira">VALIDACIÓN PROVEEDOR</span>}
           {arexActions(story.key, false, story)}
         </div>
       ));
@@ -1842,9 +1804,9 @@ const LifecycleView = ({ ctx }) => {
         <StateTag runs={item.runs || noRuns} />
         {draftMark(item)}
         {!isEpic && aeMark(item)}
-        {ctx.newDesign && !isEpic && item.provider && <span className="tp5-loz tp5-loz--brand" style={{ flex: '0 0 auto' }}>VALIDACIÓN PROVEEDOR</span>}
+        {!isEpic && item.provider && <span className="tp5-loz tp5-loz--brand" style={{ flex: '0 0 auto' }}>VALIDACIÓN PROVEEDOR</span>}
         {/* v6.0.0: an epic no functionality of 02 Diseñar points to (link it from there). */}
-        {ctx.newDesign && isEpic && !featuresOf(initiative).some(f => f.epicKey === item.key) && <span className="tp5-loz tp5-loz--warning" style={{ flex: '0 0 auto' }} title="Ninguna funcionalidad de 02 Diseñar tiene ligada esta épica: lígala con «Ligar existente» en su funcionalidad">SIN DOCUMENTO DE ORIGEN</span>}
+        {isEpic && !featuresOf(initiative).some(f => f.epicKey === item.key) && <span className="tp5-loz tp5-loz--warning" style={{ flex: '0 0 auto' }} title="Ninguna funcionalidad de 02 Diseñar tiene ligada esta épica: lígala con «Ligar existente» en su funcionalidad">SIN DOCUMENTO DE ORIGEN</span>}
         {arexActions(item.key, isEpic, item, true)}
         {canEdit && (
           <button type="button" style={{ ...styles.linkBtn, color: '#AE2A19' }} disabled={!!busy}
@@ -2036,7 +1998,7 @@ const LifecycleView = ({ ctx }) => {
         {/* v4.43.0 (5.0): 05 Liberar shows the Go / No-Go recommendation computed from the
             executions of phase 04 (its Test Plans' cycles, or the epics' executions). The bug
             criterion is left out here because Ciclo de vida doesn't load bugs; Calidad has it. */}
-        {ctx.newDesign && phase.id === 'release' && (() => {
+        {(phase.id === 'release') && (() => {
           const runs = planTotals(progress) || progress?.runs;
           if (!runs || !runs.total) return null;
           return (
@@ -2095,67 +2057,8 @@ const LifecycleView = ({ ctx }) => {
     </div>
   );
 
-  // v4.52.0: the 5.0 design draws the Gantt with LifecycleTimeline5 (same rows); classic keeps the old one.
-  const Timeline = ctx?.newDesign ? LifecycleTimeline5 : LifecycleTimeline;
 
-  /** Deliverables of an initiative that have a delivery date, as timeline milestones. */
-  const milestonesOf = (initiative, prefix = '') => PHASES.flatMap(phase => deliverablesOf(initiative, phase.id)
-    .filter(deliverable => deliverable.date)
-    .map(deliverable => ({ date: deliverable.date, label: `${prefix}${phase.number} ${phase.title}: ${deliverable.name}` })));
 
-  /**
-   * Timeline of one initiative (v4.26.0): a bar per Test Plan of phase 04 (its dates from
-   * Planning) with its cycles under it, and the deliverables with a date as milestones.
-   * It reuses the plans already loaded for phase 04, so it costs no extra request.
-   */
-  const renderInitiativeTimeline = (initiative, progress) => {
-    const closedKey = `${initiative.id}:timeline-closed`;
-    const open = !openRows[closedKey];
-    const planKeys = initiative.planKeys || [];
-    let body = null;
-    if (open) {
-      if (planKeys.length > 0 && !progress?.plansLoaded) {
-        body = <div style={styles.muted}>Consultando Jira…</div>;
-      } else {
-        const rows = [];
-        // v6.3.0: plan filter of this initiative ([] or plans no longer in it = all).
-        const wanted = (initPlanFilter[initiative.id] || []).filter(k => planKeys.includes(k));
-        const planOptions = planKeys.map(key => ({ value: key, label: ((progress?.plans || []).find(item => item.key === key) || {}).summary || key }));
-        // v4.28.0: only names are shown (the key stays in the link), and each plan, with its
-        // cycles, gets its own colour.
-        planKeys.forEach((key, index) => {
-          if (wanted.length && !wanted.includes(key)) return;
-          const plan = (progress?.plans || []).find(item => item.key === key) || { key, cycles: [] };
-          const color = planColor(index);
-          const cyclesOpen = Boolean(openRows[`${initiative.id}:tl:${key}`]);
-          const cycles = plan.cycles || [];
-          rows.push({
-            id: `plan:${key}`, label: plan.summary || key, start: plan.startDate, end: plan.endDate,
-            runs: plan.totals, href: `/browse/${key}`, color,
-            ...(cycles.length > 0 ? { open: cyclesOpen, onToggle: () => toggleRow(initiative.id, `tl:${key}`) } : {})
-          });
-          if (cyclesOpen) {
-            for (const cycle of cycles) {
-              rows.push({ id: `cycle:${cycle.key}`, label: cycle.summary || cycle.key, start: cycle.startDate, end: cycle.endDate, runs: cycle, href: `/browse/${cycle.key}`, level: 1, color });
-            }
-          }
-        });
-        body = (
-          <Timeline rows={rows} milestones={milestonesOf(initiative)} onOpen={openLink}
-            planFilter={{ options: planOptions, value: wanted, onChange: (next) => setInitPlanFilter(prev => ({ ...prev, [initiative.id]: next })) }}
-            emptyText="Sin fechas todavía. Agrega Test Plans en 04 Ejecutar (con fechas en Planeación) o fechas de entrega a los entregables." />
-        );
-      }
-    }
-    return (
-      <div style={{ marginTop: '14px' }}>
-        <button type="button" style={{ ...styles.linkBtn, fontWeight: 700 }} aria-expanded={open} onClick={() => toggleRow(initiative.id, 'timeline-closed')}>
-          {open ? '▾ Cronograma' : '▸ Cronograma'}
-        </button>
-        {open && <div style={{ marginTop: '6px' }}>{body}</div>}
-      </div>
-    );
-  };
 
   /** Opens/closes the general timeline; the first opening loads it (one request). */
   const toggleGeneralTimeline = async () => {
@@ -2236,7 +2139,7 @@ const LifecycleView = ({ ctx }) => {
         }
         for (const m of item.milestones || []) milestones.push({ date: m.date, label: `${item.name} · ${m.name}` });
       }
-      body = <Timeline rows={rows} milestones={milestones} onOpen={openLink}
+      body = <LifecycleTimeline5 rows={rows} milestones={milestones} onOpen={openLink}
         planFilter={{ options: planOptions, value: wanted, onChange: setGeneralPlanFilter }}
         emptyText="Ninguna iniciativa tiene todavía planes con fechas ni entregables con fecha." />;
     }
@@ -2251,46 +2154,6 @@ const LifecycleView = ({ ctx }) => {
     );
   };
 
-  const renderInitiative = (initiative) => {
-    const expanded = expandedId === initiative.id;
-    const progress = progressById[initiative.id];
-    return (
-      <div key={initiative.id} style={{ ...styles.card, padding: '14px 16px', marginBottom: '12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px', flexWrap: 'wrap' }}>
-          <button type="button" onClick={() => setExpandedId(expanded ? null : initiative.id)}
-            style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, textAlign: 'left', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-            aria-expanded={expanded}>
-            <span style={{ color: 'var(--jira-subtle, #626F86)' }}>{expanded ? '▾' : '▸'}</span>
-            <span style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--jira-text, #172B4D)' }}>{initiative.name}</span>
-          </button>
-          {/* v4.22.2: the epics are no longer listed here; they live in phase 03 "Construir". */}
-          <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: '12px' }}>
-            {canEdit && (
-              <button type="button" style={styles.linkBtn}
-                onClick={() => setInitiativeForm({ id: initiative.id, name: initiative.name, description: initiative.description || '' })}>
-                Editar iniciativa
-              </button>
-            )}
-            {isAdmin && confirmDeleteId !== initiative.id && (
-              <button type="button" style={{ ...styles.linkBtn, color: '#AE2A19' }} onClick={() => setConfirmDeleteId(initiative.id)}>Eliminar</button>
-            )}
-            {isAdmin && confirmDeleteId === initiative.id && (
-              <span style={{ fontSize: '0.8rem', color: '#AE2A19' }}>
-                ¿Eliminar la iniciativa y sus entregables registrados?{' '}
-                <button type="button" style={{ ...styles.linkBtn, color: '#AE2A19', fontWeight: 700 }} disabled={!!busy} onClick={() => handleDeleteInitiative(initiative.id)}>Sí, eliminar</button>
-                {' · '}
-                <button type="button" style={styles.linkBtn} onClick={() => setConfirmDeleteId(null)}>No</button>
-              </span>
-            )}
-          </span>
-        </div>
-        {initiative.description && <div style={{ ...styles.muted, marginBottom: '10px' }}>{initiative.description}</div>}
-        {renderStepper(initiative, progress)}
-        {expanded && renderInitiativeTimeline(initiative, progress)}
-        {expanded && <div style={{ marginTop: '14px' }}>{PHASES.map(phase => renderPhase(initiative, phase, progress))}</div>}
-      </div>
-    );
-  };
 
   // ─── 5.0 (v4.47.0): phase 02 "Diseñar" as in the approved board ───
   // Group switch + "Agregar funcionalidad", six counters, closed-findings bar, and a table of the
@@ -2394,8 +2257,8 @@ const LifecycleView = ({ ctx }) => {
               </div>
               <div className="tp5-docrow__actions">
                 {/* v6.0.0: work on the report (or create it from the template) without leaving Test Pulse. */}
-                {ctx.newDesign && <button type="button" className="tp5-btn tp5-btn--sm tp5-btn--primary" onClick={() => openWorkspace(initiative, d)}>{d.url ? 'Atender hallazgos' : 'Crear reporte desde la plantilla'}</button>}
-                {ctx.newDesign && (() => {
+                <button type="button" className="tp5-btn tp5-btn--sm tp5-btn--primary" onClick={() => openWorkspace(initiative, d)}>{d.url ? 'Atender hallazgos' : 'Crear reporte desde la plantilla'}</button>
+                {(() => {
                   // v5.11.1: static review in rounds also for an existing reviewed document.
                   const ref = docRefOf(initiative, d);
                   const r = roundsById[`${initiative.id}:${d.id}`];
@@ -2412,7 +2275,7 @@ const LifecycleView = ({ ctx }) => {
                     </span>
                   );
                 })()}
-                {ctx.newDesign && backlogControl(initiative, d)}
+                {backlogControl(initiative, d)}
                 {/* v5.19.2: open / read again / edit / remove live in the ⋯ menu. */}
                 {moreMenu(initiative, phase.id, d, { openUrl: d.url, openLabel: 'Abrir en Confluence', onReread: () => refreshFindings(initiative, d.id, false) })}
                 {busy === d.id && <span className="tp5-subtle tp5-small">Leyendo el reporte de Confluence…</span>}
@@ -2610,56 +2473,7 @@ const LifecycleView = ({ ctx }) => {
 
   if (loading) return <TestPulseLoader size={64} text="Cargando ciclo de vida..." />;
 
-  if (ctx.newDesign) return renderV5();
-
-  return (
-    // The app shell hides overflow, so this view scrolls by itself.
-    <div style={{ height: '100%', overflowY: 'auto', boxSizing: 'border-box' }}>
-    {/* v4.30.1: full width like the other modules (it used to stop at 1200px, centred). */}
-    <div style={{ padding: '16px 20px', width: '100%', boxSizing: 'border-box' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
-        <div>
-          <h2 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--jira-text, #172B4D)' }}>Ciclo de vida de QA</h2>
-          <div style={styles.muted}>Fases del marco de trabajo y entregables de cada iniciativa.</div>
-        </div>
-        {!canEdit && !loadError && (
-          <span style={{ ...styles.muted, marginLeft: 'auto' }} title="Un administrador del proyecto define quién edita en Configuración → Editores de Lifecycle.">
-            Solo lectura
-          </span>
-        )}
-        {/* v4.29.0: the tab is kept in memory, so fresh data is requested only from here. */}
-        <button type="button" className="btn-secondary" style={{ marginLeft: canEdit ? 'auto' : undefined }} onClick={reloadAll}
-          disabled={loading} title="Volver a leer iniciativas, cifras de Jira y cronograma">
-          ↻ Actualizar
-        </button>
-        {!loadError && initiatives.length > 0 && (
-          <button type="button" className="btn-secondary" onClick={toggleGeneralTimeline}>
-            {generalTimeline.open ? 'Ocultar cronograma general' : 'Cronograma general'}
-          </button>
-        )}
-        {canEdit && !initiativeForm && (
-          <button type="button" className="btn-primary"
-            onClick={() => setInitiativeForm({ name: '', description: '' })}>
-            + Nueva iniciativa
-          </button>
-        )}
-      </div>
-
-      {loadError && <div style={{ ...styles.card, padding: '12px', color: '#AE2A19', marginBottom: '12px' }}>No se pudo cargar el ciclo de vida: {loadError}</div>}
-      {initiativeForm && renderInitiativeForm()}
-      {renderGeneralTimeline()}
-
-      {!loadError && initiatives.length === 0 && !initiativeForm && (
-        <div style={{ ...styles.card, padding: '28px', textAlign: 'center' }}>
-          <div style={{ fontWeight: 700, color: 'var(--jira-text, #172B4D)', marginBottom: '4px' }}>Aún no hay iniciativas en este proyecto</div>
-          <div style={styles.muted}>Crea una iniciativa para registrar sus entregables desde la fase de planeación y Shift-Left.</div>
-        </div>
-      )}
-
-      {initiatives.map(renderInitiative)}
-    </div>
-    </div>
-  );
+  return renderV5();
 };
 
 export default LifecycleView;

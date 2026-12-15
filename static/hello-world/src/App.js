@@ -2,46 +2,26 @@ import { evidenceErrors } from './utils/evidenceRule'; // v7.10.0: evidence requ
 import React, { useEffect, useState, useRef, useMemo, useCallback, useDeferredValue, Suspense } from 'react';
 import { view, router, requestJira } from '@forge/bridge';
 import { CreateIssueModal } from '@forge/jira-bridge';
-import Lozenge from '@atlaskit/lozenge';
-import Badge from '@atlaskit/badge';
-import Button from '@atlaskit/button';
 import Spinner from '@atlaskit/spinner';
 import './index.css';
 // Test Pulse 5.0 visual system. Every rule is scoped under `.tp5`, so it only applies when the new design is on.
 import './tp5.css';
-import { readDesignPref, writeDesignPref, resolveNewDesign, isRollbackWindowOpen, isProjectDesignOn, TAB_LABELS, ROLLBACK_UNTIL } from './utils/designFlag';
+import { TAB_LABELS } from './utils/tabLabels';
 import TestPulseLoader from './components/TestPulseLoader';
 import TestPulseMark from './components/TestPulseMark';
-import { LIVERPOOL_LOGO_WHITE_ANIMATED_B64, LIVERPOOL_LOGO_WHITE_B64, LIVERPOOL_LOGO_PINK_B64 } from './assets/liverpool-logo-b64';
 import packageJson from '../package.json';
 import { generateQrSvg, generateQrDataUrl } from './utils/qrCodeGenerator';
-import {
-  generateUUID,
-  normalizeUiStatus,
-  REMOVED_WIDGET_TYPES,
-  DEFAULT_DASHBOARD_WIDGETS,
-  AVAILABLE_WIDGET_CATALOG,
-  formatAttachmentSize,
-  MX_HOLIDAYS_SET,
-  getBusinessHoursBetween,
-  formatBugCreatedDate,
-  formatBugAge
-} from './utils/constants';
+import { generateUUID, normalizeUiStatus } from './utils/constants';
 // v4.16.2: keeps the overall status a tester chooses when iterations change or Stop is pressed.
-import { calculateOverallStatus, resolveStatusAfterIterationChange, iterationChangeToSave } from './utils/executionStatus';
-import { textToAdf, sanitizeRenderedHtml, adfToHtml, fetchAttachmentBlobData } from './utils/adfUtils';
+import { resolveStatusAfterIterationChange, iterationChangeToSave } from './utils/executionStatus';
+import { textToAdf, adfToHtml, fetchAttachmentBlobData } from './utils/adfUtils';
 import {
-  RichTextEditor,
   SearchableSelect,
-  BugAttachmentImageCard,
   PdfDocumentPreview,
   NotificationProvider,
   useNotification,
   ConfirmModal,
-  TextInputModal,
-  AtlaskitStatusLozenge,
-  LIST_BATCH_SIZE,
-  LoadMoreSentinel
+  TextInputModal
 } from './components/CommonComponents';
 import { titleAdvice, TITLE_MAX } from './utils/titleRule';
 import { uploadFileToIssue } from './utils/jiraAttachments';
@@ -49,12 +29,12 @@ import { invoke, queryClient, clearPersistentCache, findFoldersBackup, discardFo
 import { buildCaseExportRows, toCsv, toXlsx, downloadFile, casesInFolders } from './utils/caseExport';
 import { extractEpicAndRequirement } from './utils/traceabilityHelpers';
 // v4.23.1: editing a Test Case directly in the side panel of Design.
-import { useTestCaseInlineEdit, EditableCaseTitle, EditableCaseDescription, EditableCaseDetailRich, EditableCaseProperties, EditLink } from './components/TestCaseInlineEdit';
+import { useTestCaseInlineEdit, EditableCaseTitle, EditableCaseDetailRich, EditableCaseProperties } from './components/TestCaseInlineEdit';
 import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResizeHandle, getDockSplitCssWidth, getDockOverlayStyle, getDockContainerStyle, DOCK_SPLIT_WIDTH } from './components/PanelDockSwitcher';
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.0.1'}`;
+const APP_VERSION = `v${packageJson.version || '8.0.2'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -108,7 +88,6 @@ function App() {
   const findTc = useCallback((idOrKey) => (idOrKey == null ? undefined : testCasesById.get(String(idOrKey))), [testCasesById]);
   const [activeFolder, setActiveFolder] = useState(null);
   const [expandedFolders, setExpandedFolders] = useState({});
-  const [isAllTestsExpanded, setIsAllTestsExpanded] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     try {
       const saved = parseInt(window.localStorage.getItem('tp_folder_sidebar_width'), 10);
@@ -202,18 +181,6 @@ function App() {
     return Array.from(byId.values());
   }, []);
 
-  const getCycleAuthoritativeCount = useCallback((cycle) => {
-    if (!cycle) return 0;
-    const cId = String(cycle.id);
-    const cached = perCycleCacheRef.current[cId];
-    if (cached && Array.isArray(cached)) {
-      return cached.length;
-    }
-    if (selectedCycle && String(selectedCycle.id) === cId && activeCycleIdRef.current === cId && cycleTests.length > 0) {
-      return cycleTests.length;
-    }
-    return cycle.testCount !== undefined ? cycle.testCount : (cycle.tests?.length || 0);
-  }, [selectedCycle, cycleTests.length]);
 
   const safeSetCycleTests = useCallback((newExecutionData, targetCycleId = null) => {
       const cId = targetCycleId ? String(targetCycleId) : (selectedCycle ? String(selectedCycle.id) : null);
@@ -294,7 +261,6 @@ function App() {
   const [planningFolder, setPlanningFolder] = useState('');
   const [planningPriority, setPlanningPriority] = useState('');
   const [planningExecutionType, setPlanningExecutionType] = useState('');
-  const [planningChecked, setPlanningChecked] = useState(new Set()); // multi-select for bulk delete
   const [selectedTestsForCycle, setSelectedTestsForCycle] = useState([]); // execution data for selected cycle
   const [expandedExecutionTest, setExpandedExecutionTest] = useState(null);
   const [executionTestDetails, setExecutionTestDetails] = useState({});
@@ -302,15 +268,12 @@ function App() {
   const [unlinkedBugs, setUnlinkedBugs] = useState([]);
   const [isAddingAll, setIsAddingAll] = useState(false);
   const [addingProgress, setAddingProgress] = useState({ current: 0, total: 0 });
-  const [previewImages, setPreviewImages] = useState({});
   const [previewModalData, setPreviewModalData] = useState(null);
   const [executiveReportModalOpen, setExecutiveReportModalOpen] = useState(false);
   const [executiveReportSubject, setExecutiveReportSubject] = useState('');
   const [executiveReportNotes, setExecutiveReportNotes] = useState('');
   const [executiveReportBuild, setExecutiveReportBuild] = useState('');
   const executiveReportContainerRef = useRef(null);
-  const [linkingBugTestId, setLinkingBugTestId] = useState(null); // id of test for which we show the bug-link input
-  const [bugKeyInput, setBugKeyInput] = useState('');
   const [executionStatusFilter, setExecutionStatusFilter] = useState('ALL');
   const [executionSearchQuery, setExecutionSearchQuery] = useState('');
   // v7.1.0: "Exportar" menu of the Repositorio header.
@@ -323,7 +286,6 @@ function App() {
   const [executionSortBy, setExecutionSortBy] = useState('none');
   const [executionCurrentPage, setExecutionCurrentPage] = useState(1);
   const [executionPageSize, setExecutionPageSize] = useState(20);
-  const [executionChecked, setExecutionChecked] = useState(new Set());
 
   // Tester / folder filters + folder grouping (Planning & Execution)
   const [execTesterFilter, setExecTesterFilter] = useState('ALL'); // 'ALL' | 'MINE' | 'UNASSIGNED' | accountId
@@ -359,44 +321,13 @@ function App() {
   const [reportLoading, setReportLoading] = useState(false);
   const [isRefreshingReport, setIsRefreshingReport] = useState(false);
   const [isHydratingReport, setIsHydratingReport] = useState(false);
-  const [hydrationProgress, setHydrationProgress] = useState({ loaded: 0, total: 0 });
   const hydrationSessionRef = useRef(0);
-  const [isFolderSidebarVisible, setIsFolderSidebarVisible] = useState(() => {
-    try {
-      return localStorage.getItem('tp_folders_sidebar_visible') !== 'false';
-    } catch (e) {
-      return true;
-    }
-  });
 
-  const toggleFolderSidebar = () => {
-    setIsFolderSidebarVisible(prev => {
-      const next = !prev;
-      try {
-        localStorage.setItem('tp_folders_sidebar_visible', String(next));
-      } catch (e) {}
-      return next;
-    });
-  };
   const [reportSelectedPlans, setReportSelectedPlans] = useState([]);
-  const [runsPlanDropdownOpen, setRunsPlanDropdownOpen] = useState(false);
-  const runsCycleCarouselRef = useRef(null);
-  const [bugResolutionTime, setBugResolutionTime] = useState(null);
   const [reportSelectedCycles, setReportSelectedCycles] = useState([]);
   const [reportSelectedVersions, setReportSelectedVersions] = useState([]);
-  const [selectedDashboardSeverityFilter, setSelectedDashboardSeverityFilter] = useState(null);
   const [executionTypeFieldId, setExecutionTypeFieldId] = useState(null);
-  const [resolutionStage, setResolutionStage] = useState('Nuevo a Abierto');
   const [dashboardSubView, setDashboardSubView] = useState('runs'); // 'runs' or 'bugs'
-  const [dashboardBugSearch, setDashboardBugSearch] = useState('');
-  const [dashboardCycleBugFilter, setDashboardCycleBugFilter] = useState('ALL'); // 'ALL', 'OPEN', 'CLOSED', 'BLOCKER'
-  const [dashboardGeneralBugSearch, setDashboardGeneralBugSearch] = useState('');
-  const [dashboardGeneralBugStatusTab, setDashboardGeneralBugStatusTab] = useState('ALL'); // 'ALL', 'OPEN', 'CLOSED'
-  const [showUnlinkedBugsModal, setShowUnlinkedBugsModal] = useState(false);
-  const [linkingUnlinkedBug, setLinkingUnlinkedBug] = useState(null);
-  const [targetCycleForBug, setTargetCycleForBug] = useState('');
-  const [targetTestForBug, setTargetTestForBug] = useState('');
-  const [isLinkingUnlinkedBugLoading, setIsLinkingUnlinkedBugLoading] = useState(false);
   
   // Modal State
   const [context, setContext] = useState(null);
@@ -431,8 +362,6 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTestCase?.id, descriptionReloadKey]);
 
-  const [testCaseDetails, setTestCaseDetails] = useState({ type: 'traditional', content: [] });
-  const [testCaseDetailsLoading, setTestCaseDetailsLoading] = useState(false);
   const [testCaseHistory, setTestCaseHistory] = useState([]);
   const [testCaseHistoryLoading, setTestCaseHistoryLoading] = useState(false);
   const [modalDetailTab, setModalDetailTab] = useState('details');
@@ -607,7 +536,6 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [localLoading, setLocalLoading] = useState(false);
   const [isFetchingTests, setIsFetchingTests] = useState(true);
-  const [isLoadingCycleTests, setIsLoadingCycleTests] = useState(false);
 
   // Project Context & Config State
   const [projects, setProjects] = useState([]);
@@ -623,22 +551,6 @@ function App() {
   const [projectConfig, setProjectConfig] = useState({ testCaseType: '', testCycleType: '', planIssueType: '', testRunType: 'Test Run', requirementIssueTypes: [], requirementLinkType: 'ANY', environments: [] });
   const [projectIssueTypes, setProjectIssueTypes] = useState([]);
 
-  // ─── Test Pulse 5.0 design switch (v4.41.0) ───
-  // `designPref` is the personal choice kept in this browser ('new', 'old' or null) and
-  // `projectConfig.newDesignEnabled` is the admin's project-wide switch. See utils/designFlag.js.
-  const [designPref, setDesignPref] = useState(() => readDesignPref());
-  const [designMenuOpen, setDesignMenuOpen] = useState(false);
-  const newDesign = resolveNewDesign(projectConfig, designPref);
-  // Visible tab names for the active design (tab ids never change).
-  const tabLabels = newDesign ? TAB_LABELS.v5 : TAB_LABELS.classic;
-  const changeDesignPref = (value) => {
-    // v5.0.0: who goes back to the classic view (and from which screen) tells us what still
-    // needs polishing before the classic view is retired. Ids only, never names.
-    if (selectedProjectId) invoke('logDesignChoice', { projectId: selectedProjectId, choice: value || 'default', tab: activeTab }).catch(() => {});
-    writeDesignPref(value);
-    setDesignPref(value);
-    setDesignMenuOpen(false);
-  };
   const [linkTypes, setLinkTypes] = useState([]);
   const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -672,8 +584,6 @@ function App() {
     }).filter(e => Boolean(e.name));
   }, [projectConfig?.environments, DEFAULT_EXECUTION_ENVIRONMENTS]);
 
-  const [newEnvName, setNewEnvName] = useState('');
-  const [newEnvDesc, setNewEnvDesc] = useState('');
   const [editingEnvId, setEditingEnvId] = useState(null);
   const [editingEnvName, setEditingEnvName] = useState('');
   const [editingEnvDesc, setEditingEnvDesc] = useState('');
@@ -733,20 +643,18 @@ function App() {
   // Circuit breaker — pauses background refreshes for 3 min when Jira rate-limits the app (429)
   // or is failing (502/503/504, timeouts). Automatic refreshes only add load while Jira struggles.
   const circuitBreakerUntilRef = useRef(null);
-  const [circuitBreakerActive, setCircuitBreakerActive] = useState(false);
 
   const tripCircuitBreaker = useCallback((reason = 'rate-limit', detail = '') => {
     if (circuitBreakerUntilRef.current && Date.now() < circuitBreakerUntilRef.current) return;
     // v6.1.2: when Jira limited the whole app (quota), refreshes wait 5 min, not 3.
     const pauseMs = reason === 'quota' ? 300_000 : 180_000;
     circuitBreakerUntilRef.current = Date.now() + pauseMs;
-    setCircuitBreakerActive(true);
     addNotification(reason === 'outage'
       ? { type: 'warning', title: '⏸ Jira no está respondiendo', description: 'Actualización automática pausada 3 min para no saturarlo.', duration: 10000 }
       : reason === 'quota'
         ? { type: 'warning', title: '⏸ Jira limitó a Test Pulse por exceso de uso', description: detail || 'Se reanuda solo en unos minutos; no hace falta recargar.', duration: 15000 }
         : { type: 'warning', title: '⏸ Rate limit detectado', description: 'Auto-refresh pausado 3 min.', duration: 10000 });
-    setTimeout(() => { circuitBreakerUntilRef.current = null; setCircuitBreakerActive(false); }, pauseMs);
+    setTimeout(() => { circuitBreakerUntilRef.current = null; }, pauseMs);
   }, [addNotification]);
 
   // Classifies an invoke() failure: 'rate-limit' (429), 'outage' (5xx, timeouts) or null.
@@ -770,176 +678,16 @@ function App() {
   // Priority: the current user's personal layout for this project (saved by non-admins in
   // their own browser) → the project's layout (saved by project admins / superusers in the
   // project configuration) → the default layout. A change in one project never affects another.
-  const PERSONAL_WIDGETS_STORAGE_PREFIX = 'testpulse_personal_widgets_';
-  const sanitizeDashboardWidgets = (list) => {
-    if (!Array.isArray(list)) return [];
-    const allowedTypes = new Set(AVAILABLE_WIDGET_CATALOG.map(c => c.type));
-    return list.filter(w => w && w.type && !REMOVED_WIDGET_TYPES.includes(w.type) && allowedTypes.has(w.type));
-  };
 
-  const [dashboardWidgets, setDashboardWidgets] = useState(DEFAULT_DASHBOARD_WIDGETS);
-  const [isCustomizingDashboard, setIsCustomizingDashboard] = useState(false);
-  const [showAddWidgetModal, setShowAddWidgetModal] = useState(false);
-  const [draggedWidgetIndex, setDraggedWidgetIndex] = useState(null);
 
-  // Resolve the dashboard layout for the selected project
-  useEffect(() => {
-    if (selectedProjectId) {
-      try {
-        const personalCached = localStorage.getItem(`${PERSONAL_WIDGETS_STORAGE_PREFIX}${selectedProjectId}`);
-        if (personalCached) {
-          const parsedPersonal = sanitizeDashboardWidgets(JSON.parse(personalCached));
-          if (parsedPersonal.length > 0) {
-            setDashboardWidgets(parsedPersonal);
-            return;
-          }
-        }
-      } catch (e) {}
-    }
 
-    const fromConfig = sanitizeDashboardWidgets(projectConfig?.dashboardWidgets);
-    if (fromConfig.length > 0) {
-      setDashboardWidgets(fromConfig);
-      return;
-    }
 
-    setDashboardWidgets(DEFAULT_DASHBOARD_WIDGETS);
-  }, [projectConfig?.dashboardWidgets, selectedProjectId]);
 
-  const handleSaveDashboardLayout = (newWidgets) => {
-    const sanitized = sanitizeDashboardWidgets(newWidgets);
-    const finalWidgets = sanitized.length > 0 ? sanitized : DEFAULT_DASHBOARD_WIDGETS;
-    setDashboardWidgets(finalWidgets);
-    if (!selectedProjectId) return;
-    const personalKey = `${PERSONAL_WIDGETS_STORAGE_PREFIX}${selectedProjectId}`;
 
-    if (!isAdmin) {
-      // Members customise only their own view of this project (stored in their browser).
-      try { localStorage.setItem(personalKey, JSON.stringify(finalWidgets)); } catch (e) {}
-      addNotification({
-        type: 'success',
-        title: 'Layout guardado',
-        description: 'Tu acomodo del dashboard se guardó solo para ti en este proyecto.'
-      });
-      return;
-    }
 
-    // Project admins / superusers save the layout for everyone in THIS project.
-    try { localStorage.removeItem(personalKey); } catch (e) {}
-    const updatedConf = { ...projectConfig, dashboardWidgets: finalWidgets };
-    setProjectConfig(updatedConf);
-    invoke('setConfig', { projectId: selectedProjectId, config: updatedConf }).catch((e) => {
-      addNotification({
-        type: 'error',
-        title: 'No se pudo guardar el layout del proyecto',
-        description: e?.message || String(e)
-      });
-    });
-  };
 
-  const handleDragStart = (e, index) => {
-    setDraggedWidgetIndex(index);
-    e.dataTransfer.effectAllowed = 'move';
-    try {
-      e.dataTransfer.setData('text/plain', String(index));
-    } catch (err) {}
-  };
 
-  const handleDragOver = (e) => {
-    e.preventDefault();
-    if (e.dataTransfer) {
-      e.dataTransfer.dropEffect = 'move';
-    }
-  };
 
-  const handleDrop = (e, targetIndex) => {
-    e.preventDefault();
-    if (draggedWidgetIndex === null || draggedWidgetIndex === targetIndex) {
-      setDraggedWidgetIndex(null);
-      return;
-    }
-    const updated = [...dashboardWidgets];
-    const [moved] = updated.splice(draggedWidgetIndex, 1);
-    updated.splice(targetIndex, 0, moved);
-    setDraggedWidgetIndex(null);
-    handleSaveDashboardLayout(updated);
-    addNotification({ type: 'info', title: 'Tablero Reorganizado', description: `Widget movido a la posición ${targetIndex + 1}`, duration: 2500 });
-  };
-
-  const handleMoveWidget = (index, direction) => {
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= dashboardWidgets.length) return;
-    const updated = [...dashboardWidgets];
-    const temp = updated[index];
-    updated[index] = updated[targetIndex];
-    updated[targetIndex] = temp;
-    handleSaveDashboardLayout(updated);
-  };
-
-  const handleToggleWidgetWidth = (widgetId) => {
-    const updated = dashboardWidgets.map(w => {
-      if (w.id === widgetId || w.type === widgetId) {
-        return { ...w, width: w.width === 'full' ? 'half' : 'full' };
-      }
-      return w;
-    });
-    handleSaveDashboardLayout(updated);
-  };
-
-  const handleRemoveWidget = (widgetId) => {
-    const widgetToRemove = dashboardWidgets.find(w => w.id === widgetId || w.type === widgetId);
-    const updated = dashboardWidgets.filter(w => w.id !== widgetId && w.type !== widgetId);
-    handleSaveDashboardLayout(updated);
-    addNotification({
-      type: 'info',
-      title: 'Widget Ocultado',
-      description: `"${widgetToRemove?.title || widgetId}" quitado del tablero. Puedes volver a agregarlo desde "+ Agregar Widget".`,
-      duration: 3500
-    });
-  };
-
-  const handleRemoveWidgetByType = (type) => {
-    const updated = dashboardWidgets.filter(w => w.type !== type);
-    handleSaveDashboardLayout(updated);
-  };
-
-  const handleAddWidget = (widgetType) => {
-    const catalogItem = AVAILABLE_WIDGET_CATALOG.find(c => c.type === widgetType);
-    if (!catalogItem) return;
-    
-    if (dashboardWidgets.some(w => w.type === widgetType)) {
-      addNotification({ type: 'warning', title: 'Widget ya presente', description: `El widget "${catalogItem.title}" ya está en tu tablero.`, duration: 3000 });
-      return;
-    }
-
-    const newWidget = {
-      id: `w_${widgetType}_${Date.now()}`,
-      type: widgetType,
-      title: catalogItem.title,
-      width: catalogItem.defaultWidth || 'half',
-      visible: true
-    };
-
-    const updated = [...dashboardWidgets, newWidget];
-    handleSaveDashboardLayout(updated);
-    addNotification({
-      type: 'success',
-      title: 'Widget Agregado',
-      description: `"${catalogItem.title}" añadido exitosamente al Dashboard.`,
-      duration: 3000
-    });
-  };
-
-  const handleResetDashboardLayout = () => {
-    showConfirm(
-      'Restablecer diseño predeterminado',
-      '¿Deseas volver a la distribución original de widgets del Dashboard?',
-      () => {
-        handleSaveDashboardLayout(DEFAULT_DASHBOARD_WIDGETS);
-        addNotification({ type: 'success', title: 'Diseño Restablecido', description: 'Se ha restaurado el diseño original de widgets.', duration: 3000 });
-      }
-    );
-  };
 
   // Keyboard shortcut handler for Cmd+K / Ctrl+K
   useEffect(() => {
@@ -967,9 +715,7 @@ function App() {
   const [bulkFieldSchema, setBulkFieldSchema] = useState({});    // { fieldId: { ...schema } }
   const [bulkTargetFolder, setBulkTargetFolder] = useState('');  // '' = All Tests
   const [jiraFields, setJiraFields] = useState([]);              // campos Jira escribibles
-  const [bulkMappingLoaded, setBulkMappingLoaded] = useState(false);
   // Allowlist
-  const [allowedProjects, setAllowedProjects] = useState(null);  // null = todos permitidos
   const [isProjectAllowed, setIsProjectAllowed] = useState(true);
 
   // ── Admin: re-sync Test Runs from current Test Case ──
@@ -986,16 +732,6 @@ function App() {
     }
   }, [activeTab, isAdmin, snapshotFieldMap]);
 
-  const handleResyncCycleRuns = () => {
-    if (!resyncCycleId || resyncRunning) return;
-    const cycle = testCycles.find(c => String(c.id) === String(resyncCycleId));
-    showConfirm(
-      'Actualizar Test Runs',
-      `Se actualizarán los Test Runs del ciclo ${cycle?.key || ''} con el contenido actual de sus Test Cases. El snapshot anterior se guarda para auditoría; estados y evidencias no se modifican.`,
-      () => runResyncCycleRuns(cycle),
-      { confirmLabel: 'Actualizar' }
-    );
-  };
 
   /**
    * v4.51.0 — "Actualizar ejecuciones desde los casos" from a cycle in Planeación 5.0.
@@ -1465,115 +1201,9 @@ function App() {
     }
   };
 
-  const handleOpenBulkPanel = async () => {
-    setShowBulkUpload(true);
-    if (!bulkMappingLoaded) {
-      const projectId = selectedProjectId || context?.extension?.project?.id;
-      if (projectId) {
-        // Primero intentamos recuperar del LocalStorage por si Jira falla
-        try {
-          const localStr = localStorage.getItem(`bulkMapping_${projectId}`);
-          if (localStr) {
-            const localConf = JSON.parse(localStr);
-            if (localConf.mapping) setBulkFieldMapping(localConf.mapping);
-            if (localConf.folderId) setBulkTargetFolder(localConf.folderId);
-          }
-        } catch (e) { console.warn("localStorage error", e); }
-        
-        const config = await invoke('getBulkMapping', { projectId });
-        if (config && Object.keys(config.mapping || {}).length > 0) {
-          if (config.mapping) setBulkFieldMapping(config.mapping);
-          if (config.folderId) setBulkTargetFolder(config.folderId);
-        }
-        
-        // Fetch project-specific field schema for validation
-        const testCaseType = projectConfig?.testCaseType || 'Test Case';
-        const schemaFields = await invoke('getProjectIssueTypeFields', { projectId, issueTypeName: testCaseType });
-        if (schemaFields && !schemaFields._isError && Object.keys(schemaFields).length > 0) {
-          setBulkFieldSchema(schemaFields);
-          
-          // Usar los campos específicos del proyecto en lugar de los globales
-          const excluded = ['project', 'issuetype', 'summary', 'description', 'status', 'resolution', 'created', 'updated', 'attachment', 'issuelinks', 'subtasks'];
-          const fieldsArray = Object.keys(schemaFields)
-            .filter(key => !excluded.includes(key))
-            .map(key => ({ id: key, name: schemaFields[key].name }));
-            
-          setJiraFields(fieldsArray);
-                } else {
-          // Fallback if createmeta fails
-          const fields = await invoke('getFields');
-          if (fields && Array.isArray(fields)) {
-            if (fields.length === 0) {
-              setJiraFields([{ id: 'debug-empty', name: 'Error: API devolvió 0 campos' }]);
-            } else {
-              const excluded = ['id', 'key', 'project', 'issuetype', 'summary', 'description', 'status', 'resolution', 'created', 'updated'];
-              const filtered = fields.filter(f => !excluded.includes(f.id));
-              if (filtered.length === 0) {
-                setJiraFields([{ id: 'debug-filtered', name: `Error: Todos los ${fields.length} campos fueron filtrados` }]);
-              } else {
-                setJiraFields(filtered);
-                // BUILD bulkFieldSchema from getFields!
-                const schemaDict = {};
-                filtered.forEach(f => { schemaDict[f.id] = f; });
-                setBulkFieldSchema(schemaDict);
-              }
-            }
-          } else {
-            console.warn("getFields no devolvió un array válido. Error:", fields);
-            setJiraFields([{ id: 'debug-error', name: `Error: ${JSON.stringify(fields)}` }]);
-          }
-        }
-      } // <- this closes if (projectId)
-      setBulkMappingLoaded(true);
-    }
-  };
 
-  const handleSaveBulkConfig = async () => {
-    const projectId = selectedProjectId || context?.extension?.project?.id;
-    if (!projectId) return;
-    
-    // Guardar siempre en LocalStorage (rápido y no requiere permisos de Jira)
-    try {
-      localStorage.setItem(`bulkMapping_${projectId}`, JSON.stringify({ mapping: bulkFieldMapping, folderId: bulkTargetFolder }));
-    } catch (e) {
-      console.warn("localStorage save error:", e);
-    }
 
-    // Intentar guardar en Jira User Properties (puede fallar si el admin no ha concedido permisos)
-    await invoke('saveBulkMapping', { projectId, mapping: bulkFieldMapping, folderId: bulkTargetFolder });
-    addNotification({ type: 'success', title: 'Configuración de mapeo guardada' });
-  };
 
-  const handleExportMapping = () => {
-    const config = { mapping: bulkFieldMapping, folderId: bulkTargetFolder };
-    const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `testpulse_mapping_${selectedProjectId || 'default'}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
-
-  const handleImportMapping = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const config = JSON.parse(event.target.result);
-        if (config.mapping) setBulkFieldMapping(config.mapping);
-        if (config.folderId) setBulkTargetFolder(config.folderId);
-        addNotification({ type: 'success', title: 'Mapeo importado correctamente' });
-      } catch (err) {
-        addNotification({ type: 'error', title: 'Error al leer el archivo', description: 'Asegúrate de que sea un JSON válido generado por Test Pulse.' });
-      }
-      e.target.value = '';
-    };
-    reader.readAsText(file);
-  };
 
   useEffect(() => {
     if (view && view.theme && view.theme.enable) {
@@ -1611,7 +1241,8 @@ function App() {
   // Preload execution summaries for cycles of the active Plan without triggering 429 bursts:
   // Cycles that already carry preloaded executionMeta from getTestCycles require 0 extra JQL calls.
   // Any legacy cycle missing executionMeta is fetched in small batches of 2 with 150ms spacing.
-  const [planCyclesSummary, setPlanCyclesSummary] = useState({});
+  // v8.0.2: the results go to perCycleCacheRef (a cycle opens at once); nothing on screen reads
+  // them from a state, so there is none (each update used to redraw the whole app).
   useEffect(() => {
     if (activeTab !== 'execution' || !testCycles || testCycles.length === 0) return;
     let cancelled = false;
@@ -1627,31 +1258,16 @@ function App() {
     if (targetCycles.length === 0) return;
 
     (async () => {
-      const nextMap = {};
-      const missingCycles = [];
-      for (const c of targetCycles) {
-        const cid = String(c.id);
-        const cached = perCycleCacheRef.current[cid] || perCycleCacheRef.current[c.id];
-        if (Array.isArray(cached) && cached.length > 0) {
-          nextMap[cid] = cached;
-        } else if (c.executionMeta && typeof c.executionMeta.total === 'number') {
-          // Already has preloaded execution-meta from getTestCycles -> 0 extra JQL calls needed
-          if (Array.isArray(c.tests) && c.tests.length > 0) nextMap[cid] = c.tests;
-          else if (Array.isArray(c.execution) && c.execution.length > 0) nextMap[cid] = c.execution;
-        } else {
-          missingCycles.push(c);
-        }
-      }
-
-      if (!cancelled && Object.keys(nextMap).length > 0) {
-        setPlanCyclesSummary(prev => ({ ...prev, ...nextMap }));
-      }
+      const missingCycles = targetCycles.filter(c => {
+        const cached = perCycleCacheRef.current[String(c.id)] || perCycleCacheRef.current[c.id];
+        if (Array.isArray(cached) && cached.length > 0) return false;
+        return !(c.executionMeta && typeof c.executionMeta.total === 'number');
+      });
 
       // Fetch at most 2 legacy cycles at a time with 150ms spacing, respecting the 429 circuit breaker
       for (let i = 0; i < missingCycles.length; i += 2) {
         if (cancelled || isCircuitBroken()) break;
         const batch = missingCycles.slice(i, i + 2);
-        const batchMap = {};
         await Promise.all(
           batch.map(async (c) => {
             const cid = String(c.id);
@@ -1661,19 +1277,12 @@ function App() {
               const summary = await invoke('getCycleExecutionSummary', { cycleId: c.id, writeMeta: true });
               if (Array.isArray(summary)) {
                 perCycleCacheRef.current[cid] = summary;
-                batchMap[cid] = summary;
-              } else {
-                batchMap[cid] = c.tests || c.execution || [];
               }
             } catch (err) {
               tripOnOverload(err);
-              batchMap[cid] = c.tests || c.execution || [];
             }
           })
         );
-        if (!cancelled && Object.keys(batchMap).length > 0) {
-          setPlanCyclesSummary(prev => ({ ...prev, ...batchMap }));
-        }
         if (i + 2 < missingCycles.length && !cancelled) {
           await new Promise(r => setTimeout(r, 150));
         }
@@ -2249,17 +1858,7 @@ Then el sistema valida la identidad.
                 Test <span style={{ color: '#6554C0' }}>Pulse</span>
               </span>
               {/* 5.0 (v4.46.0): the design shows just "Test Pulse" next to the icon. */}
-              {!newDesign && (
-                <span className="ads-lozenge ads-lozenge-purple" style={{ borderRadius: '9999px', padding: '1px 6px', fontSize: '9px' }}>
-                  SUITE
-                </span>
-              )}
             </div>
-            {!newDesign && (
-              <span style={{ fontSize: '10px', color: 'var(--jira-subtle, #626F86)', fontWeight: 500, lineHeight: 1 }}>
-                Automated &amp; Manual QA Engine for Forge
-              </span>
-            )}
           </div>
         </div>
 
@@ -2306,16 +1905,14 @@ Then el sistema valida la identidad.
           {/* Navigation Tabs with Badges & Indicators */}
           <div className="nav-tabs" style={{ marginLeft: '1rem', flex: 1, overflowX: 'auto', overflowY: 'hidden', scrollbarWidth: 'none', msOverflowStyle: 'none', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '0.25rem', height: '100%' }}>
             {/* Inicio (5.0 only): first tab, the landing screen of the new design. */}
-            {newDesign && (
-              <button
+            <button
                 className={`nav-tab ${activeTab === 'home' ? 'active' : ''}`}
                 onClick={() => setActiveTab('home')}
                 style={{ display: 'inline-flex', alignItems: 'center', position: 'relative', padding: '0 0.85rem', height: '100%', border: 'none', background: 'none', cursor: 'pointer', fontWeight: activeTab === 'home' ? 700 : 500, color: activeTab === 'home' ? 'var(--jira-blue, #0C66E4)' : 'var(--jira-subtle, #626F86)', fontSize: '0.88rem' }}
               >
-                <span>{tabLabels.home}</span>
+                <span>{TAB_LABELS.home}</span>
                 {activeTab === 'home' && <div className="tab-indicator" />}
               </button>
-            )}
             <button 
               className={`nav-tab ${activeTab === 'design' ? 'active' : ''}`} 
               onClick={() => setActiveTab('design')}
@@ -2334,7 +1931,7 @@ Then el sistema valida la identidad.
                 fontSize: '0.88rem'
               }}
             >
-              <span>{tabLabels.design}</span>
+              <span>{TAB_LABELS.design}</span>
               <span className={`ads-lozenge ${activeTab === 'design' ? 'ads-lozenge-brand' : 'ads-lozenge-subtle'}`} style={{ fontSize: '10px' }}>
                 {isFetchingTests && testCases.length === 0 ? '...' : testCases.length}
               </span>
@@ -2359,7 +1956,7 @@ Then el sistema valida la identidad.
                 fontSize: '0.88rem'
               }}
             >
-              <span>{tabLabels.planning}</span>
+              <span>{TAB_LABELS.planning}</span>
               <span className={`ads-lozenge ${activeTab === 'planning' ? 'ads-lozenge-brand' : 'ads-lozenge-subtle'}`} style={{ fontSize: '10px' }}>
                 {testCycles.length}
               </span>
@@ -2384,7 +1981,7 @@ Then el sistema valida la identidad.
                 fontSize: '0.88rem'
               }}
             >
-              <span>{tabLabels.execution}</span>
+              <span>{TAB_LABELS.execution}</span>
               <span className="live-dot" title="Ejecución en vivo" />
               {activeTab === 'execution' && <div className="tab-indicator" />}
             </button>
@@ -2407,7 +2004,7 @@ Then el sistema valida la identidad.
                 fontSize: '0.88rem'
               }}
             >
-              <span>{tabLabels.reports}</span>
+              <span>{TAB_LABELS.reports}</span>
               {activeTab === 'reports' && <div className="tab-indicator" />}
             </button>
 
@@ -2431,7 +2028,7 @@ Then el sistema valida la identidad.
                 fontSize: '0.88rem'
               }}
             >
-              <span>{tabLabels.lifecycle}</span>
+              <span>{TAB_LABELS.lifecycle}</span>
               {activeTab === 'lifecycle' && <div className="tab-indicator" />}
             </button>
 
@@ -2464,51 +2061,6 @@ Then el sistema valida la identidad.
 
           {/* Nav Actions: Search Cmd+K & Refresh */}
           <div className="nav-actions" style={{ display: 'flex', gap: '0.6rem', marginLeft: 'auto', alignItems: 'center', flexShrink: 0 }}>
-            {/* Design menu (v4.41.0): try Test Pulse 5.0, or go back to the classic view while
-                the two-week window is open. Admins also get a shortcut to the project switch. */}
-            {(() => {
-              // v8.0.0: 5.0 is the only design; there is no menu to switch views any more.
-              return null;
-              // eslint-disable-next-line no-unreachable
-              const projectOn = isProjectDesignOn(projectConfig);
-              return (
-                <div className="tp-design-menu">
-                  <button
-                    type="button"
-                    className={`tp-design-menu__btn ${newDesign ? 'tp-design-menu__btn--new' : ''}`}
-                    aria-haspopup="menu"
-                    aria-expanded={designMenuOpen}
-                    onClick={() => setDesignMenuOpen(o => !o)}
-                    title="Diseño de Test Pulse"
-                  >
-                    {newDesign ? 'Diseño 5.0' : 'Nuevo diseño'}
-                    <svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                  </button>
-                  {designMenuOpen && (
-                    <div className="tp-design-menu__panel" role="menu" onMouseLeave={() => setDesignMenuOpen(false)}>
-                      {newDesign ? (
-                        <button type="button" role="menuitem" className="tp-design-menu__item" onClick={() => { changeDesignPref(projectOn ? 'old' : null); if (activeTab === 'home') setActiveTab('design'); }}>
-                          Volver a la vista anterior
-                          <span>{projectOn ? `Disponible hasta el 14 de diciembre de 2026. Tus datos son los mismos en las dos vistas.` : 'Deja de probar el diseño 5.0 en este navegador.'}</span>
-                        </button>
-                      ) : (
-                        <button type="button" role="menuitem" className="tp-design-menu__item" onClick={() => { changeDesignPref(projectOn ? null : 'new'); setActiveTab('home'); }}>
-                          {projectOn ? 'Usar el diseño 5.0' : 'Probar nuevo diseño'}
-                          <span>Mismas funciones y datos, con la navegación e Inicio de Test Pulse 5.0. Puedes regresar cuando quieras.</span>
-                        </button>
-                      )}
-                      {isAdmin && (
-                        <button type="button" role="menuitem" className="tp-design-menu__item" onClick={() => { setDesignMenuOpen(false); setActiveTab('config'); }}>
-                          Interruptor del proyecto
-                          <span>{projectOn ? 'El diseño 5.0 está activo para todo el proyecto.' : 'El diseño 5.0 está apagado para el proyecto.'} Se cambia en Configuración.</span>
-                        </button>
-                      )}
-                      <div className="tp-design-menu__note">La preferencia se guarda solo en este navegador.</div>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
             {/* Quick Search input */}
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center', width: '220px' }}>
               <span style={{ position: 'absolute', left: '8px', pointerEvents: 'none', display: 'flex', alignItems: 'center', color: '#626F86' }}>
@@ -2520,7 +2072,7 @@ Then el sistema valida la identidad.
               <input 
                 ref={searchInputRef}
                 type="text" 
-                placeholder={newDesign ? "Buscar casos, ciclos, bugs…" : "Buscar Test..."}
+                placeholder="Buscar casos, ciclos, bugs…"
                 title="Presiona Cmd+K o Ctrl+K para buscar"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -3214,7 +2766,7 @@ Then el sistema valida la identidad.
   // flotante e historial": key + type, view switcher, title, story · epic · folder, and the
   // tabs "Detalle y pasos" / "Historial de ejecuciones · N".
   const renderRepo5CasePanel = ({ isAuto, priority, creatorName, currentFolder, testLevel, modalEpicReq }) => {
-    const close = () => { setSelectedTestCase(null); setTestCaseDetails({ type: 'traditional', content: [] }); setTestCaseHistory([]); };
+    const close = () => { setSelectedTestCase(null); setTestCaseHistory([]); };
     const isFloat = dockPosition === 'center';
     const histCount = testCaseHistory.length;
     return (
@@ -3358,19 +2910,16 @@ Then el sistema valida la identidad.
   const [repo5FloatPos, setRepo5FloatPos] = useState(() => ({ x: Math.max(8, Math.round((window.innerWidth - Math.min(1360, window.innerWidth * 0.96)) / 2)), y: 32 }));
 
   // 5.0 wraps the same layout with the full-width page header of the design.
-  const renderDesignTab = () => (newDesign
-    ? <div className="tp5-repo">{renderRepo5Header()}{renderDesignLayout()}</div>
-    : renderDesignLayout());
+  const renderDesignTab = () => (<div className="tp5-repo">{renderRepo5Header()}{renderDesignLayout()}</div>);
 
   const renderDesignLayout = () => (
     <div className="tab-layout">
       {/* 5.0: folder panel of the approved design. */}
-      {newDesign && renderRepo5Folders()}
+      {renderRepo5Folders()}
       {/* v5.5.2: divider of the folder panel. Drag it (or focus it and use ← →) to make the panel
           wider and read long folder names; double click goes back to the default width. The
           width is remembered in this browser (same preference as the classic view). */}
-      {newDesign && (
-        <div
+      <div
           className={`tp5-folders__resizer${isResizing ? ' is-active' : ''}`}
           role="separator"
           aria-orientation="vertical"
@@ -3398,516 +2947,8 @@ Then el sistema valida la identidad.
             try { window.localStorage.setItem('tp_folder_sidebar_width', String(next)); } catch (_) {}
           }}
         />
-      )}
       {/* Sidebar Navigation (Folders) */}
-      {!newDesign && isFolderSidebarVisible && (
-        <>
-          <aside className="sidebar glass" style={{ width: sidebarWidth, flexShrink: 0 }}>
-            {/* Modern Folders & Suites Header */}
-            <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid var(--jira-border, #DCDFE4)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--jira-subtle, #626F86)', letterSpacing: '0.05em', textTransform: 'uppercase' }}>{newDesign ? 'Carpetas' : 'Folders & Suites'}</span>
-                <span className="ads-lozenge ads-lozenge-subtle" style={{ borderRadius: '9999px', fontSize: '10px' }}>{folders.length + 1}</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <button 
-                  onClick={() => {
-                    const nextState = !isAllTestsExpanded;
-                    setIsAllTestsExpanded(nextState);
-                    const nextExp = {};
-                    folders.forEach(f => { nextExp[f.id] = nextState; });
-                    setExpandedFolders(nextExp);
-                  }} 
-                  title="Expandir / Contraer todo"
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '3px', borderRadius: '4px', color: 'var(--jira-subtle, #626F86)' }}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="8 9 12 5 16 9"></polyline>
-                    <polyline points="16 15 12 19 8 15"></polyline>
-                  </svg>
-                </button>
-                <button
-                  onClick={toggleFolderSidebar}
-                  title="Ocultar panel de carpetas (Sidebar)"
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    padding: '3px',
-                    borderRadius: '4px',
-                    color: 'var(--jira-subtle, #626F86)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
-                  }}
-                  onMouseEnter={e => e.currentTarget.style.backgroundColor = 'var(--jira-bg-subtle, #F1F2F4)'}
-                  onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                    <line x1="9" y1="3" x2="9" y2="21" />
-                    <path d="M15 15l-3-3 3-3" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-        {/* Quick Folder Filter */}
-        <div style={{ padding: '0.5rem 0.75rem', borderBottom: '1px solid var(--jira-bg-subtle, #F1F2F4)' }}>
-          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8590A2" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ position: 'absolute', left: '8px', pointerEvents: 'none' }}>
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input 
-              type="text"
-              placeholder="Filtrar carpetas..."
-              value={folderSearchQuery}
-              onChange={e => setFolderSearchQuery(e.target.value)}
-              style={{
-                width: '100%',
-                fontSize: '0.75rem',
-                padding: '0.3rem 0.5rem 0.3rem 24px',
-                borderRadius: '4px',
-                border: '1px solid transparent',
-                background: 'var(--jira-bg-subtle, #F1F2F4)',
-                color: 'var(--jira-text, #172B4D)',
-                outline: 'none'
-              }}
-              onFocus={e => { e.target.style.background = '#FFFFFF'; e.target.style.borderColor = 'var(--jira-blue, #0C66E4)'; }}
-              onBlur={e => { e.target.style.background = 'var(--jira-bg-subtle, #F1F2F4)'; e.target.style.borderColor = 'transparent'; }}
-            />
-          </div>
-        </div>
-
-        {/* v4.35.0: restore notice (project admins only). */}
-        {foldersBackup && (
-          <div style={{ margin: '0.5rem', padding: '0.6rem', borderRadius: '4px', background: '#FFF7D6', border: '1px solid #F5CD47', fontSize: '0.75rem', color: '#172B4D' }}>
-            <div style={{ fontWeight: 700, marginBottom: '4px' }}>Hay {foldersBackup.missing} {foldersBackup.missing === 1 ? 'carpeta' : 'carpetas'} que ya no están guardadas</div>
-            <div style={{ marginBottom: '6px' }}>
-              Este navegador tiene una copia del {new Date(foldersBackup.savedAt).toLocaleString('es-MX')} con:{' '}
-              {(() => {
-                const current = new Set(folders.map(f => String(f.id)));
-                const names = foldersBackup.folders.filter(f => !current.has(String(f.id))).map(f => f.name);
-                return `${names.slice(0, 6).join(', ')}${names.length > 6 ? ` y ${names.length - 6} más` : ''}.`;
-              })()}
-              {' '}Restaurar solo agrega las que faltan; no cambia ni quita las actuales.
-            </div>
-            <div style={{ display: 'flex', gap: '6px' }}>
-              <button type="button" className="btn-primary" style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }} disabled={restoringFolders} onClick={handleRestoreFolders}>
-                {restoringFolders ? 'Restaurando…' : 'Restaurar carpetas'}
-              </button>
-              <button type="button" className="btn-secondary" style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }} disabled={restoringFolders} onClick={handleDiscardFoldersBackup}>
-                Descartar
-              </button>
-            </div>
-          </div>
-        )}
-        <div id="folderTreeList" style={{ padding: '0.5rem', margin: 0, overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '12px' }}>
-          {(() => {
-            const rootCount = isFetchingTests && testCases.length === 0
-              ? '...'
-              : testCases.filter(t => !t.folderId || !existingFolderIdSet.has(t.folderId)).length;
-            const isRootActive = activeFolder === null;
-            const isRootDragOver = dragOverFolderId === '__ROOT__';
-            return (
-              <div
-                data-folder-id="__ROOT__"
-                className={`folder-tree-row ${isRootActive ? 'active' : ''} ${isRootDragOver ? 'drag-over' : ''}`}
-                onClick={() => setActiveFolder(null)}
-                onDragEnter={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (dragOverFolderId !== '__ROOT__') setDragOverFolderId('__ROOT__');
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  e.dataTransfer.dropEffect = 'move';
-                  if (dragOverFolderId !== '__ROOT__') setDragOverFolderId('__ROOT__');
-                }}
-                onDragLeave={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (e.currentTarget.contains(e.relatedTarget)) return;
-                  if (dragOverFolderId === '__ROOT__') setDragOverFolderId(null);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setDragOverFolderId(null);
-                  if (draggedFolderId) {
-                    handleMoveFolder(draggedFolderId, null);
-                    setDraggedFolderId(null);
-                    return;
-                  }
-                  let idsToMove = draggedDesignTestIds;
-                  try {
-                    const dataStr = e.dataTransfer.getData('application/json') || e.dataTransfer.getData('text/plain') || e.dataTransfer.getData('text');
-                    if (dataStr) {
-                      const parsed = JSON.parse(dataStr);
-                      if (parsed?.testIds?.length) idsToMove = parsed.testIds;
-                    }
-                  } catch (err) {}
-                  if (idsToMove && idsToMove.length > 0) {
-                    handleBatchLinkTestsToFolder(idsToMove, null, 'Sin Carpeta (Raíz)');
-                    setSelectedDesignTestIds(new Set());
-                    setDraggedDesignTestIds(null);
-                  }
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); setIsAllTestsExpanded(prev => !prev); }}
-                    style={{
-                      padding: '2px',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      color: isRootActive ? '#0C66E4' : '#626F86',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0
-                    }}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d={isAllTestsExpanded ? "M19 9l-7 7-7-7" : "M9 5l7 7-7 7"} />
-                    </svg>
-                  </button>
-                  <svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor" style={{ color: isRootActive ? '#0C66E4' : '#F59E0B', flexShrink: 0 }}>
-                    <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
-                  </svg>
-                  <span style={{ fontWeight: 600, color: isRootDragOver ? '#E1007A' : (isRootActive ? '#0C66E4' : '#172B4D'), overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {isRootDragOver ? '⚡ Soltar aquí (Sin Carpeta)' : 'Sin Carpeta'}
-                  </span>
-                </div>
-                {isRootActive ? (
-                  <span style={{ backgroundColor: '#0C66E4', color: '#FFFFFF', fontSize: '10px', fontWeight: 700, borderRadius: '9999px', padding: '1px 7px', lineHeight: '16px', flexShrink: 0 }}>
-                    {rootCount}
-                  </span>
-                ) : rootCount === 0 ? (
-                  <span style={{ fontSize: '10px', color: '#8590A2', fontWeight: 500, padding: '0 4px', flexShrink: 0 }}>
-                    0
-                  </span>
-                ) : (
-                  <span style={{ backgroundColor: '#F1F2F4', color: '#44546F', fontSize: '10px', fontWeight: 700, borderRadius: '9999px', padding: '2px 8px', lineHeight: '14px', flexShrink: 0 }}>
-                    {rootCount}
-                  </span>
-                )}
-              </div>
-            );
-          })()}
-
-          {isAllTestsExpanded && (() => {
-            const q = (folderSearchQuery || '').trim().toLowerCase();
-            const folderMatchesSearch = (fId) => {
-              if (!q) return true;
-              const desc = getFolderDescendantIds(fId);
-              return folders.some(f => desc.has(f.id) && (f.name || '').toLowerCase().includes(q));
-            };
-
-            const renderTree = (parentId = null) => {
-              const children = folders
-                .filter(f => (f.parentId || null) === parentId)
-                .filter(f => folderMatchesSearch(f.id));
-              if (children.length === 0) return null;
-
-              const hasDirectActiveChild = children.some(f => f.id === activeFolder);
-
-              return (
-                <div
-                  style={{
-                    position: 'relative',
-                    marginLeft: '12px',
-                    paddingLeft: '10px',
-                    borderLeft: hasDirectActiveChild ? '1px solid rgba(12, 102, 228, 0.3)' : '1px solid #DCDFE4',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '2px',
-                    marginTop: '2px'
-                  }}
-                >
-                  {children.map(folder => {
-                    const hasChildren = folders.some(f => f.parentId === folder.id && folderMatchesSearch(f.id));
-                    const isExpanded = q ? true : (expandedFolders[folder.id] !== false);
-                    const isActive = activeFolder === folder.id;
-                    const isDragTarget = dragOverFolderId === folder.id;
-                    // v4.38.0: the badge counts the cases filed directly in this folder (what opening
-                    // it shows); the tooltip adds the total including subfolders.
-                    const folderCount = isFetchingTests && testCases.length === 0 ? '...' : getFolderDirectCount(folder.id);
-                    const folderTotalCount = isFetchingTests && testCases.length === 0 ? null : getFolderTotalCount(folder.id);
-                    const folderCountTitle = folderTotalCount !== null && folderTotalCount !== folderCount
-                      ? `${folderCount} en esta carpeta · ${folderTotalCount} contando sus subcarpetas`
-                      : `${folderCount} en esta carpeta`;
-
-                    return (
-                      <div key={folder.id} style={{ display: 'flex', flexDirection: 'column' }}>
-                        <div
-                          data-folder-id={folder.id}
-                          className={`folder-tree-row ${isActive ? 'active' : ''} ${isDragTarget ? 'drag-over' : ''}`}
-                          onClick={() => setActiveFolder(folder.id)}
-                          draggable
-                          title="Arrastra la carpeta para moverla con sus subcarpetas y casos"
-                          onDragStart={(e) => {
-                            e.stopPropagation();
-                            setDraggedFolderId(folder.id);
-                            e.dataTransfer.effectAllowed = 'move';
-                            try { e.dataTransfer.setData('application/x-tp-folder', String(folder.id)); } catch (_) {}
-                          }}
-                          onDragEnd={() => { setDraggedFolderId(null); setDragOverFolderId(null); }}
-                          onDragEnter={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            if (dragOverFolderId !== folder.id) setDragOverFolderId(folder.id);
-                          }}
-                          onDragOver={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            e.dataTransfer.dropEffect = 'move';
-                            if (dragOverFolderId !== folder.id) setDragOverFolderId(folder.id);
-                          }}
-                          onDragLeave={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            if (e.currentTarget.contains(e.relatedTarget)) return;
-                            if (dragOverFolderId === folder.id) setDragOverFolderId(null);
-                          }}
-                          onDrop={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setDragOverFolderId(null);
-                            if (draggedFolderId) {
-                              if (String(draggedFolderId) !== String(folder.id)) handleMoveFolder(draggedFolderId, folder.id);
-                              setDraggedFolderId(null);
-                              return;
-                            }
-                            let idsToMove = draggedDesignTestIds;
-                            try {
-                              const dataStr = e.dataTransfer.getData('application/json') || e.dataTransfer.getData('text/plain') || e.dataTransfer.getData('text');
-                              if (dataStr) {
-                                const parsed = JSON.parse(dataStr);
-                                if (parsed?.testIds?.length) idsToMove = parsed.testIds;
-                              }
-                            } catch (err) {}
-                            if (idsToMove && idsToMove.length > 0) {
-                              handleBatchLinkTestsToFolder(idsToMove, folder.id, `"${folder.name}"`);
-                              setSelectedDesignTestIds(new Set());
-                              setDraggedDesignTestIds(null);
-                            }
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
-                            {hasChildren && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setExpandedFolders(prev => ({ ...prev, [folder.id]: !isExpanded }));
-                                }}
-                                style={{
-                                  padding: '2px',
-                                  background: 'none',
-                                  border: 'none',
-                                  cursor: 'pointer',
-                                  color: isActive ? '#0C66E4' : '#626F86',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  flexShrink: 0
-                                }}
-                              >
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                  <path d={isExpanded ? "M19 9l-7 7-7-7" : "M9 5l7 7-7 7"} />
-                                </svg>
-                              </button>
-                            )}
-                            <svg
-                              width="14"
-                              height="14"
-                              viewBox="0 0 20 20"
-                              fill="currentColor"
-                              style={{ color: isActive ? '#0C66E4' : '#F59E0B', flexShrink: 0 }}
-                            >
-                              <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
-                            </svg>
-                            <span
-                              style={{
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                                fontWeight: isDragTarget ? 700 : (isActive ? 600 : (hasChildren ? 500 : 400)),
-                                color: isDragTarget ? '#E1007A' : (isActive ? '#0C66E4' : '#172B4D')
-                              }}
-                              title={folder.name}
-                            >
-                              {isDragTarget ? `⚡ Soltar en "${folder.name}"` : folder.name}
-                            </span>
-                          </div>
-
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                            <div className="folder-tree-actions">
-                              <button
-                                type="button"
-                                className="folder-tree-action-btn"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleCreateFolder(folder.id);
-                                  setExpandedFolders(prev => ({ ...prev, [folder.id]: true }));
-                                }}
-                                title="Añadir subcarpeta"
-                              >
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-                              </button>
-                              <button
-                                type="button"
-                                className="folder-tree-action-btn"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleUpdateFolder(folder.id, folder.name);
-                                }}
-                                title="Editar carpeta"
-                              >
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-                              </button>
-                              {isAdmin && (
-                                <button
-                                  type="button"
-                                  className="folder-tree-action-btn"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleDeleteFolder(folder.id, folder.name);
-                                  }}
-                                  title="Eliminar carpeta"
-                                  style={{ color: '#CA3521' }}
-                                >
-                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-                                </button>
-                              )}
-                            </div>
-
-                            {isActive ? (
-                              <span title={folderCountTitle} style={{ backgroundColor: '#0C66E4', color: '#FFFFFF', fontSize: '10px', fontWeight: 700, borderRadius: '9999px', padding: '1px 7px', lineHeight: '16px' }}>
-                                {folderCount}
-                              </span>
-                            ) : folderCount === 0 ? (
-                              <span title={folderCountTitle} style={{ fontSize: '10px', color: '#8590A2', fontWeight: 500, padding: '0 4px' }}>
-                                0
-                              </span>
-                            ) : (
-                              <span title={folderCountTitle} style={{ backgroundColor: '#F1F2F4', color: '#44546F', fontSize: '10px', fontWeight: 600, borderRadius: '9999px', padding: '2px 7px', lineHeight: '14px' }}>
-                                {folderCount}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {hasChildren && isExpanded && renderTree(folder.id)}
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            };
-            return renderTree(null);
-          })()}
-        </div>
-        <div style={{ padding: '0.75rem', borderTop: '1px solid var(--jira-border, #DCDFE4)', marginTop: 'auto' }}>
-          <button className="btn-primary" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', fontSize: '0.82rem', padding: '0.45rem' }} onClick={() => handleCreateFolder(null)}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-            <span>{newDesign ? 'Nueva carpeta' : '+ New Folder'}</span>
-          </button>
-        </div>
-      </aside>
-      <div 
-        onMouseDown={() => { resizeOriginRef.current = 0; setIsResizing(true); }}
-        style={{
-          width: '5px',
-          cursor: 'col-resize',
-          backgroundColor: isResizing ? 'var(--jira-blue, #0C66E4)' : 'transparent',
-          zIndex: 10,
-          borderRight: '1px solid var(--jira-border, #DCDFE4)',
-          marginLeft: '-1px'
-        }}
-      />
-      </>
-      )}
       <main className="main-content" style={{ padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', flex: 1, overflowY: 'auto' }}>
-        {!newDesign && (
-        <div className="header" style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              {!isFolderSidebarVisible && (
-                <button
-                  onClick={toggleFolderSidebar}
-                  className="btn-secondary"
-                  title="Mostrar panel de carpetas (Sidebar)"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    fontSize: '0.78rem',
-                    padding: '0.35rem 0.65rem',
-                    borderRadius: '6px',
-                    marginRight: '2px'
-                  }}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                    <line x1="9" y1="3" x2="9" y2="21" />
-                    <path d="M13 9l3 3-3 3" />
-                  </svg>
-                  <span>Carpetas</span>
-                </button>
-              )}
-              {/* 5.0 (v4.42.0): no emoji; an eyebrow with the repository total sits above the title. */}
-              {!newDesign && <span style={{ fontSize: '18px', lineHeight: 1, flexShrink: 0 }}>📁</span>}
-              {newDesign && (
-                <span className="tp5-eyebrow tp5-repo-eyebrow">
-                  Repositorio · {testCases.length.toLocaleString('es-MX')} casos
-                </span>
-              )}
-              <h1 className={newDesign ? 'tp5-page-title' : undefined} style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: 'var(--jira-text, #172B4D)' }}>
-                {activeFolder === null ? 'Sin Carpeta (Raíz)' : (folders.find(f => f.id === activeFolder)?.name || 'Carpeta')}
-              </h1>
-              <span className="ads-lozenge ads-lozenge-subtle">
-                {isFetchingTests && testCases.length === 0 ? '(Cargando casos...)' : `(${activeFolderScopedTestCases.length} casos)`}
-              </span>
-              {isFetchingTests && testCases.length > 0 && (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: '#0C66E4', backgroundColor: '#E9F2FF', padding: '2px 8px', borderRadius: '12px', fontWeight: 500 }}>
-                  <span className="spinner" style={{ width: '9px', height: '9px', border: '2px solid #B3D4FF', borderTop: '2px solid #0C66E4', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></span>
-                  Sincronizando...
-                </span>
-              )}
-            </div>
-            {!newDesign && (
-              <p style={{ margin: '4px 0 0 0', fontSize: '0.78rem', color: 'var(--jira-subtle, #626F86)' }}>
-                Explora, edita y organiza casos de prueba vinculados a la suite de regresión y diseño.
-              </p>
-            )}
-          </div>
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            <button className="btn-primary" onClick={() => setTestCaseEditor({ mode: 'create' })} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', padding: '0.45rem 0.85rem' }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-              <span>{newDesign ? 'Nuevo caso' : 'Nuevo caso de prueba'}</span>
-            </button>
-            <button
-              className="btn-secondary"
-              onClick={() => { setShowBulkUpload(v => !v); resetBulkUpload(); }}
-              title="Importar desde archivo CSV"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', padding: '0.45rem 0.85rem' }}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="16 16 12 12 8 16"></polyline>
-                <line x1="12" y1="12" x2="12" y2="21"></line>
-                <path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"></path>
-              </svg>
-              <span>{newDesign ? 'Importar CSV' : 'Carga Masiva CSV'}</span>
-            </button>
-          </div>
-        </div>
-        )}
 
         {/* ===== PANEL DE CARGA MASIVA ===== */}
         {showBulkUpload && (
@@ -4224,437 +3265,7 @@ Then el sistema valida la identidad.
         )}
 
         {/* 5.0: toolbar, table and pagination from the approved design (renderRepoCases5). */}
-        {!newDesign ? (<>
-        {/* Design Filter & Sort Toolbar */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '0.6rem 0.85rem',
-          backgroundColor: '#FFFFFF',
-          borderRadius: '8px',
-          border: '1px solid var(--jira-border, #DCDFE4)',
-          marginBottom: '0.85rem',
-          gap: '0.75rem',
-          flexWrap: 'wrap'
-        }}>
-          {/* Master Checkbox & Count */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', margin: 0, fontSize: '0.82rem', fontWeight: 600, color: 'var(--jira-text, #172B4D)' }}>
-              <input
-                type="checkbox"
-                checked={filteredTestCases.length > 0 && filteredTestCases.every(t => selectedDesignTestIds.has(t.id))}
-                onChange={(e) => {
-                  const next = new Set(selectedDesignTestIds);
-                  if (e.target.checked) {
-                    filteredTestCases.forEach(t => next.add(t.id));
-                  } else {
-                    filteredTestCases.forEach(t => next.delete(t.id));
-                  }
-                  setSelectedDesignTestIds(next);
-                }}
-                style={{ width: '15px', height: '15px', accentColor: 'var(--jira-blue, #0C66E4)', cursor: 'pointer' }}
-              />
-              <span>Seleccionar página</span>
-            </label>
-            {/* v4.37.0: select EVERY case that matches the filters (all pages), e.g. all the cases
-                of one reporter, to move them to a folder at once. */}
-            {filteredTestCasesAll.length > filteredTestCases.length && !filteredTestCasesAll.every(t => selectedDesignTestIds.has(t.id)) && (
-              <button
-                type="button"
-                onClick={() => setSelectedDesignTestIds(prev => new Set([...prev, ...filteredTestCasesAll.map(t => t.id)]))}
-                style={{ background: 'none', border: 'none', color: 'var(--jira-blue, #0C66E4)', cursor: 'pointer', fontSize: '11px', fontWeight: 600, padding: '2px 4px', whiteSpace: 'nowrap' }}
-              >
-                Seleccionar los {filteredTestCasesAll.length} filtrados
-              </button>
-            )}
-            {selectedDesignTestIds.size > 0 && (
-              <span className="ads-lozenge ads-lozenge-brand" style={{ borderRadius: '9999px', fontSize: '11px', background: 'var(--jira-blue, #0C66E4)', color: '#FFFFFF', border: 'none' }}>
-                {selectedDesignTestIds.size} seleccionados
-              </span>
-            )}
-            {/* Selection actions live here (the floating bar was removed: it clipped its buttons).
-                Moving to another folder is done by dragging the cases onto a folder. */}
-            {deleteProgress && (
-              <span
-                role="status"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 600, color: '#C9372C', background: '#FFECEB', borderRadius: '9999px', padding: '3px 10px', whiteSpace: 'nowrap' }}
-              >
-                <Spinner size="small" /> Eliminando de Jira: {deleteProgress.done} de {deleteProgress.total}…
-              </span>
-            )}
-            {selectedDesignTestIds.size > 0 && canDeleteIssues && !deleteProgress && (
-              <button
-                type="button"
-                onClick={() => handleDeleteTestCases(Array.from(selectedDesignTestIds))}
-                title="Eliminar permanentemente de Jira los casos seleccionados (requiere el permiso Borrar issues)"
-                style={{
-                  background: '#C9372C',
-                  border: 'none',
-                  color: '#FFFFFF',
-                  cursor: 'pointer',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  padding: '4px 10px',
-                  borderRadius: '4px',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                🗑 Eliminar de Jira
-              </button>
-            )}
-            {selectedDesignTestIds.size > 0 && (
-              <button
-                type="button"
-                onClick={() => setSelectedDesignTestIds(new Set())}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--text-secondary, #626F86)',
-                  cursor: 'pointer',
-                  fontSize: '11px',
-                  textDecoration: 'underline',
-                  padding: '2px 4px',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                Desmarcar
-              </button>
-            )}
-          </div>
-
-          {/* Type Filter Buttons & Sort Dropdown */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginLeft: 'auto', flexWrap: 'wrap' }}>
-            {/* Type Filter Segmented Control */}
-            <div style={{ display: 'flex', backgroundColor: 'var(--jira-bg-subtle, #F1F2F4)', padding: '2px', borderRadius: '6px', gap: '2px' }}>
-              <button
-                type="button"
-                onClick={() => { setDesignTypeFilter('all'); setCurrentPage(1); }}
-                style={{
-                  border: 'none',
-                  background: designTypeFilter === 'all' ? '#FFFFFF' : 'transparent',
-                  color: designTypeFilter === 'all' ? 'var(--jira-blue, #0C66E4)' : 'var(--jira-subtle, #626F86)',
-                  fontWeight: designTypeFilter === 'all' ? 700 : 500,
-                  fontSize: '0.75rem',
-                  padding: '3px 8px',
-                  borderRadius: '4px',
-                  cursor: 'pointer',
-                  boxShadow: designTypeFilter === 'all' ? '0 1px 2px rgba(0,0,0,0.1)' : 'none'
-                }}
-              >
-                Todos ({isFetchingTests && testCases.length === 0 ? '...' : activeFolderScopedTestCases.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => { setDesignTypeFilter('automated'); setCurrentPage(1); }}
-                style={{
-                  border: 'none',
-                  background: designTypeFilter === 'automated' ? '#FFFFFF' : 'transparent',
-                  color: designTypeFilter === 'automated' ? 'var(--jira-blue, #0C66E4)' : 'var(--jira-subtle, #626F86)',
-                  fontWeight: designTypeFilter === 'automated' ? 700 : 500,
-                  fontSize: '0.75rem',
-                  padding: '3px 8px',
-                  borderRadius: '4px',
-                  cursor: 'pointer',
-                  boxShadow: designTypeFilter === 'automated' ? '0 1px 2px rgba(0,0,0,0.1)' : 'none'
-                }}
-              >
-                ⚡ Auto ({isFetchingTests && testCases.length === 0 ? '...' : activeFolderScopedTestCases.filter(isAutomatedTest).length})
-              </button>
-              <button
-                type="button"
-                onClick={() => { setDesignTypeFilter('manual'); setCurrentPage(1); }}
-                style={{
-                  border: 'none',
-                  background: designTypeFilter === 'manual' ? '#FFFFFF' : 'transparent',
-                  color: designTypeFilter === 'manual' ? 'var(--jira-blue, #0C66E4)' : 'var(--jira-subtle, #626F86)',
-                  fontWeight: designTypeFilter === 'manual' ? 700 : 500,
-                  fontSize: '0.75rem',
-                  padding: '3px 8px',
-                  borderRadius: '4px',
-                  cursor: 'pointer',
-                  boxShadow: designTypeFilter === 'manual' ? '0 1px 2px rgba(0,0,0,0.1)' : 'none'
-                }}
-              >
-                Manual ({isFetchingTests && testCases.length === 0 ? '...' : activeFolderScopedTestCases.filter(t => !isAutomatedTest(t)).length})
-              </button>
-            </div>
-
-            {/* v4.37.0: Reporter ("Informador") filter. Lists the reporters of the selected folder
-                with their number of cases; the chosen one stays listed even if it has none here. */}
-            <select
-              value={designReporterFilter}
-              onChange={(e) => { setDesignReporterFilter(e.target.value); setCurrentPage(1); }}
-              title="Filtrar por informador (reporter de Jira)"
-              style={{
-                padding: '4px 8px',
-                borderRadius: '4px',
-                border: `1px solid ${designReporterFilter !== 'all' ? 'var(--jira-blue, #0C66E4)' : 'var(--jira-border, #DCDFE4)'}`,
-                background: '#FFFFFF',
-                color: 'var(--jira-navy, #091E42)',
-                fontSize: '0.75rem',
-                fontWeight: designReporterFilter !== 'all' ? 700 : 500,
-                cursor: 'pointer',
-                outline: 'none',
-                maxWidth: '240px'
-              }}
-            >
-              <option value="all">Informador: todos</option>
-              {designReporterFilter !== 'all' && !designReporterOptions.some(r => r.id === designReporterFilter) && (
-                <option value={designReporterFilter}>Informador seleccionado (0)</option>
-              )}
-              {designReporterOptions.map(r => (
-                <option key={r.id} value={r.id}>{r.name} ({r.count})</option>
-              ))}
-            </select>
-
-            {/* Sort Dropdown */}
-            <select
-              value={designSortOrder}
-              onChange={(e) => setDesignSortOrder(e.target.value)}
-              style={{
-                padding: '4px 8px',
-                borderRadius: '4px',
-                border: '1px solid var(--jira-border, #DCDFE4)',
-                background: '#FFFFFF',
-                color: 'var(--jira-navy, #091E42)',
-                fontSize: '0.75rem',
-                fontWeight: 500,
-                cursor: 'pointer',
-                outline: 'none'
-              }}
-            >
-              <option value="recent">Ordenar: ID Reciente (Descendente)</option>
-              <option value="az">Ordenar: Nombre (A-Z)</option>
-            </select>
-          </div>
-        </div>
-
-        {loading || (isFetchingTests && testCases.length === 0) ? (
-          <div style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '4rem 2rem',
-            backgroundColor: '#FFFFFF',
-            borderRadius: '8px',
-            border: '1px solid var(--jira-border, #DCDFE4)',
-            boxShadow: '0 1px 3px rgba(9, 30, 66, 0.05)',
-            textAlign: 'center',
-            color: 'var(--jira-subtle, #626F86)',
-            margin: '0.5rem 0'
-          }}>
-            <div style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '50%',
-              border: '3px solid #DCDFE4',
-              borderTopColor: 'var(--jira-blue, #0C66E4)',
-              animation: 'spin 0.8s linear infinite',
-              marginBottom: '1rem'
-            }} />
-            <p style={{ margin: '0 0 0.35rem 0', fontWeight: 600, fontSize: '0.95rem', color: 'var(--jira-text, #172B4D)' }}>
-              Cargando casos de prueba...
-            </p>
-            <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--jira-subtle, #626F86)' }}>
-              Sincronizando casos y carpetas desde Jira. Por favor espera un momento.
-            </p>
-          </div>
-        ) : (
-          <div className="test-list-container" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-            <div className="test-list" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-              {filteredTestCases.map(test => {
-                const isSelected = selectedDesignTestIds.has(test.id);
-                const isAuto = isAutomatedTest(test);
-                const rawStatus = (test.status || test.rawFields?.status?.name || 'Por hacer').trim();
-                const upperStatus = rawStatus.toUpperCase();
-
-                let statusBadgeClass = 'ads-lozenge-subtle';
-                if (upperStatus.includes('FINALIZAD') || upperStatus.includes('DONE') || upperStatus.includes('LISTO') || upperStatus.includes('CLOSED') || upperStatus.includes('RESOLV') || upperStatus.includes('PASS') || upperStatus.includes('EXITO')) {
-                  statusBadgeClass = 'ads-lozenge-success';
-                } else if (upperStatus.includes('PROG') || upperStatus.includes('CURSO') || upperStatus.includes('EJEC') || upperStatus.includes('TESTING')) {
-                  statusBadgeClass = 'ads-lozenge-brand';
-                } else if (upperStatus.includes('BLOQ') || upperStatus.includes('BLOCK') || upperStatus.includes('IMPED')) {
-                  statusBadgeClass = 'ads-lozenge-warning';
-                } else if (upperStatus.includes('FALL') || upperStatus.includes('FAIL') || upperStatus.includes('RECHAZ')) {
-                  statusBadgeClass = 'ads-lozenge-danger';
-                }
-
-                const isBeingDragged = (pointerDragState?.testIds?.includes(test.id)) || (draggedDesignTestIds?.includes(test.id));
-
-                return (
-                  <div 
-                    key={test.id} 
-                    className={`modern-test-card ${isSelected ? 'selected' : ''} ${isBeingDragged ? 'dragging' : ''}`}
-                    onPointerDown={(e) => handleCardPointerDown(e, test)}
-                    onClick={() => { 
-                      if (window.__justFinishedDrag && Date.now() - window.__justFinishedDrag < 350) {
-                        return;
-                      }
-                      setSelectedTestCase(test); 
-                      setModalDetailTab('details'); 
-                      loadTestCaseDetails(test.id); 
-                    }}
-                    style={{ cursor: 'grab' }}
-                  >
-                    {/* Drag Grip Handle */}
-                    <div 
-                      className="drag-grip" 
-                      title="Arrastrar para mover a una carpeta"
-                      onClick={e => e.stopPropagation()}
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                        <circle cx="9" cy="5" r="1.5" />
-                        <circle cx="9" cy="12" r="1.5" />
-                        <circle cx="9" cy="19" r="1.5" />
-                        <circle cx="15" cy="5" r="1.5" />
-                        <circle cx="15" cy="12" r="1.5" />
-                        <circle cx="15" cy="19" r="1.5" />
-                      </svg>
-                    </div>
-
-                    {/* Checkbox */}
-                    <div style={{ display: 'flex', alignItems: 'center' }} onClick={e => e.stopPropagation()}>
-                      <input 
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={(e) => {
-                          const next = new Set(selectedDesignTestIds);
-                          if (e.target.checked) next.add(test.id);
-                          else next.delete(test.id);
-                          setSelectedDesignTestIds(next);
-                        }}
-                        style={{ width: '15px', height: '15px', accentColor: 'var(--jira-blue, #0C66E4)', cursor: 'pointer' }}
-                      />
-                    </div>
-
-                    {/* Test Key */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: '95px' }}>
-                      <span style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--jira-blue, #0C66E4)', fontFamily: 'monospace' }}>
-                        {test.key}
-                      </span>
-                    </div>
-
-                    {/* Test Summary & Auto Tag */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', flex: 1, minWidth: 0, paddingRight: '0.5rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        {isAuto && (
-                          <span className="ads-lozenge ads-lozenge-purple" style={{ fontSize: '10px', padding: '1px 6px', fontWeight: 700, borderRadius: '4px', flexShrink: 0 }} title="Caso automatizado">
-                            ⚡ Auto
-                          </span>
-                        )}
-                        <span 
-                          style={{
-                            fontWeight: 600,
-                            fontSize: '0.85rem',
-                            color: 'var(--jira-text, #172B4D)',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap'
-                          }} 
-                          title={test.summary || (findTc(test.id)?.summary) || "Caso de prueba"}
-                        >
-                          {test.summary || (findTc(test.id)?.summary) || "Caso de prueba"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Original Jira Status Lozenge */}
-                    <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-                      <span className={`ads-lozenge ${statusBadgeClass}`} style={{ fontSize: '10px', textTransform: 'uppercase', minWidth: '70px', textAlign: 'center' }}>
-                        {upperStatus}
-                      </span>
-                    </div>
-
-                    {/* Detail Chevron */}
-                    <div style={{ color: 'var(--jira-subtle, #626F86)', display: 'flex', alignItems: 'center' }}>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="9 18 15 12 9 6"></polyline>
-                      </svg>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {!isFetchingTests && filteredTestCases.length === 0 && (
-                <div style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: '3rem 1.5rem',
-                  backgroundColor: '#FFFFFF',
-                  borderRadius: '8px',
-                  border: '1px dashed var(--jira-border, #DCDFE4)',
-                  textAlign: 'center',
-                  color: 'var(--jira-subtle, #626F86)'
-                }}>
-                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#8590A2" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: '0.5rem' }}>
-                    <circle cx="11" cy="11" r="8"></circle>
-                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                  </svg>
-                  <p style={{ margin: 0, fontWeight: 600, color: 'var(--jira-text, #172B4D)' }}>No se encontraron casos de prueba</p>
-                  <p style={{ margin: '4px 0 0 0', fontSize: '0.78rem' }}>
-                    {/* v4.38.0: a folder lists only its own cases; say so when they are in subfolders. */}
-                    {activeFolder !== null && activeFolderScopedTestCases.length === 0 && getFolderTotalCount(activeFolder) > 0
-                      ? `Esta carpeta no tiene casos propios; sus subcarpetas tienen ${getFolderTotalCount(activeFolder)}. Abre cada subcarpeta para verlos.`
-                      : 'Intenta ajustar tus filtros de búsqueda o carpeta seleccionada.'}
-                  </p>
-                </div>
-              )}
-            </div>
-
-
-            {/* Design Tab Footer: Automation Health & Pagination */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '0.85rem 0.5rem 0.25rem 0.5rem',
-              borderTop: '1px solid var(--jira-border, #DCDFE4)',
-              marginTop: 'auto',
-              flexWrap: 'wrap',
-              gap: '0.75rem'
-            }}>
-              {/* Automation Health Metric */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '0.78rem', color: 'var(--jira-subtle, #626F86)' }}>
-                  Salud de Automatización:
-                </span>
-                <span className="ads-lozenge ads-lozenge-purple" style={{ fontSize: '11px', fontWeight: 700 }}>
-                  ⚡ {isFetchingTests && testCases.length === 0 ? 'Calculando...' : `${activeFolderScopedTestCases.length > 0 ? Math.round((activeFolderScopedTestCases.filter(isAutomatedTest).length / activeFolderScopedTestCases.length) * 100) : 0}% (${activeFolderScopedTestCases.filter(isAutomatedTest).length} / ${activeFolderScopedTestCases.length})`}
-                </span>
-              </div>
-
-              {/* Pagination Controls */}
-              {totalPages > 1 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <button 
-                    className="btn-secondary" 
-                    disabled={currentPage === 1} 
-                    onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                    style={{ padding: '0.3rem 0.65rem', fontSize: '0.78rem' }}
-                  >
-                    Anterior
-                  </button>
-                  <span style={{ fontSize: '0.8rem', color: 'var(--jira-subtle, #626F86)', fontWeight: 500 }}>
-                    Página {currentPage} de {totalPages} ({filteredTestCasesAll.length} items)
-                  </span>
-                  <button 
-                    className="btn-secondary" 
-                    disabled={currentPage === totalPages} 
-                    onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                    style={{ padding: '0.3rem 0.65rem', fontSize: '0.78rem' }}
-                  >
-                    Siguiente
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-        </>) : renderRepoCases5()}
+        {renderRepoCases5()}
       </main>
 
       {/* Floating Pointer Drag Ghost Badge */}
@@ -4703,8 +3314,8 @@ Then el sistema valida la identidad.
     </div>
   );
 
-    const loadTestCaseDetails = async (caseId) => {
-    setTestCaseDetailsLoading(true);
+  // Loads the execution history of a case (the panel reads its description and steps apart).
+  const loadTestCaseDetails = async (caseId) => {
     setTestCaseHistoryLoading(true);
     setTestCaseHistory([]);
 
@@ -4713,24 +3324,9 @@ Then el sistema valida la identidad.
       .catch(e => { console.error('Error loading history:', e); setTestCaseHistory([]); })
       .finally(() => setTestCaseHistoryLoading(false));
 
-    let details = { type: 'traditional', content: [] };
-    try {
-      details = await invoke('getTestCaseDetails', { caseId });
-    } catch(e) {
-      console.error('Error loading details:', e);
-    }
-    setTestCaseDetails(details || { type: 'traditional', content: [] });
-    setTestCaseDetailsLoading(false);
     await historyPromise;
   };
 
-  const handleSaveTestCaseDetails = async () => {
-    if (!selectedTestCase) return;
-    setTestCaseDetailsLoading(true);
-    await invoke('saveTestCaseDetails', { caseId: selectedTestCase.id, details: testCaseDetails });
-    setTestCaseDetailsLoading(false);
-    // Refresh case list to show any potential updates (though this is mainly props)
-  };
 
   /**
    * Called by the "new Test Case" form after Jira created the case: the list is read again so
@@ -4817,7 +3413,7 @@ Then el sistema valida la identidad.
           addNotification={addNotification}
           onClose={() => setTestCaseEditor(null)}
           onSaved={handleTestCaseSaved}
-          v5={newDesign}
+          v5
         />
       </Suspense>
     );
@@ -4827,28 +3423,11 @@ Then el sistema valida la identidad.
     if (!selectedTestCase) return null;
 
     const isAuto = isAutomatedTest(selectedTestCase);
-    const rawStatus = (selectedTestCase.status || selectedTestCase.rawFields?.status?.name || 'Por hacer').trim();
-    const upperStatus = rawStatus.toUpperCase();
-
-    let statusBadgeClass = 'ads-lozenge-subtle';
-    if (upperStatus.includes('FINALIZAD') || upperStatus.includes('DONE') || upperStatus.includes('LISTO') || upperStatus.includes('CLOSED') || upperStatus.includes('RESOLV') || upperStatus.includes('PASS') || upperStatus.includes('EXITO')) {
-      statusBadgeClass = 'ads-lozenge-success';
-    } else if (upperStatus.includes('PROG') || upperStatus.includes('CURSO') || upperStatus.includes('EJEC') || upperStatus.includes('TESTING')) {
-      statusBadgeClass = 'ads-lozenge-brand';
-    } else if (upperStatus.includes('BLOQ') || upperStatus.includes('BLOCK') || upperStatus.includes('IMPED')) {
-      statusBadgeClass = 'ads-lozenge-warning';
-    } else if (upperStatus.includes('FALL') || upperStatus.includes('FAIL') || upperStatus.includes('RECHAZ')) {
-      statusBadgeClass = 'ads-lozenge-danger';
-    }
-
     const currentFolder = folderPaths.find(f => f.id === selectedTestCase.folderId);
-    const folderPathStr = currentFolder ? currentFolder.path : 'Raíz (Sin Carpeta)';
 
     const priority = selectedTestCase.rawFields?.priority;
     const reporter = selectedTestCase.rawFields?.reporter || selectedTestCase.rawFields?.creator;
     const creatorName = reporter ? (reporter.displayName || reporter.name) : 'Sin especificar';
-    const creatorEmail = reporter?.emailAddress || '';
-    const creatorAvatar = reporter?.avatarUrls?.['24x24'] || reporter?.avatarUrls?.['32x32'] || null;
 
     const extractFieldValue = (val) => {
       if (!val) return null;
@@ -4868,474 +3447,11 @@ Then el sistema valida la identidad.
       selectedTestCase.testLevel
     ) || 'No especificado';
 
-    const testType = extractFieldValue(
-      selectedTestCase.rawFields?.['customfield_10535'] || 
-      (projectConfig?.testTypeFieldId && selectedTestCase.rawFields?.[projectConfig.testTypeFieldId]) ||
-      selectedTestCase.testType
-    ) || 'Funcional';
 
     const modalEpicReq = extractEpicAndRequirement(selectedTestCase, projectConfig, requirementsMap);
 
     // 5.0 (v4.43.0): detail laid out as in the approved design.
-    if (newDesign) return renderRepo5CasePanel({ isAuto, priority, creatorName, currentFolder, testLevel, modalEpicReq });
-
-    return (
-      <div 
-        style={getDockOverlayStyle(dockPosition, 1000)}
-        onClick={() => {
-          if (dockPosition === 'center') {
-            setSelectedTestCase(null);
-            setTestCaseDetails({ type: 'traditional', content: [] });
-            setTestCaseHistory([]);
-          }
-        }}
-      >
-        <div 
-          style={{
-            ...getDockContainerStyle(dockPosition, {
-              centerMaxWidth: '1440px',
-              centerWidth: '98%',
-              centerHeight: '92vh',
-              centerMinHeight: '620px',
-              centerMaxHeight: '940px',
-              drawerWidth: DOCK_SPLIT_WIDTH,
-              dockWidthPx: dockWidth,
-              isResizing: isResizingDock,
-              drawerMinWidth: '380px',
-              backgroundColor: '#FFFFFF'
-            }),
-            color: '#172B4D'
-          }}
-          onClick={e => e.stopPropagation()}
-        >
-          <PanelResizeHandle dockPosition={dockPosition} />
-          {/* Modal Header */}
-          <div style={{ padding: '1.25rem 1.5rem 0.75rem 1.5rem', borderBottom: '1px solid #DCDFE4', backgroundColor: '#FFFFFF', flexShrink: 0 }}>
-            {/* Top Meta Line: Folder Path, Issue Key, Lozenges, Dock Switcher, Close button */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '0.5rem' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem' }}>
-                {/* Folder Path Breadcrumb */}
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 600, color: '#626F86', backgroundColor: '#F1F2F4', padding: '2px 8px', borderRadius: '3px' }}>
-                  <span style={{ fontSize: '12px', lineHeight: 1 }}>📁</span>
-                  <span>{folderPathStr}</span>
-                </span>
-                <span style={{ color: '#DCDFE4' }}>/</span>
-                
-                {/* Issue key (v4.23.0: plain text, it no longer opens Jira) */}
-                <span
-                  style={{ fontWeight: 700, fontSize: '0.82rem', color: '#0C66E4', fontFamily: 'monospace', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                >
-                  {selectedTestCase.key}
-                </span>
-
-                {/* Jira Status Lozenge */}
-                <span className={`ads-lozenge ${statusBadgeClass}`} style={{ fontSize: '10px' }}>
-                  {upperStatus}
-                </span>
-
-                {/* Auto badge */}
-                {isAuto && (
-                  <span className="ads-lozenge ads-lozenge-purple" style={{ fontSize: '10px', padding: '1px 6px', fontWeight: 700, borderRadius: '4px' }}>
-                    ⚡ Auto
-                  </span>
-                )}
-
-                {/* Epic Lozenge if present */}
-                {modalEpicReq.epicKey && (
-                  <span
-                    onClick={() => {
-                      if (dockPosition !== 'center') {
-                        setSelectedTestCase(null);
-                      }
-                      openTraceabilityItemModal('epic', modalEpicReq.epicKey, {
-                        summary: modalEpicReq.epicSummary || ''
-                      });
-                    }}
-                    className="ads-lozenge ads-lozenge-subtle"
-                    style={{ fontSize: '10px', color: '#6554C0', background: '#EAE6FF', fontWeight: 700, cursor: 'pointer' }}
-                    title={modalEpicReq.epicSummary ? `Ver detalle de Épica ${modalEpicReq.epicKey}: ${modalEpicReq.epicSummary}` : `Ver detalle de Épica ${modalEpicReq.epicKey}`}
-                  >
-                    ⚡ {modalEpicReq.epicKey}
-                  </span>
-                )}
-
-                {/* Requirement / Story Lozenge if present */}
-                {modalEpicReq.reqKey && (
-                  <span
-                    onClick={() => {
-                      if (dockPosition !== 'center') {
-                        setSelectedTestCase(null);
-                      }
-                      openTraceabilityItemModal('story', modalEpicReq.reqKey, {
-                        summary: modalEpicReq.reqSummary || '',
-                        epicKey: modalEpicReq.epicKey || null,
-                        epicSummary: modalEpicReq.epicSummary || ''
-                      });
-                    }}
-                    className="ads-lozenge ads-lozenge-subtle"
-                    style={{ fontSize: '10px', color: '#0065FF', background: '#DEEBFF', fontWeight: 700, cursor: 'pointer' }}
-                    title={modalEpicReq.reqSummary ? `Ver detalle de Historia ${modalEpicReq.reqKey}: ${modalEpicReq.reqSummary}` : `Ver detalle de Historia ${modalEpicReq.reqKey}`}
-                  >
-                    📖 {modalEpicReq.reqKey}
-                  </span>
-                )}
-              </div>
-
-              {/* Header Right Actions: Dock Switcher + Close */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <PanelDockSwitcher dockPosition={dockPosition} onChange={setDockPosition} />
-                <button 
-                  onClick={() => { setSelectedTestCase(null); setTestCaseDetails({ type: 'traditional', content: [] }); setTestCaseHistory([]); }}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    fontSize: '1.25rem',
-                    lineHeight: '1',
-                    color: '#626F86',
-                    cursor: 'pointer',
-                    padding: '4px',
-                    borderRadius: '4px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
-                  }}
-                  aria-label="Cerrar panel"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-
-            {/* Test Case Title (Summary) */}
-            <div style={{ marginTop: '0.5rem', marginBottom: '0.75rem' }}>
-              <span style={{ display: 'block', fontSize: '10px', fontWeight: 700, color: '#626F86', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '4px' }}>
-                Título del Caso de Prueba
-              </span>
-              <EditableCaseTitle edit={caseEdit} summary={selectedTestCase.summary} />
-            </div>
-
-            {/* Sub-tabs Header */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', marginTop: '0.75rem', fontSize: '0.82rem', borderBottom: '1px solid #DCDFE4' }}>
-              <button 
-                onClick={() => setModalDetailTab('details')}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  borderBottom: modalDetailTab === 'details' ? '2px solid #0C66E4' : '2px solid transparent',
-                  padding: '6px 2px 10px 2px',
-                  fontWeight: modalDetailTab === 'details' ? 700 : 500,
-                  color: modalDetailTab === 'details' ? '#0C66E4' : '#626F86',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  marginBottom: '-1px',
-                  transition: 'color 0.15s'
-                }}
-              >
-                <span>{newDesign ? 'Detalle' : 'Detalles y Metadatos'}</span>
-              </button>
-
-              <button 
-                onClick={() => setModalDetailTab('history')}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  borderBottom: modalDetailTab === 'history' ? '2px solid #0C66E4' : '2px solid transparent',
-                  padding: '6px 2px 10px 2px',
-                  fontWeight: modalDetailTab === 'history' ? 700 : 500,
-                  color: modalDetailTab === 'history' ? '#0C66E4' : '#626F86',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  marginBottom: '-1px',
-                  transition: 'color 0.15s'
-                }}
-              >
-                <span>{newDesign ? 'Historial de ejecuciones' : 'Historial de Ejecuciones'}</span>
-                {testCaseHistory.length > 0 && (
-                  <span style={{ fontSize: '10px', fontWeight: 700, background: '#F1F2F4', color: '#44546F', padding: '1px 6px', borderRadius: '10px' }}>
-                    {testCaseHistory.length}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Modal Body */}
-          <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', padding: '1.25rem 1.5rem 1.75rem 1.5rem', backgroundColor: '#FAFBFC', display: 'flex', flexDirection: 'column' }}>
-            {modalDetailTab === 'details' ? (
-              <div style={{ display: 'grid', gridTemplateColumns: dockPosition === 'center' ? 'minmax(0, 1fr) 290px' : 'minmax(0, 1fr) 230px', gap: '1.25rem', height: '100%', minHeight: 0, alignItems: 'stretch' }}>
-                {/* Left Column (65%): Scenario Description */}
-                <div style={{ backgroundColor: '#FFFFFF', borderRadius: '6px', border: '1px solid #DCDFE4', padding: '1.25rem', boxShadow: '0 1px 2px rgba(9,30,66,0.04)', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem', paddingBottom: '0.5rem', borderBottom: '1px solid #F1F2F4', flexShrink: 0 }}>
-                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#172B4D', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                      Descripción del Escenario
-                    </span>
-                    {/* v4.23.2: the description becomes editable only after pressing "Editar". */}
-                    {!caseEdit.descEditing && (
-                      <EditLink onClick={caseEdit.startDescriptionEdit} loading={caseEdit.opening === 'description'} title="Editar la descripción" />
-                    )}
-                  </div>
-
-                  {/* Scrollable content container for Description */}
-                  <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: '8px', paddingBottom: '2.5rem' }}>
-                    {caseEdit.descEditing ? (
-                      <EditableCaseDescription edit={caseEdit} />
-                    ) : loadingDescription ? (
-                      <div style={{ padding: '3rem', textAlign: 'center', color: '#626F86' }}>
-                        <div className="spinner" style={{ margin: '0 auto 1rem auto', width: '28px', height: '28px', border: '3px solid #DCDFE4', borderTop: '3px solid #0C66E4', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
-                        <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
-                        <span>Cargando descripción...</span>
-                      </div>
-                    ) : selectedTestCaseDescription ? (
-                      <div 
-                        className="description-content"
-                        style={{ fontSize: '0.85rem', lineHeight: '1.6', color: '#172B4D', paddingBottom: '2.5rem' }}
-                        dangerouslySetInnerHTML={{ __html: adfToHtml(selectedTestCaseDescription) }} 
-                      />
-                    ) : (
-                      <div style={{ padding: '2rem', textAlign: 'center', color: '#626F86', backgroundColor: '#F7F8F9', borderRadius: '4px', border: '1px dashed #DCDFE4' }}>
-                        <p style={{ margin: 0, fontStyle: 'italic', fontSize: '0.82rem' }}>Este caso de prueba aún no tiene descripción. Usa "Editar" para agregarla.</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Right Column (35%): Properties Sidebar (Fixed & Pinned) */}
-                <div style={{ backgroundColor: '#FFFFFF', borderRadius: '6px', border: '1px solid #DCDFE4', padding: '1.25rem 1.25rem 2.5rem 1.25rem', boxShadow: '0 1px 2px rgba(9,30,66,0.04)', display: 'flex', flexDirection: 'column', gap: '0.9rem', height: '100%', minHeight: 0, overflowY: 'auto' }}>
-                  <h3 style={{ fontSize: '11px', fontWeight: 700, color: '#172B4D', textTransform: 'uppercase', letterSpacing: '0.04em', margin: 0, paddingBottom: '0.5rem', borderBottom: '1px solid #F1F2F4', flexShrink: 0 }}>
-                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                      <span>Propiedades del Caso</span>
-                      {/* v4.23.2: the properties are read-only until "Editar" is pressed. */}
-                      {!caseEdit.propsEditing && (
-                        <EditLink onClick={caseEdit.startPropertiesEdit} loading={caseEdit.opening === 'properties'} title="Editar las propiedades del caso" />
-                      )}
-                    </span>
-                  </h3>
-
-                  {/* Suite / Folder Selector */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#626F86', marginBottom: '4px' }}>
-                      Suite / Carpeta
-                    </label>
-                    <select 
-                      style={{ width: '100%', fontSize: '0.8rem', padding: '6px 8px', borderRadius: '4px', border: '1px solid #DCDFE4', backgroundColor: '#FFFFFF', color: '#172B4D', outline: 'none' }}
-                      value={selectedTestCase.folderId || ''}
-                      onChange={async (e) => {
-                        const newFolderId = e.target.value || null;
-                        setSelectedTestCase({ ...selectedTestCase, folderId: newFolderId });
-                        await invoke('linkCaseToFolder', { caseId: selectedTestCase.id, folderId: newFolderId });
-                        const fetchedTests = await fetchAllTestCases({ folderId: null, projectId: selectedProjectId, config: projectConfig });
-                        setTestCases(fetchedTests || []);
-                      }}
-                    >
-                      <option value="">Raíz (Sin Carpeta)</option>
-                      {folderPaths.map(f => (
-                        <option key={f.id} value={f.id}>{f.path}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* While "Editar" is active the properties are lists (a draft saved with "Guardar");
-                      otherwise they are shown read-only. */}
-                  {caseEdit.propsEditing ? (
-                    <EditableCaseProperties edit={caseEdit} derivedEpicKey={selectedCaseTrace?.epicKey || ''} />
-                  ) : (<>
-                  {/* Estado */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#626F86', marginBottom: '4px' }}>
-                      Estado
-                    </label>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span className={`ads-lozenge ${statusBadgeClass}`} style={{ fontSize: '10px' }}>
-                        {upperStatus}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Prioridad */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#626F86', marginBottom: '4px' }}>
-                      Prioridad
-                    </label>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', color: '#172B4D', padding: '4px 8px', backgroundColor: '#F7F8F9', borderRadius: '4px', border: '1px solid #EBEDF0' }}>
-                      {priority?.iconUrl ? (
-                        <img src={priority.iconUrl} alt="" width="14" height="14" />
-                      ) : (
-                        <span style={{ color: '#0C66E4', fontWeight: 'bold' }}>•</span>
-                      )}
-                      <span style={{ fontWeight: 500 }}>{priority?.name || 'Media'}</span>
-                    </div>
-                  </div>
-
-                  {/* Nivel de Prueba */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#626F86', marginBottom: '4px' }}>
-                      Nivel de Prueba
-                    </label>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span className="ads-lozenge ads-lozenge-subtle" style={{ fontSize: '10px', padding: '2px 8px', fontWeight: 600, borderRadius: '4px' }}>
-                        {testLevel}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Tipo de Prueba */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#626F86', marginBottom: '4px' }}>
-                      Tipo de Prueba
-                    </label>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span className="ads-lozenge ads-lozenge-subtle" style={{ fontSize: '10px', padding: '2px 8px', fontWeight: 600, borderRadius: '4px' }}>
-                        {testType}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Tipo de Ejecución */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#626F86', marginBottom: '4px' }}>
-                      Tipo de Ejecución
-                    </label>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      {isAuto ? (
-                        <span className="ads-lozenge ads-lozenge-purple" style={{ fontSize: '10px', padding: '1px 6px', fontWeight: 700, borderRadius: '4px' }}>
-                          ⚡ Auto
-                        </span>
-                      ) : (
-                        <span className="ads-lozenge ads-lozenge-subtle" style={{ fontSize: '10px', padding: '1px 6px', fontWeight: 600, borderRadius: '4px' }}>
-                          Manual
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  </>)}
-
-                  {/* Creador / Autor */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#626F86', marginBottom: '4px' }}>
-                      Creador / Autor
-                    </label>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 8px', borderRadius: '4px', border: '1px solid #EBEDF0', backgroundColor: '#F7F8F9' }}>
-                      {creatorAvatar ? (
-                        <img src={creatorAvatar} alt="" style={{ width: '22px', height: '22px', borderRadius: '50%' }} />
-                      ) : (
-                        <div style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#5E4DB2', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: 700 }}>
-                          {creatorName.charAt(0).toUpperCase()}
-                        </div>
-                      )}
-                      <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' }}>
-                        <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#172B4D', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                          {creatorName}
-                        </span>
-                        {creatorEmail && (
-                          <span style={{ fontSize: '10px', color: '#626F86', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                            {creatorEmail}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              /* Tab 2: Execution History */
-              <div style={{ backgroundColor: '#FFFFFF', borderRadius: '6px', border: '1px solid #DCDFE4', padding: '1.25rem', boxShadow: '0 1px 2px rgba(9,30,66,0.04)', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', paddingBottom: '0.5rem', borderBottom: '1px solid #F1F2F4', flexShrink: 0 }}>
-                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#172B4D', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    Historial de Ejecuciones ({testCaseHistory.length})
-                  </span>
-                </div>
-
-                <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingBottom: '2.5rem' }}>
-                  {testCaseHistoryLoading ? (
-                    <div style={{ padding: '3rem', textAlign: 'center', color: '#626F86' }}>
-                      <div className="spinner" style={{ margin: '0 auto 1rem auto', width: '24px', height: '24px', border: '3px solid #DCDFE4', borderTop: '3px solid #0C66E4', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
-                      Cargando historial de ejecuciones...
-                    </div>
-                  ) : testCaseHistory.length > 0 ? (
-                    <div className="table-container">
-                      <table className="data-table">
-                        <thead>
-                          <tr>
-                            <th>Ciclo / Plan</th>
-                            <th>Estatus</th>
-                            <th>Ejecutado por</th>
-                            <th>Detalles / Iteraciones</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {testCaseHistory.map((h, idx) => {
-                            const execName = typeof h.executedBy === 'object' ? (h.executedBy?.displayName || 'Asignado') : (h.executedBy ? String(h.executedBy) : 'Sin asignar');
-                            const statusVal = h.status || 'Not Run';
-                            return (
-                              <tr key={h.cycleId || h.testRunKey || idx}>
-                                <td>
-                                  <strong style={{ color: '#0C66E4' }}>{h.cycleKey || h.testRunKey}</strong>
-                                  {h.cycleSummary && <div style={{ fontSize: '0.78rem', color: '#626F86', marginTop: '2px' }}>{h.cycleSummary}</div>}
-                                </td>
-                                <td>
-                                  <AtlaskitStatusLozenge status={statusVal} />
-                                </td>
-                                <td>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                    <div style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#0C66E4', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: 'bold' }}>
-                                      {execName.charAt(0).toUpperCase()}
-                                    </div>
-                                    <span style={{ fontSize: '0.82rem' }}>{execName}</span>
-                                  </div>
-                                </td>
-                                <td style={{ fontSize: '0.82rem' }}>
-                                  {h.iterations && h.iterations.length > 0 ? (
-                                    <div>
-                                      <strong>{h.iterations.length} {h.iterations.length === 1 ? 'iteración' : 'iteraciones'}</strong>
-                                      <div style={{ fontSize: '0.72rem', color: '#626F86' }}>
-                                        {h.iterations.filter(i => i.status === 'Passed' || i.status === 'Pass').length} Pass / {h.iterations.filter(i => i.status === 'Failed' || i.status === 'Fail').length} Fail
-                                      </div>
-                                    </div>
-                                  ) : h.comment ? (
-                                    <span style={{ color: '#626F86', fontStyle: 'italic' }}>{h.comment}</span>
-                                  ) : (
-                                    <span style={{ color: '#626F86' }}>-</span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <div style={{ padding: '3rem 2rem', textAlign: 'center', color: '#626F86', backgroundColor: '#F7F8F9', borderRadius: '4px', border: '1px dashed #DCDFE4' }}>
-                      <p style={{ margin: 0, fontStyle: 'italic', fontSize: '0.85rem' }}>Este caso de prueba aún no ha sido ejecutado en ningún ciclo.</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Modal Footer */}
-          <div style={{ padding: '0.75rem 1.5rem', borderTop: '1px solid #DCDFE4', backgroundColor: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
-            <span style={{ fontSize: '11px', color: '#626F86' }}>
-              Test Pulse QA Engine • {selectedTestCase.key}
-            </span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <button 
-                className="btn-secondary"
-                onClick={() => { setSelectedTestCase(null); setTestCaseDetails({ type: 'traditional', content: [] }); setTestCaseHistory([]); }}
-                style={{ fontSize: '0.82rem', padding: '0.4rem 0.8rem' }}
-              >
-                Cerrar
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+    return renderRepo5CasePanel({ isAuto, priority, creatorName, currentFolder, testLevel, modalEpicReq });
   };
 
   const formatFileSize = (bytes) => {
@@ -5731,22 +3847,18 @@ Then el sistema valida la identidad.
     prevCycleIdRef.current = cycle.id;
     prevRefreshRef.current = refreshTrigger;
     deletedIdsRef.current = new Set(perCycleDeletedRef.current[cycleId] || []);
-    setPlanningChecked(new Set()); // clear multi-select
     setSelectedTestsForCycle([]); // clear available tests multi-select
-    setExecutionChecked(new Set()); // clear execution multi-select
 
     const cached = perCycleCacheRef.current[cycleId];
     if (cached && Array.isArray(cached) && !forceRefresh) {
       // ⚡ INSTANT 0 MS TRANSITION FROM MEMORY - NO JUMPING, NO BACKGROUND RESYNC
       setCycleTests(cached);
-      setIsLoadingCycleTests(false);
       setTestCycles(prev => prev.map(c => String(c.id) === cycleId ? { ...c, testCount: cached.length } : c));
       setSelectedCycle({ ...cycle, testCount: cached.length });
       return;
     }
 
     setSelectedCycle(cycle);
-    setIsLoadingCycleTests(true);
     setCycleTests([]); // Clear previous cycle items while fetching to avoid jump/mix
     try {
       const executionSummary = await invoke('getCycleExecutionSummary', { cycleId: cycle.id });
@@ -5799,7 +3911,6 @@ Then el sistema valida la identidad.
       }
     } finally {
       if (activeCycleIdRef.current === cycleId) {
-        setIsLoadingCycleTests(false);
       }
     }
   };
@@ -5905,84 +4016,6 @@ Then el sistema valida la identidad.
     );
   };
 
-  const handleAddTestToCycle = async (testCase) => {
-    if (!selectedCycle) return;
-    const cycleId = String(selectedCycle.id);
-    const idStr = String(testCase.id);
-    const keyStr = testCase.key ? String(testCase.key) : '';
-
-    // Clear deleted tracking so re-added test is rendered immediately
-    deletedIdsRef.current.delete(idStr);
-    if (keyStr) deletedIdsRef.current.delete(keyStr);
-    if (perCycleDeletedRef.current[cycleId]) {
-      perCycleDeletedRef.current[cycleId].delete(idStr);
-      if (keyStr) perCycleDeletedRef.current[cycleId].delete(keyStr);
-    }
-    setSelectedTestsForCycle(prev => (prev || []).filter(id => String(id) !== idStr));
-    
-    // Optimistic UI
-    const locallyAdded = {
-        id: idStr,
-        testCaseId: idStr,
-        key: testCase.key,
-        testCaseKey: testCase.key,
-        summary: testCase.summary,
-        folderId: testCase.folderId,
-        executionType: testCase.executionType || 'Manual',
-        status: 'Not Run'
-    };
-    setCycleTests(prev => {
-        let updated;
-        if (!prev.some(existing => String(existing.id) === idStr || (keyStr && (existing.key === keyStr || existing.testCaseKey === keyStr)))) {
-            updated = [...prev, locallyAdded];
-        } else {
-            updated = prev;
-        }
-        perCycleCacheRef.current[cycleId] = updated;
-        setTestCycles(cycles => cycles.map(c => String(c.id) === cycleId ? { ...c, testCount: updated.length } : c));
-        setSelectedCycle(c => (c && String(c.id) === cycleId ? { ...c, testCount: updated.length } : c));
-        return updated;
-    });
-    
-    try {
-        const addRes = await invoke('addTestToCycle', { 
-          cycleId: selectedCycle.id,
-          cycleKey: selectedCycle.key || selectedCycle.id,
-          projectId: selectedProjectId,
-          config: projectConfig,
-          testCase 
-        });
-        if (addRes && addRes.addedTest) {
-            setCycleTests(prev => {
-              const next = prev.map(t => String(t.id) === idStr ? { ...t, ...addRes.addedTest } : t);
-              perCycleCacheRef.current[cycleId] = next;
-              return next;
-            });
-            if (addRes.addedTest.isRecovered) {
-              addNotification({
-                type: 'success',
-                title: 'Caso restaurado',
-                description: `El caso ${testCase.key || testCase.id} fue re-incorporado al ciclo con su ejecución previa restaurada (${addRes.addedTest.status || 'Not Run'}).`
-              });
-            }
-        }
-        // Reload immediately if no testRunId (run was just created), else after short delay
-        const hasRunId = addRes?.addedTest?.testRunId || addRes?.addedTest?.testRunKey;
-        const reloadDelay = hasRunId ? 2500 : 500;
-        setTimeout(async () => {
-            const execution = await invoke('getCycleExecutionSummary', { cycleId: selectedCycle.id });
-            if (execution) {
-                safeSetCycleTests(execution, cycleId);
-            }
-        }, reloadDelay);
-    } catch(err) {
-        console.error(err);
-        addNotification({ type: 'error', title: 'Error al añadir caso', description: err.message });
-        // revert optimistic on error by reloading
-        const execution = await invoke('getCycleExecutionSummary', { cycleId: selectedCycle.id });
-        safeSetCycleTests(execution || [], cycleId);
-    }
-  };
 
   const handleRemoveTestFromCycle = async (testId) => {
     if (!selectedCycle) return;
@@ -6003,7 +4036,6 @@ Then el sistema valida la identidad.
       if (!perCycleDeletedRef.current[cycleId]) perCycleDeletedRef.current[cycleId] = new Set();
       perCycleDeletedRef.current[cycleId].add(trackId);
     });
-    setPlanningChecked(prev => { const s = new Set(prev); idsToTrack.forEach(tid => s.delete(tid)); return s; });
     setCycleTests(prev => {
       const next = prev.filter(t => {
         const tId = String(t.id || '');
@@ -6108,7 +4140,6 @@ Then el sistema valida la identidad.
       deletedIdsRef.current.add(trackId);
       perCycleDeletedRef.current[cycleId].add(trackId);
     });
-    setPlanningChecked(new Set());
     setCycleTests(prev => {
       const next = prev.filter(t => {
         const tId = String(t.id || '');
@@ -6166,13 +4197,6 @@ Then el sistema valida la identidad.
     }
   };
 
-  const handleLinkTestToFolder = async (testId, folderId) => {
-    if (!selectedProjectId) return;
-    // Update local state instantly (Optimistic UI) to avoid logo flashing
-    setTestCases(prev => prev.map(t => t.id === testId ? { ...t, folderId: folderId === '' ? null : folderId } : t));
-    
-    await invoke('linkTestToFolder', { testId, folderId: folderId === '' ? null : folderId });
-  };
 
   // True when `folderId` is `ancestorId` itself or one of its descendants.
   const isSameOrDescendantFolder = (folderId, ancestorId) => {
@@ -6356,9 +4380,6 @@ Then el sistema valida la identidad.
     }
   };
 
-  // `calculateOverallStatus` now lives in utils/executionStatus.js (imported above) so it can be
-  // unit-tested; this alias keeps the existing prop name used by the views.
-  const calculateIterationStatus = calculateOverallStatus;
 
   /**
    * Saves fields of a run that don't change its status (Test Pulse 5.0, v4.44.0): the result of
@@ -6541,15 +4562,6 @@ Then el sistema valida la identidad.
     let latestIterationsSnapshot = (test.iterations || []).map(i =>
       String(i.id) === String(iterId) ? { ...i, [field]: value } : i
     );
-    // While Play is active the status shows 'In Progress', BUT a result the tester chose by hand
-    // (e.g. Passed while the iteration is still Not Run) is kept, and a final result coming from
-    // the iterations themselves (an iteration marked Failed) is applied right away.
-    const newStatus = resolveStatusAfterIterationChange({
-      previousIterations: test.iterations || [],
-      nextIterations: latestIterationsSnapshot,
-      currentStatus: test.status,
-      isRunning
-    });
 
     setCycleTests(prev => {
       const updated = prev.map(t => {
@@ -6894,75 +4906,6 @@ Then el sistema valida la identidad.
   };
 
   
-  const handleRenameEvidence = async (testId, index, newName, iterId) => {
-    const currentTest = cycleTests.find(t => String(t.id) === String(testId));
-    if (!currentTest) return;
-    const cycleIdStr = selectedCycle ? String(selectedCycle.id) : null;
-
-    // Helper: preserve original file extension (e.g. .pdf, .png) if the user omitted it when renaming
-    const ensureExtensionPreserved = (oldFilename, requestedName) => {
-      const trimmed = String(requestedName || '').trim();
-      if (!trimmed || !oldFilename) return trimmed;
-      const oldExtMatch = String(oldFilename).match(/(\.[a-zA-Z0-9]{1,8})$/);
-      if (oldExtMatch && !/\.[a-zA-Z0-9]{1,8}$/.test(trimmed)) {
-        return `${trimmed}${oldExtMatch[1]}`;
-      }
-      return trimmed;
-    };
-    
-    if (iterId) {
-       const iters = [...(currentTest.iterations || [])];
-       const iterIdx = iters.findIndex(i => i.id === iterId);
-       if (iterIdx > -1) {
-          const evs = iters[iterIdx].evidences ? [...iters[iterIdx].evidences] : [];
-          if (typeof evs[index] === 'object') {
-             const finalName = ensureExtensionPreserved(evs[index].filename, newName);
-             evs[index] = { ...evs[index], filename: finalName };
-          }
-          iters[iterIdx] = { ...iters[iterIdx], evidences: evs };
-          setCycleTests(prev => {
-            const updated = prev.map(t => String(t.id) === String(testId) ? { ...t, iterations: iters, _detailLoaded: true } : t);
-            if (cycleIdStr && perCycleCacheRef.current[cycleIdStr]) {
-              perCycleCacheRef.current[cycleIdStr] = updated;
-            }
-            return updated;
-          });
-          await invoke('updateTestStatus', {
-            projectId: selectedProjectId,
-            cycleId: selectedCycle.id,
-            testId,
-            testRunId: currentTest.testRunId || currentTest.testRunKey,
-            iterations: iters
-          });
-       }
-       return;
-    }
-
-    let currentEvidences = currentTest.evidences ? [...currentTest.evidences] : [];
-    if (currentTest.evidence && currentEvidences.length === 0) {
-      currentEvidences.push(currentTest.evidence);
-    }
-    
-    if (typeof currentEvidences[index] === 'object') {
-      const finalName = ensureExtensionPreserved(currentEvidences[index].filename, newName);
-      currentEvidences[index] = { ...currentEvidences[index], filename: finalName };
-    }
-    
-    setCycleTests(prev => {
-      const updated = prev.map(t => String(t.id) === String(testId) ? { ...t, evidences: currentEvidences, evidence: null, _detailLoaded: true } : t);
-      if (cycleIdStr && perCycleCacheRef.current[cycleIdStr]) {
-        perCycleCacheRef.current[cycleIdStr] = updated;
-      }
-      return updated;
-    });
-    await invoke('updateTestStatus', {
-      projectId: selectedProjectId,
-      cycleId: selectedCycle.id,
-      testId,
-      testRunId: currentTest.testRunId || currentTest.testRunKey,
-      evidences: currentEvidences
-    });
-  };
 
   const handleCaptureScreen = async (testId, testKey, iterId) => {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
@@ -7497,53 +5440,6 @@ Then el sistema valida la identidad.
     }
   };
 
-  const loadProjectData = async () => {
-    if (!selectedProjectId) return;
-    if (!testCases.length) setLoading(true);
-    
-    try {
-      // Check permissions
-      const admin = await invoke('checkAdminPermission', { projectId: selectedProjectId });
-      setIsAdmin(admin);
-
-      // Get config first
-      const config = await invoke('getConfig', { projectId: selectedProjectId });
-      if (config) {
-        setProjectConfig(config);
-      }
-
-      const cfg = config || projectConfig;
-
-      // Load folders, plans, and cycles
-      const [foldersRes, plansRes, cyclesRes] = await Promise.allSettled([
-        invoke('getFolders', { projectId: selectedProjectId }),
-        invoke('getTestPlans', { projectId: selectedProjectId, config: cfg }),
-        invoke('getTestCycles', { projectId: selectedProjectId, config: cfg })
-      ]);
-
-      if (foldersRes.status === 'fulfilled') setFolders(foldersRes.value || []);
-      if (plansRes.status === 'fulfilled') {
-        const plans = Array.isArray(plansRes.value) ? plansRes.value : [];
-        setTestPlans(plans);
-        if (plans.length > 0) {
-          setSelectedPlanId(prev => (prev && plans.some(p => String(p.id) === String(prev))) ? prev : plans[0].id);
-        }
-      }
-      if (cyclesRes.status === 'fulfilled') {
-        setTestCycles(Array.isArray(cyclesRes.value) ? cyclesRes.value : []);
-      }
-
-      // Fetch test cases
-      setIsFetchingTests(true);
-      const fetchedCases = await fetchAllTestCases({ projectId: selectedProjectId, config: cfg });
-      setTestCases(fetchedCases || []);
-    } catch (e) {
-      console.error("loadProjectData error:", e);
-    } finally {
-      setIsFetchingTests(false);
-      setLoading(false);
-    }
-  };
 
   const loadReportData = async (overrideProjectId = null, overrideConfig = null, isSilent = false, forceRefresh = false) => {
     const projId = overrideProjectId || selectedProjectId;
@@ -7734,7 +5630,6 @@ Then el sistema valida la identidad.
       // (skipped on incremental 15-min syncs: history is already complete and was merged above)
       if (!isIncrementalSync && data?.hasMore && data.nextOffset < totalCycles) {
         setIsHydratingReport(true);
-        setHydrationProgress({ loaded: initialCycles.length, total: totalCycles });
 
         (async () => {
           let currentOffset = data.nextOffset;
@@ -7784,7 +5679,6 @@ Then el sistema valida la identidad.
                   const mergedCycles = Array.from(existingMap.values());
                   const mergedBugMap = { ...(prev?.bugMap || {}), ...batchBugMap };
 
-                  setHydrationProgress({ loaded: mergedCycles.length, total: totalCycles });
                   return {
                     ...prev,
                     cycles: mergedCycles,
@@ -7921,7 +5815,6 @@ Then el sistema valida la identidad.
       if (cached && prevRefreshRef.current === refreshTrigger) {
         prevCycleIdRef.current = selectedCycle.id;
         setCycleTests(cached);
-        setIsLoadingCycleTests(false);
         return;
       }
       
@@ -7929,7 +5822,6 @@ Then el sistema valida la identidad.
       prevRefreshRef.current = refreshTrigger;
 
       // Use getCycleExecutionSummary instead of full getCycleExecution
-      setIsLoadingCycleTests(true);
       invoke('getCycleExecutionSummary', { cycleId: selectedCycle.id })
         .then(async (executionSummary) => {
           if (activeCycleIdRef.current !== cycleId) return;
@@ -7967,7 +5859,6 @@ Then el sistema valida la identidad.
         })
         .finally(() => {
           if (activeCycleIdRef.current === cycleId) {
-            setIsLoadingCycleTests(false);
           }
         });
     }
@@ -8018,13 +5909,13 @@ Then el sistema valida la identidad.
   const [arexPendingTick, setArexPendingTick] = useState(0);
   // Pending proposals are read when a story / epic panel opens (one light call).
   useEffect(() => {
-    if (!newDesign || !selectedTraceabilityItem || !selectedProjectId) return undefined;
+    if (!selectedTraceabilityItem || !selectedProjectId) return undefined;
     let cancelled = false;
     invoke('getArexPending', { projectId: selectedProjectId })
       .then(res => { if (!cancelled) setArexPending(Array.isArray(res?.items) ? res.items : []); })
       .catch(() => { if (!cancelled) setArexPending([]); });
     return () => { cancelled = true; };
-  }, [newDesign, selectedTraceabilityItem?.key, selectedProjectId, arexPendingTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedTraceabilityItem?.key, selectedProjectId, arexPendingTick]); // eslint-disable-line react-hooks/exhaustive-deps
   const openArexItem = (issueKey, kind, onDone, onAnalyze) => {
     const done = () => { setArexPendingTick(t => t + 1); if (onDone) onDone(); };
     if (kind === 'cases') setArexCases({ storyKey: issueKey, onDone: done });
@@ -8089,7 +5980,7 @@ Then el sistema valida la identidad.
   const [repoArexKey, setRepoArexKey] = useState('');
   const [repoArexTick, setRepoArexTick] = useState(0);
   useEffect(() => {
-    const key = newDesign && selectedTestCase?.key ? String(selectedTestCase.key) : '';
+    const key = selectedTestCase?.key ? String(selectedTestCase.key) : '';
     setRepoArexKey('');
     if (!key) return undefined;
     let cancelled = false;
@@ -8097,7 +5988,7 @@ Then el sistema valida la identidad.
       .then(res => { if (!cancelled && res?.suggestion) setRepoArexKey(key); })
       .catch(() => { /* no banner */ });
     return () => { cancelled = true; };
-  }, [newDesign, selectedTestCase?.key, repoArexTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedTestCase?.key, repoArexTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * "Reportar bug". 5.0 opens Test Pulse's own panel (the tester never leaves the app); the
@@ -8106,8 +5997,7 @@ Then el sistema valida la identidad.
   // v5.7.0: `draft` pre-fills the form with a bug draft written by AREX 5.0 (from `arexKey`, the
   // failed Test Run that holds it); the draft is discarded once the bug exists.
   const handleCreateBug = (test, draft = null, arexKey = '') => {
-    if (newDesign) { setBugReport({ test: test || null, draft, arexKey }); return; }
-    openJiraBugModal(test);
+    setBugReport({ test: test || null, draft, arexKey });
   };
 
   const openJiraBugModal = (test) => {
@@ -8135,8 +6025,6 @@ Then el sistema valida la identidad.
           // v5.1.1: from the cycle header there is no run: link the new bug to the cycle instead.
           if (test?.id) await doLinkBug(test, String(createdKey));
           else if (selectedCycle?.id) await invoke('linkBugToTest', { testCaseId: selectedCycle.id, bugKey: String(createdKey), config: projectConfig }).catch(() => {});
-          setLinkingBugTestId(null);
-          setBugKeyInput('');
         }
         // Always refresh project bugs so any newly created bug in Jira is immediately read
         const currentProj = projects.find(p => String(p.id) === String(projectId) || String(p.key) === String(projectId));
@@ -8277,130 +6165,8 @@ Then el sistema valida la identidad.
     }
   };
 
-  const handleConfirmLinkUnlinkedBug = async () => {
-    if (!linkingUnlinkedBug || !targetCycleForBug || !targetTestForBug) {
-      addNotification({
-        type: 'warning',
-        title: 'Selección incompleta',
-        description: 'Por favor selecciona un ciclo y un caso de prueba para vincular el defecto.'
-      });
-      return;
-    }
 
-    const bugKey = linkingUnlinkedBug.key;
-    const cycle = testCycles.find(c => String(c.id) === String(targetCycleForBug));
-    const targetTc = findTc(targetTestForBug);
 
-    setIsLinkingUnlinkedBugLoading(true);
-    try {
-      // 1. Link in Jira Issue Link
-      const res = await invoke('linkBugToTest', { testCaseId: targetTestForBug, bugKey });
-      if (res && res.success === false) {
-        addNotification({
-          type: 'error',
-          title: 'Incidencia no encontrada',
-          description: res.error || `La clave "${bugKey}" no existe en Jira.`
-        });
-        setIsLinkingUnlinkedBugLoading(false);
-        return;
-      }
-
-      const bugData = res?.bug || linkingUnlinkedBug;
-
-      // 2. Update cycle execution status with the linked bug
-      const reportCycle = (reportData.cycles || []).find(rc => String(rc.id) === String(targetCycleForBug));
-      const existingEx = reportCycle?.execution?.find(e => String(e.id) === String(targetTestForBug));
-      const currentLinkedBugs = existingEx?.linkedBugs || [];
-      const updatedLinkedBugs = currentLinkedBugs.some(b => b.key === bugKey)
-        ? currentLinkedBugs
-        : [...currentLinkedBugs, { 
-            key: bugKey, 
-            summary: bugData.summary || linkingUnlinkedBug.summary, 
-            severity: bugData.severity || linkingUnlinkedBug.severity, 
-            status: bugData.status || linkingUnlinkedBug.status,
-            version: bugData.version || linkingUnlinkedBug.version || 'Sin versión',
-            versions: bugData.versions || linkingUnlinkedBug.versions || [],
-            fixVersions: bugData.fixVersions || linkingUnlinkedBug.fixVersions || [],
-            created: bugData.created || linkingUnlinkedBug.created,
-            resolutiondate: bugData.resolutiondate || linkingUnlinkedBug.resolutiondate
-          }];
-
-      await invoke('updateTestStatus', {
-        projectId: selectedProjectId,
-        cycleId: targetCycleForBug,
-        testId: targetTestForBug,
-        testRunId: existingEx?.testRunId || existingEx?.testRunKey,
-        linkedBugs: updatedLinkedBugs
-      });
-
-      // 3. Optimistic local update: mark as linked in unlinkedBugs state
-      setUnlinkedBugs(prev => (prev || []).map(b => b.key === bugKey ? { ...b, isLinked: true } : b));
-
-      // 4. Update reportData state
-      setReportData(prev => {
-        const nextCycles = (prev.cycles || []).map(c => {
-          if (String(c.id) !== String(targetCycleForBug)) return c;
-          const nextExec = (c.execution || []).map(ex => {
-            if (String(ex.id) !== String(targetTestForBug)) return ex;
-            return {
-              ...ex,
-              linkedBugs: updatedLinkedBugs
-            };
-          });
-          return { ...c, execution: nextExec };
-        });
-        const nextBugMap = {
-          ...(prev.bugMap || {}),
-          [bugKey]: {
-            ...bugData,
-            key: bugKey
-          }
-        };
-        return { ...prev, cycles: nextCycles, bugMap: nextBugMap };
-      });
-
-      addNotification({
-        type: 'success',
-        title: '✅ Defecto Vinculado',
-        description: `El defecto ${bugKey} fue vinculado con éxito al caso ${targetTc?.key || targetTestForBug} en el ciclo ${cycle?.summary || targetCycleForBug}.`
-      });
-
-      setLinkingUnlinkedBug(null);
-      setTargetCycleForBug('');
-      setTargetTestForBug('');
-    } catch (err) {
-      console.error('Error linking unlinked bug:', err);
-      addNotification({
-        type: 'error',
-        title: 'Error al vincular defecto',
-        description: err.message || 'No se pudo completar la vinculación en Jira.'
-      });
-    } finally {
-      setIsLinkingUnlinkedBugLoading(false);
-    }
-  };
-
-  const getStatusColor = (status) => {
-    const s = normalizeUiStatus(status);
-    switch(s) {
-      case 'Passed': return 'var(--success-bg, #DCFFF1)';
-      case 'Failed': return 'var(--danger-bg, #FFEBE6)';
-      case 'Blocked': return '#FFF0B3';
-      case 'Not Run':
-      default: return '#F1F2F4';
-    }
-  };
-
-  const getStatusTextColor = (status) => {
-    const s = normalizeUiStatus(status);
-    switch(s) {
-      case 'Passed': return 'var(--success-color, #216E4E)';
-      case 'Failed': return 'var(--danger-color, #BF2600)';
-      case 'Blocked': return '#172B4D'; 
-      case 'Not Run':
-      default: return '#44546F'; 
-    }
-  };
 
   const getExecVal = (t) => {
     if (!t) return 'manual';
@@ -8410,14 +6176,6 @@ Then el sistema valida la identidad.
     if (tc && isAutomatedTest(tc)) return 'automatizado';
     return 'manual';
   };
-
-  // Incremental rendering counters for Planning lists (reset on cycle/filter change)
-  const [planningCycleVisible, setPlanningCycleVisible] = useState(LIST_BATCH_SIZE);
-  const [planningAvailVisible, setPlanningAvailVisible] = useState(LIST_BATCH_SIZE);
-  useEffect(() => {
-    setPlanningCycleVisible(LIST_BATCH_SIZE);
-    setPlanningAvailVisible(LIST_BATCH_SIZE);
-  }, [selectedCycle?.id, deferredSearchQuery, planningFolder, planningPriority, planningExecutionType]);
 
   // ─── Tester / folder helpers (Planning & Execution) ───
   const myAccountId = context?.accountId || null;
@@ -8448,91 +6206,10 @@ Then el sistema valida la identidad.
     if (filter === '__ROOT__') return !fid;
     return fid === String(filter);
   };
-  const groupTestsByFolder = (items) => {
-    const map = new Map();
-    items.forEach(t => {
-      const fid = getTestFolderId(t) || '__ROOT__';
-      if (!map.has(fid)) map.set(fid, []);
-      map.get(fid).push(t);
-    });
-    return Array.from(map.entries())
-      .map(([fid, list]) => ({ id: fid, name: fid === '__ROOT__' ? 'Sin carpeta' : (folderPathById.get(fid) || 'Carpeta'), items: list }))
-      .sort((a, b) => (a.id === '__ROOT__' ? 1 : b.id === '__ROOT__' ? -1 : a.name.localeCompare(b.name)));
-  };
-  const isGroupCollapsed = (scope, gid) => !!collapsedGroups[`${scope}:${gid}`];
-  const toggleGroup = (scope, gid) => setCollapsedGroups(prev => {
-    const k = `${scope}:${gid}`;
-    const n = { ...prev };
-    if (n[k]) delete n[k]; else n[k] = true;
-    return n;
-  });
-  const setAllGroups = (scope, groupIds, collapsed) => setCollapsedGroups(prev => {
-    const n = { ...prev };
-    groupIds.forEach(g => { const k = `${scope}:${g}`; if (collapsed) n[k] = true; else delete n[k]; });
-    return n;
-  });
 
-  const groupToolBtnStyle = { background: '#FFFFFF', border: '1px solid #DCDFE4', borderRadius: '4px', padding: '2px 8px', fontSize: '11px', fontWeight: 600, color: '#44546F', cursor: 'pointer', height: '24px', display: 'inline-flex', alignItems: 'center', gap: '4px' };
 
-  // Toolbar: group toggle + expand/collapse all (for a given list scope)
-  const renderGroupToolbar = (scope, items) => {
-    const groupIds = groupByFolder ? groupTestsByFolder(items).map(g => g.id) : [];
-    return (
-      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-        <button type="button" style={{ ...groupToolBtnStyle, background: groupByFolder ? '#E9F2FF' : '#FFFFFF', color: groupByFolder ? '#0C66E4' : '#44546F' }}
-          onClick={() => setGroupByFolder(v => !v)} title="Agrupar la lista por carpeta">
-          📁 {groupByFolder ? 'Agrupado' : 'Agrupar'}
-        </button>
-        {groupByFolder && groupIds.length > 0 && (
-          <>
-            <button type="button" style={groupToolBtnStyle} onClick={() => setAllGroups(scope, groupIds, false)} title="Expandir todas las carpetas">⊞ Expandir</button>
-            <button type="button" style={groupToolBtnStyle} onClick={() => setAllGroups(scope, groupIds, true)} title="Contraer todas las carpetas">⊟ Contraer</button>
-          </>
-        )}
-      </div>
-    );
-  };
 
-  // Renders items grouped by folder with collapsible headers (or flat when grouping is off)
-  const renderGroupedList = (scope, items, renderItem, summaryFn) => {
-    if (!groupByFolder) return items.map(renderItem);
-    return groupTestsByFolder(items).map(g => {
-      const collapsed = isGroupCollapsed(scope, g.id);
-      return (
-        <React.Fragment key={`grp-${scope}-${g.id}`}>
-          <div
-            onClick={() => toggleGroup(scope, g.id)}
-            style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 10px', margin: '6px 0 2px 0', background: '#F7F8F9', border: '1px solid #EBECF0', borderRadius: '6px', cursor: 'pointer', userSelect: 'none' }}
-            title={collapsed ? 'Expandir carpeta' : 'Contraer carpeta'}
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#626F86" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ transform: collapsed ? 'rotate(0deg)' : 'rotate(90deg)', transition: 'transform 0.15s ease', flexShrink: 0 }}>
-              <polyline points="9 18 15 12 9 6"></polyline>
-            </svg>
-            <span style={{ fontSize: '13px' }}>📁</span>
-            <span style={{ fontSize: '12px', fontWeight: 700, color: '#172B4D', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{g.name}</span>
-            {summaryFn && <span style={{ fontSize: '11px', color: '#626F86', flexShrink: 0 }}>{summaryFn(g.items)}</span>}
-            <span style={{ fontSize: '10px', fontWeight: 700, background: '#DCDFE4', color: '#44546F', padding: '1px 7px', borderRadius: '10px', flexShrink: 0 }}>{g.items.length}</span>
-          </div>
-          {!collapsed && g.items.map(renderItem)}
-        </React.Fragment>
-      );
-    });
-  };
 
-  // Collapsible section header helper (Planning lists)
-  const isSectionCollapsed = (key) => !!collapsedGroups[`section:${key}`];
-  const toggleSection = (key) => toggleGroup('section', key);
-  const renderSectionChevron = (key) => {
-    const c = isSectionCollapsed(key);
-    return (
-      <button type="button" onClick={() => toggleSection(key)} title={c ? 'Expandir lista' : 'Contraer lista'}
-        style={{ background: 'transparent', border: 'none', padding: '2px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#44546F" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ transform: c ? 'rotate(0deg)' : 'rotate(90deg)', transition: 'transform 0.15s ease' }}>
-          <polyline points="9 18 15 12 9 6"></polyline>
-        </svg>
-      </button>
-    );
-  };
 
   // Project default view for Execution (configured by admin)
   useEffect(() => {
@@ -8591,7 +6268,6 @@ Then el sistema valida la identidad.
       if (selectedCycle?.id && perCycleCacheRef.current[selectedCycle.id]) {
         perCycleCacheRef.current[selectedCycle.id] = apply(perCycleCacheRef.current[selectedCycle.id]);
       }
-      setExecutionChecked(new Set());
       setAssignModal(null);
       addNotification({
         type: failed.length ? 'warning' : 'success',
@@ -8653,12 +6329,6 @@ Then el sistema valida la identidad.
     );
   };
 
-  // ─── Planning Schedule & Filter States (Stitch Redesign) ───
-  const [planningPlanSearch, setPlanningPlanSearch] = useState('');
-  const [planningShowAllCycles, setPlanningShowAllCycles] = useState(false);
-  const [planningCycleSearch, setPlanningCycleSearch] = useState('');
-  const [planningCycleStatusFilter, setPlanningCycleStatusFilter] = useState('');
-  const [isPlanCalendarOpen, setIsPlanCalendarOpen] = useState(false);
   const [planScheduleForm, setPlanScheduleForm] = useState({
     startDate: '',
     endDate: '',
@@ -8666,11 +6336,7 @@ Then el sistema valida la identidad.
     holidays: [],
     statusBadge: 'ACTIVO'
   });
-  const [newHolidayDate, setNewHolidayDate] = useState('');
-  const [newHolidayDesc, setNewHolidayDesc] = useState('');
-  const [isSavingPlanSchedule, setIsSavingPlanSchedule] = useState(false);
 
-  const [isCycleScheduleOpen, setIsCycleScheduleOpen] = useState(false);
   const [cycleScheduleForm, setCycleScheduleForm] = useState({
     startDate: '',
     endDate: '',
@@ -8680,7 +6346,6 @@ Then el sistema valida la identidad.
     excludeWeekends: true,
     holidays: []
   });
-  const [isSavingCycleSchedule, setIsSavingCycleSchedule] = useState(false);
 
   // Sync active Test Plan schedule into form when selectedPlanId or testPlans changes
   useEffect(() => {
@@ -8695,12 +6360,6 @@ Then el sistema valida la identidad.
       goLiveDate: sched.goLiveDate || '',
       codeFreezeDate: sched.codeFreezeDate || ''
     });
-    if (plan) {
-      const hasSavedDates = Boolean(sched.startDate && sched.endDate);
-      setIsPlanCalendarOpen(!hasSavedDates);
-    } else {
-      setIsPlanCalendarOpen(false);
-    }
   }, [selectedPlanId, testPlans]);
 
   // Sync active Test Cycle schedule into form when selectedCycle or testCycles changes
@@ -8771,7 +6430,6 @@ Then el sistema valida la identidad.
   // Persist Test Plan calendar in Jira Issue Entity Property ('testpulse-schedule')
   const handleSavePlanSchedule = async () => {
     if (!selectedPlanId) return;
-    setIsSavingPlanSchedule(true);
     try {
       const { naturalDays, businessDays } = calcScheduleDays(
         planScheduleForm.startDate,
@@ -8792,7 +6450,6 @@ Then el sistema valida la identidad.
       queryClient.invalidateQueries();
       const savedSchedule = res?.schedule || schedulePayload;
       setTestPlans(prev => prev.map(p => String(p.id) === String(selectedPlanId) ? { ...p, schedule: savedSchedule } : p));
-      setIsPlanCalendarOpen(false);
       addNotification({
         type: 'success',
         title: 'Calendario del Plan guardado',
@@ -8804,14 +6461,12 @@ Then el sistema valida la identidad.
       console.error('Error saving plan schedule:', e);
       addNotification({ type: 'error', title: 'Error al guardar calendario del plan', description: e.message || String(e) });
     } finally {
-      setIsSavingPlanSchedule(false);
     }
   };
 
   // Persist Test Cycle schedule in Jira Issue Entity Property ('testops-plan-link' & 'testpulse-schedule')
   const handleSaveCycleSchedule = async (overrideFields = null) => {
     if (!selectedCycle) return;
-    setIsSavingCycleSchedule(true);
     try {
       const mergedForm = overrideFields ? { ...cycleScheduleForm, ...overrideFields } : cycleScheduleForm;
       const { naturalDays, businessDays } = calcScheduleDays(
@@ -8853,7 +6508,6 @@ Then el sistema valida la identidad.
       console.error('Error saving cycle schedule:', e);
       addNotification({ type: 'error', title: 'Error al guardar propiedades del ciclo', description: e.message || String(e) });
     } finally {
-      setIsSavingCycleSchedule(false);
     }
   };
 
@@ -8918,7 +6572,6 @@ Then el sistema valida la identidad.
                 ? fullExec.linkedBugs
                 : (t.linkedBugs && t.linkedBugs.length > 0 ? t.linkedBugs : (fullExec?.linkedBugs || []));
 
-              const isRunning = !!runningTests[testId];
               const localHasMoreIters = (Array.isArray(t.iterations) ? t.iterations.length : 0) > (Array.isArray(fullExec?.iterations) ? fullExec.iterations.length : 0);
               // v6.5.0: the status never becomes "In Progress" while a test runs (Jira has no such state).
               const preservedStatus = (localHasMoreIters && t.status ? t.status : (fullExec?.status || t.status));
@@ -8971,289 +6624,9 @@ Then el sistema valida la identidad.
   };
 
 
-  const [isBackingUp, setIsBackingUp] = useState(false);
-  const [backupProgress, setBackupProgress] = useState(null);
 
-  const handleDownloadFullBackup = async () => {
-    if (isBackingUp) return;
-    if (!selectedProjectId) {
-      addNotification({ type: 'warning', title: 'Selecciona un proyecto', description: 'Debes seleccionar un proyecto para exportar su copia de seguridad.' });
-      return;
-    }
 
-    setIsBackingUp(true);
-    setBackupProgress({ step: 1, totalSteps: 4, message: 'Cargando carpetas, planes y configuración...', percent: 10 });
 
-    try {
-      const config = projectConfig || { testCaseType: 'Test Case', testCycleType: 'Test Cycle', planIssueType: 'Test Set' };
-      const currentProj = projects.find(p => String(p.id) === String(selectedProjectId));
-      const projKey = currentProj?.key || selectedProjectId;
-
-      // 1. Fetch Structural Data (using fetchAllTestCases so all paginated test cases are included)
-      const [fetchedFolders, fetchedPlans, fetchedCycles, fetchedCases] = await Promise.all([
-        invoke('getFolders', { projectId: selectedProjectId }).catch(() => []),
-        invoke('getTestPlans', { projectId: selectedProjectId, config }).catch(() => []),
-        invoke('getTestCycles', { projectId: selectedProjectId, config }).catch(() => []),
-        fetchAllTestCases({ folderId: null, projectId: selectedProjectId, config }).catch(() => [])
-      ]);
-
-      const resolvedCases = Array.isArray(fetchedCases) ? fetchedCases : (Array.isArray(fetchedCases?.issues) ? fetchedCases.issues : []);
-      const casesArray = resolvedCases.length > 0 ? resolvedCases : (testCases || []);
-      const cyclesArray = Array.isArray(fetchedCycles) ? fetchedCycles : (testCycles || []);
-      const plansArray = Array.isArray(fetchedPlans) ? fetchedPlans : (testPlans || []);
-      const foldersArray = Array.isArray(fetchedFolders) ? fetchedFolders : (folders || []);
-
-      // 2. Fetch Test Cases Formats/Steps
-      setBackupProgress({
-        step: 2,
-        totalSteps: 4,
-        message: `Extrayendo pasos y formatos de ${casesArray.length} casos de prueba...`,
-        percent: 25
-      });
-
-      const caseIds = casesArray.map(c => c.id).filter(Boolean);
-      let caseDetailsMap = {};
-      if (caseIds.length > 0) {
-        try {
-          caseDetailsMap = await invoke('getTestCaseDetailsBatch', { caseIds }) || {};
-        } catch (e) {
-          console.warn('Error fetching case details batch:', e);
-        }
-      }
-
-      const enrichedTestCases = casesArray.map(tc => ({
-        ...tc,
-        testFormat: caseDetailsMap[tc.id] || null
-      }));
-
-      // 3. Fetch Full Executions for each Cycle
-      setBackupProgress({
-        step: 3,
-        totalSteps: 4,
-        message: `Iniciando respaldo de ${cyclesArray.length} ciclos de prueba...`,
-        percent: 35
-      });
-
-      const enrichedCycles = [];
-      let totalExecutionsCount = 0;
-
-      for (let i = 0; i < cyclesArray.length; i++) {
-        const cycle = cyclesArray[i];
-        setBackupProgress({
-          step: 3,
-          totalSteps: 4,
-          message: `Respaldando ciclo ${i + 1} de ${cyclesArray.length}: "${cycle.summary || cycle.key}"...`,
-          percent: 35 + Math.round(((i + 1) / Math.max(cyclesArray.length, 1)) * 55)
-        });
-
-        let executions = [];
-        let indexSummary = [];
-        try {
-          [executions, indexSummary] = await Promise.all([
-            invoke('getCycleExecution', { cycleId: cycle.id }).catch(() => []),
-            invoke('getCycleExecutionSummary', { cycleId: cycle.id }).catch(() => [])
-          ]);
-        } catch (e) {
-          console.warn(`Error fetching cycle ${cycle.id} execution:`, e);
-        }
-
-        const execCount = (executions && executions.length) || (indexSummary && indexSummary.length) || 0;
-        totalExecutionsCount += execCount;
-
-        enrichedCycles.push({
-          id: cycle.id,
-          key: cycle.key,
-          summary: cycle.summary,
-          planId: cycle.planId || null,
-          created: cycle.created,
-          updated: cycle.updated,
-          lightweightIndex: indexSummary || [],
-          executions: executions || []
-        });
-      }
-
-      // 4. Assemble Backup File
-      setBackupProgress({
-        step: 4,
-        totalSteps: 4,
-        message: 'Construyendo y empaquetando archivo JSON de respaldo...',
-        percent: 95
-      });
-
-      const fullBackupPayload = {
-        app: "Test Pulse",
-        version: "2.0",
-        backupGeneratedAt: new Date().toISOString(),
-        project: {
-          id: selectedProjectId,
-          key: projKey,
-          name: currentProj?.name || projKey
-        },
-        stats: {
-          totalFolders: foldersArray.length,
-          totalTestCases: enrichedTestCases.length,
-          totalTestPlans: plansArray.length,
-          totalTestCycles: enrichedCycles.length,
-          totalExecutions: totalExecutionsCount
-        },
-        config: projectConfig,
-        folders: foldersArray,
-        testCases: enrichedTestCases,
-        testPlans: plansArray,
-        testCycles: enrichedCycles
-      };
-
-      const jsonString = JSON.stringify(fullBackupPayload, null, 2);
-      const blob = new Blob([jsonString], { type: 'application/json' });
-      const nowStr = new Date().toISOString().replace(/[:.]/g, '-');
-      const filename = `testpulse_full_backup_${projKey}_${nowStr}.json`;
-
-      // Trigger direct browser download
-      const url = URL.createObjectURL(blob);
-      const downloadAnchor = document.createElement('a');
-      downloadAnchor.href = url;
-      downloadAnchor.download = filename;
-      document.body.appendChild(downloadAnchor);
-      downloadAnchor.click();
-      document.body.removeChild(downloadAnchor);
-      URL.revokeObjectURL(url);
-
-      setBackupProgress({
-        done: true,
-        filename,
-        stats: fullBackupPayload.stats
-      });
-
-      addNotification({
-        type: 'success',
-        title: '✅ Respaldo descargado',
-        description: `Se guardó "${filename}" con ${totalExecutionsCount} ejecuciones y ${enrichedTestCases.length} casos.`
-      });
-
-    } catch (err) {
-      console.error('Error generando backup:', err);
-      addNotification({
-        type: 'error',
-        title: 'Error generando respaldo',
-        description: err.message || String(err)
-      });
-      setBackupProgress(null);
-    } finally {
-      setIsBackingUp(false);
-    }
-  };
-
-  const transferSingleEvidence = async (ev, targetRunKeyOrId) => {
-    if (!ev || !targetRunKeyOrId) return ev;
-    try {
-      let blob = null;
-      let filename = (typeof ev === 'object' ? ev.filename : null) || (typeof ev === 'string' ? 'evidence.png' : `evidence_${ev.id || Date.now()}.png`);
-
-      if (ev && typeof ev === 'object' && ev.data && typeof ev.data === 'string' && ev.data.startsWith('data:')) {
-        const res = await fetch(ev.data);
-        blob = await res.blob();
-      } else if (ev && (typeof ev === 'object' ? ev.url : null)) {
-        let downloadUrl = ev.url;
-        if (downloadUrl.startsWith('http')) {
-          downloadUrl = downloadUrl.replace(/^https?:\/\/[^\/]+/, '');
-        }
-        const fileRes = await requestJira(downloadUrl);
-        if (fileRes.ok) {
-          blob = await fileRes.blob();
-        }
-      } else if (ev && (typeof ev === 'object' ? ev.id : (typeof ev === 'string' && !ev.startsWith('data:') ? ev : null))) {
-        const evId = typeof ev === 'object' ? ev.id : ev;
-        const fileRes = await requestJira(`/rest/api/3/attachment/content/${evId}`);
-        if (fileRes.ok) {
-          blob = await fileRes.blob();
-        }
-      }
-
-      if (blob) {
-        const formData = new FormData();
-        formData.append('file', blob, filename);
-        const uploadRes = await requestJira(`/rest/api/3/issue/${targetRunKeyOrId}/attachments`, {
-          method: 'POST',
-          body: formData,
-          headers: {
-            'Accept': 'application/json',
-            'X-Atlassian-Token': 'no-check'
-          }
-        });
-        if (uploadRes.ok) {
-          const uploaded = await uploadRes.json();
-          if (uploaded && uploaded.length > 0) {
-            return {
-              id: uploaded[0].id,
-              filename: uploaded[0].filename,
-              url: uploaded[0].content
-            };
-          }
-        }
-      }
-    } catch (err) {
-      console.warn('Error transferSingleEvidence for target', targetRunKeyOrId, err);
-    }
-    return ev;
-  };
-
-  const transferEvidencesForTestRun = async (testExec, targetRunKeyOrId) => {
-    if (!testExec || !targetRunKeyOrId) return testExec;
-
-    // 1. General evidences (filter out any that belong to iterations)
-    const iterEvKeys = new Set();
-    (testExec.iterations || []).forEach(it => {
-      (it.evidences || []).forEach(e => {
-        if (e) {
-          const id = typeof e === 'object' ? (e.id ? String(e.id) : '') : String(e);
-          const name = typeof e === 'object' ? (e.filename ? String(e.filename) : '') : '';
-          const url = typeof e === 'object' ? (e.url ? String(e.url) : '') : '';
-          if (id) iterEvKeys.add(id);
-          if (name) iterEvKeys.add(name);
-          if (url) iterEvKeys.add(url);
-        }
-      });
-    });
-
-    const rawGeneral = [...(testExec.evidences || [])];
-    if (testExec.evidence && rawGeneral.length === 0) rawGeneral.push(testExec.evidence);
-    const generalEvs = rawGeneral.filter(ev => {
-      if (!ev) return false;
-      const id = typeof ev === 'object' ? (ev.id ? String(ev.id) : '') : String(ev);
-      const name = typeof ev === 'object' ? (ev.filename ? String(ev.filename) : '') : '';
-      const url = typeof ev === 'object' ? (ev.url ? String(ev.url) : '') : '';
-      if (id && iterEvKeys.has(id)) return false;
-      if (name && iterEvKeys.has(name)) return false;
-      if (url && iterEvKeys.has(url)) return false;
-      return true;
-    });
-
-    const transferredGeneral = [];
-    for (const ev of generalEvs) {
-      const transferred = await transferSingleEvidence(ev, targetRunKeyOrId);
-      transferredGeneral.push(transferred);
-    }
-
-    // 2. Iteration evidences
-    const transferredIters = [];
-    if (Array.isArray(testExec.iterations)) {
-      for (const iter of testExec.iterations) {
-        const iterEvs = iter.evidences || [];
-        const newIterEvs = [];
-        for (const ev of iterEvs) {
-          const transferred = await transferSingleEvidence(ev, targetRunKeyOrId);
-          newIterEvs.push(transferred);
-        }
-        transferredIters.push({ ...iter, evidences: newIterEvs });
-      }
-    }
-
-    return {
-      ...testExec,
-      evidences: transferredGeneral,
-      iterations: transferredIters
-    };
-  };
 
 
   const handleGlobalTestAutomatedReportDispatch = async () => {
@@ -9315,26 +6688,26 @@ Then el sistema valida la identidad.
     if (!selectedTraceabilityItem) return null;
     return (
       <Suspense fallback={null}>
-        <TraceabilitySlidePanel ctx={{ askArex: newDesign ? askArex : null, arexPending, openArexItem, formatFileSize, handlePreviewEvidence, inlineAttachmentUrls, loadTestCaseDetails, openTraceabilityItemModal, projectConfig, reportData, requirementsMap, selectedTraceabilityDetails, selectedTraceabilityItem, selectedTraceabilityLoading, setModalDetailTab, setSelectedBug, setSelectedTestCase, setSelectedTraceabilityItem, testCases, testCycles, testPlans }} />
+        <TraceabilitySlidePanel ctx={{ askArex, arexPending, openArexItem, formatFileSize, handlePreviewEvidence, inlineAttachmentUrls, loadTestCaseDetails, openTraceabilityItemModal, projectConfig, reportData, requirementsMap, selectedTraceabilityDetails, selectedTraceabilityItem, selectedTraceabilityLoading, setModalDetailTab, setSelectedBug, setSelectedTestCase, setSelectedTraceabilityItem, testCases, testCycles, testPlans }} />
       </Suspense>
     );
   };
 
   const renderPlanningTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando módulo de Planning..." />}>
-      <PlanningView ctx={{ newDesign, folders, setProjectConfig, handleResyncCycle, resyncRunning, resyncProgress, resyncResult, resyncCycleId, snapshotFieldMap, activeCycleIdRef, addNotification, addingProgress, availableEnvironments, calcScheduleDays, cycleScheduleForm, cycleTests, deferredSearchQuery, deletedIdsRef, filteredTestCycles, findTc, folderPaths, formatShortDateEs, getExecVal, groupByFolder, handleAddTestToCycle, handleCreateIssue, openRenameDialog, handleCycleSelect, handleLinkCycleToPlan, handleRemoveManyFromCycle, handleRemoveTestFromCycle, handleSaveCycleSchedule, handleSavePlanSchedule, handleUnlinkCycleFromPlan, handleDeleteCycle, canDeleteIssues, isAddingAll, isAdmin, isCycleInPlan, isCycleScheduleOpen, isFolderSidebarVisible, isLoadingCycleTests, isPlanCalendarOpen, isResizing, isSavingCycleSchedule, isSavingPlanSchedule, isSectionCollapsed, loading, newHolidayDate, newHolidayDesc, perCycleCacheRef, perCycleDeletedRef, planScheduleForm, planningAvailVisible, planningChecked, planningCycleSearch, planningCycleVisible, planningExecutionType, planningFolder, planningPlanSearch, planningPriority, planningShowAllCycles, projectConfig, renderGroupToolbar, renderGroupedList, renderSectionChevron, safeSetCycleTests, selectedCycle, selectedPlanId, selectedProjectId, selectedTestsForCycle, setActiveTab, setAddingProgress, setCycleScheduleForm, setCycleTests, setIsAddingAll, setIsCycleScheduleOpen, setIsPlanCalendarOpen, setIsResizing, setNewHolidayDate, setNewHolidayDesc, setPlanScheduleForm, setPlanningAvailVisible, setPlanningChecked, setPlanningCycleVisible, setPlanningExecutionType, setPlanningFolder, setPlanningPlanSearch, setPlanningPriority, setPlanningShowAllCycles, setSelectedCycle, setSelectedPlanId, setSelectedTestsForCycle, setTestCycles, setTestPlans, showConfirm, sidebarWidth, testCases, testCycles, testPlans, toggleFolderSidebar }} />
+      <PlanningView ctx={{ folders, setProjectConfig, handleResyncCycle, resyncRunning, resyncProgress, resyncResult, resyncCycleId, snapshotFieldMap, activeCycleIdRef, addNotification, addingProgress, availableEnvironments, calcScheduleDays, cycleScheduleForm, cycleTests, deferredSearchQuery, deletedIdsRef, filteredTestCycles, findTc, folderPaths, getExecVal, handleCreateIssue, openRenameDialog, handleCycleSelect, handleLinkCycleToPlan, handleRemoveManyFromCycle, handleRemoveTestFromCycle, handleSaveCycleSchedule, handleSavePlanSchedule, handleUnlinkCycleFromPlan, handleDeleteCycle, canDeleteIssues, isAddingAll, isAdmin, isCycleInPlan, perCycleCacheRef, perCycleDeletedRef, planScheduleForm, planningExecutionType, planningFolder, planningPriority, projectConfig, safeSetCycleTests, selectedCycle, selectedPlanId, selectedProjectId, selectedTestsForCycle, setActiveTab, setAddingProgress, setCycleScheduleForm, setCycleTests, setIsAddingAll, setPlanScheduleForm, setPlanningExecutionType, setPlanningFolder, setPlanningPriority, setSelectedCycle, setSelectedPlanId, setSelectedTestsForCycle, setTestCycles, setTestPlans, showConfirm, testCases, testCycles, testPlans }} />
     </Suspense>
   );
 
   const renderExecutionTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando módulo de Execution..." />}>
-      <ExecutionView ctx={{ newDesign, selectedProjectId, handleSaveRunFields, handleCreateIssue, folders, testCases, _uid, _uname, addNotification, availableEnvironments, bugKeyInput, calcScheduleDays, cycleScheduleForm, cycleTests, deferredExecutionSearch, doLinkBug, handleUnlinkBug, projectConfig, askArex, arexSignal, setArexReview, execFolderFilter, execTesterFilter, execTesterFilterSource, executionChecked, executionCurrentPage, executionPageSize, executionSearchQuery, executionSortBy, executionStatusFilter, executionTestDetails, expandedExecutionTest, filteredTestCycles, findTc, folderPaths, formatScenarioHtml, formatShortDateEs, getExecVal, getStatusColor, getStatusTextColor, groupByFolder, groupToolBtnStyle, handleAddIteration, handleCaptureScreen, handleCreateBug, handleCreateIssue, handleCycleSelect, handleDeleteEvidence, handleAddEvidenceLink, handleDeleteIteration, handleIterationChange, handleOpenQrCapture, handlePreviewEvidence, handleRenameEvidence, handleRunTest, handleStopExecution, handleToggleExecutionTest, handleUpdateTestStatus, handleUploadEvidence, isAdmin, isCycleInPlan, isFolderSidebarVisible, isLoadingCycleTests, isResizing, isTestMine, isTestUnassigned, linkingBugTestId, matchesFolder, matchesTester, mergeIterationsPreservingLocal, myAccountId, openAssignModal, perCycleCacheRef, planCyclesSummary, planScheduleForm, renderGroupToolbar, renderGroupedList, runningTests, selectedCycle, selectedPlanId, setActiveTab, setBugKeyInput, setCycleTests, setExecFolderFilter, setExecTesterFilter, setExecTesterFilterSource, setExecutionChecked, setExecutionCurrentPage, setExecutionPageSize, setExecutionSearchQuery, setExecutionSortBy, setExecutionStatusFilter, setExpandedExecutionTest, setIsResizing, setLinkingBugTestId, setRefreshTrigger, setSelectedBug, setSelectedCycle, setSelectedPlanId, sidebarWidth, testCycles, testPlans, toggleFolderSidebar }} />
+      <ExecutionView ctx={{ selectedProjectId, handleSaveRunFields, handleCreateIssue, _uid, _uname, addNotification, availableEnvironments, calcScheduleDays, cycleScheduleForm, cycleTests, deferredExecutionSearch, doLinkBug, handleUnlinkBug, projectConfig, askArex, arexSignal, setArexReview, execFolderFilter, execTesterFilter, execTesterFilterSource, executionCurrentPage, executionPageSize, executionSearchQuery, executionSortBy, executionStatusFilter, executionTestDetails, expandedExecutionTest, filteredTestCycles, findTc, folderPaths, formatScenarioHtml, getExecVal, handleAddIteration, handleCaptureScreen, handleCreateBug, handleCreateIssue, handleCycleSelect, handleDeleteEvidence, handleAddEvidenceLink, handleDeleteIteration, handleIterationChange, handleOpenQrCapture, handlePreviewEvidence, handleRunTest, handleStopExecution, handleToggleExecutionTest, handleUpdateTestStatus, handleUploadEvidence, isCycleInPlan, isResizing, isTestMine, matchesFolder, matchesTester, mergeIterationsPreservingLocal, myAccountId, openAssignModal, runningTests, selectedCycle, selectedPlanId, setActiveTab, setExecFolderFilter, setExecTesterFilter, setExecTesterFilterSource, setExecutionCurrentPage, setExecutionSearchQuery, setExecutionStatusFilter, setExpandedExecutionTest, setRefreshTrigger, setSelectedBug, setSelectedPlanId, testCycles, testPlans }} />
     </Suspense>
   );
 
   const renderReportsTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando métricas y tableros de Reports..." />}>
-      <ReportsView ctx={{ newDesign, isAdmin, setProjectConfig, addNotification, availableEnvironments, calcScheduleDays, circuitBreakerActive, context, dashboardBugSearch, dashboardCycleBugFilter, dashboardGeneralBugSearch, dashboardGeneralBugStatusTab, dashboardSubView, dashboardWidgets, draggedWidgetIndex, executiveReportBuild, executiveReportContainerRef, executiveReportModalOpen, executiveReportNotes, executiveReportSubject, findTc, folderPaths, folders, formatShortDateEs, getExecVal, handleAddWidget, handleConfirmLinkUnlinkedBug, handleDragOver, handleDragStart, handleDrop, handleMoveWidget, handleRemoveWidget, handleRemoveWidgetByType, handleResetDashboardLayout, handleSaveDashboardLayout, handleToggleWidgetWidth, isCustomizingDashboard, isCycleInPlan, isFolderSidebarVisible, isHydratingReport, isLinkingUnlinkedBugLoading, isRefreshingReport, isResizing, linkingUnlinkedBug, loadReportData, perCycleCacheRef, planScheduleForm, projectConfig, projects, reportAutomationConfig, reportData, reportLoading, reportSelectedCycles, reportSelectedPlans, reportSelectedVersions, requirementsMap, runsCycleCarouselRef, runsPlanDropdownOpen, selectedDashboardSeverityFilter, selectedPlanId, selectedProjectId, setDashboardBugSearch, setDashboardCycleBugFilter, setDashboardGeneralBugSearch, setDashboardGeneralBugStatusTab, setDashboardSubView, setExecutiveReportBuild, setExecutiveReportModalOpen, setExecutiveReportNotes, setExecutiveReportSubject, setIsCustomizingDashboard, setIsResizing, setLinkingUnlinkedBug, setReportAutomationLastDispatch, setReportAutomationTesting, setReportSelectedCycles, setReportSelectedPlans, setRunsPlanDropdownOpen, setSelectedBug, setSelectedDashboardSeverityFilter, setShowAddWidgetModal, setShowUnlinkedBugsModal, setTargetCycleForBug, setTargetTestForBug, showAddWidgetModal, showUnlinkedBugsModal, sidebarWidth, targetCycleForBug, targetTestForBug, testCases, testCycles, testPlans, toggleFolderSidebar, unlinkedBugs }} />
+      <ReportsView ctx={{ isAdmin, setProjectConfig, addNotification, context, dashboardSubView, executiveReportBuild, executiveReportContainerRef, executiveReportModalOpen, executiveReportNotes, executiveReportSubject, findTc, folderPaths, getExecVal, isCycleInPlan, isHydratingReport, loadReportData, perCycleCacheRef, projectConfig, projects, reportData, reportLoading, reportSelectedCycles, reportSelectedPlans, reportSelectedVersions, selectedProjectId, setDashboardSubView, setExecutiveReportBuild, setExecutiveReportModalOpen, setExecutiveReportNotes, setExecutiveReportSubject, setReportSelectedCycles, setReportSelectedPlans, setSelectedBug, testCases, testCycles, testPlans, unlinkedBugs }} />
     </Suspense>
   );
 
@@ -9347,16 +6720,14 @@ Then el sistema valida la identidad.
   }, [activeTab]);
 
   // ─── Inicio (Test Pulse 5.0, v4.41.0) ───
-  // When the new design turns on, land on Inicio once; when it turns off while Inicio is
-  // open, fall back to the classic first tab (Inicio doesn't exist there).
+  // Land on Inicio once, the first time the app opens.
   const landedOnHomeRef = useRef(false);
   useEffect(() => {
-    if (newDesign && !landedOnHomeRef.current) {
+    if (!landedOnHomeRef.current) {
       landedOnHomeRef.current = true;
       setActiveTab(prev => (prev === 'design' ? 'home' : prev));
     }
-    if (!newDesign && activeTab === 'home') setActiveTab('design');
-  }, [newDesign, activeTab]);
+  }, []);
 
   // Opens a cycle from Inicio in Ejecución, selecting its plan first.
   const openCycleFromHome = (cycle) => {
@@ -9375,13 +6746,13 @@ Then el sistema valida la identidad.
   const renderLifecycleTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando ciclo de vida..." />}>
       {/* isActive (v4.30.2): the view is kept mounted, so it needs to know when it is shown again. */}
-      <LifecycleView ctx={{ newDesign, openArexItem, askArex, arexSignal, addNotification, isAdmin, selectedProjectId, isActive: activeTab === 'lifecycle', refreshSignal: lifecycleRefreshSignal }} />
+      <LifecycleView ctx={{ openArexItem, askArex, arexSignal, addNotification, isAdmin, selectedProjectId, isActive: activeTab === 'lifecycle', refreshSignal: lifecycleRefreshSignal }} />
     </Suspense>
   );
 
   const renderConfigTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando Configuración..." />}>
-      <SettingsView ctx={{ newDesign, DEFAULT_EXECUTION_ENVIRONMENTS, addNotification, availableEnvironments, context, editingEnvDesc, editingEnvId, editingEnvName, findTc, handleResyncCycleRuns, handleSaveConfig, handleUpdateEnvironmentsCatalog, isAdmin, isCycleInPlan, isHydratingReport, isProjectAllowed, isRefreshingReport, isSavingConfig, isSavingEnvCatalog, linkTypes, loadReportAutomationConfig, loadReportData, newEnvDesc, newEnvName, projectConfig, projectIssueTypes, projects, reportAutomationConfig, reportData, reportLoading, resyncCycleId, resyncProgress, resyncResult, resyncRunning, selectedProjectId, setActiveTab, setAllowedProjects, setEditingEnvDesc, setFolders, setEditingEnvId, setEditingEnvName, setIsProjectAllowed, setNewEnvDesc, setNewEnvName, setProjectConfig, setResyncCycleId, setResyncResult, setSelectedCycle, setSelectedPlanId, setShowReportAutomationModal, snapshotFieldMap, testCases, testCycles, testPlans, unlinkedBugs }} />
+      <SettingsView ctx={{ DEFAULT_EXECUTION_ENVIRONMENTS, addNotification, availableEnvironments, context, editingEnvDesc, editingEnvId, editingEnvName, findTc, handleSaveConfig, handleUpdateEnvironmentsCatalog, isAdmin, isCycleInPlan, isHydratingReport, isProjectAllowed, isRefreshingReport, isSavingConfig, isSavingEnvCatalog, linkTypes, loadReportAutomationConfig, loadReportData, projectConfig, projectIssueTypes, projects, reportAutomationConfig, reportData, reportLoading, selectedProjectId, setActiveTab, setEditingEnvDesc, setFolders, setEditingEnvId, setEditingEnvName, setIsProjectAllowed, setProjectConfig, setSelectedCycle, setSelectedPlanId, setShowReportAutomationModal, testCases, testCycles, testPlans, unlinkedBugs }} />
     </Suspense>
   );
 
@@ -9522,7 +6893,7 @@ Then el sistema valida la identidad.
   const activeDockCssWidth = getDockSplitCssWidth(dockWidth);
 
   return (
-    <div className={`app-container${newDesign ? ' tp5' : ''}`}>
+    <div className="app-container tp5">
       {renderTopNav()}
       
       <div
@@ -9557,7 +6928,7 @@ Then el sistema valida la identidad.
           </div>
         ) : (
           <>
-            {activeTab === 'home' && newDesign && renderHomeTab()}
+            {activeTab === 'home' && renderHomeTab()}
             {activeTab === 'design' && renderDesignTab()}
             {activeTab === 'planning' && renderPlanningTab()}
             {activeTab === 'execution' && renderExecutionTab()}
@@ -9604,7 +6975,7 @@ Then el sistema valida la identidad.
       {renderModal()}
       {renderSlidePanel()}
       {renderTestCaseEditor()}
-      {bugReport && newDesign && (
+      {bugReport && (
         <BugReport5
           test={bugReport.test}
           details={bugReport.test ? executionTestDetails[bugReport.test.id] : null}
@@ -9627,7 +6998,7 @@ Then el sistema valida la identidad.
           onOpenJiraForm={() => { const t = bugReport.test; setBugReport(null); openJiraBugModal(t || {}); }}
         />
       )}
-      {arexStories && newDesign && (
+      {arexStories && (
         <ArexStoriesReview5
           epicKey={arexStories.epicKey}
           invoke={invoke}
@@ -9636,7 +7007,7 @@ Then el sistema valida la identidad.
           onDone={(keys) => { if (arexStories.onDone) arexStories.onDone(); setArexSignal(n => n + 1); if (keys && keys.length) setLifecycleRefreshSignal(n => n + 1); }}
         />
       )}
-      {arexDoc && newDesign && (
+      {arexDoc && (
         <ArexDocReview5
           docRef={arexDoc.docRef}
           invoke={invoke}
@@ -9646,7 +7017,7 @@ Then el sistema valida la identidad.
           onChanged={() => { setArexSignal(n => n + 1); setLifecycleRefreshSignal(n => n + 1); }}
         />
       )}
-      {arexStatic && newDesign && (
+      {arexStatic && (
         <ArexStaticReview5
           storyKey={arexStatic.storyKey}
           invoke={invoke}
@@ -9655,7 +7026,7 @@ Then el sistema valida la identidad.
           onDone={() => { if (arexStatic.onDone) arexStatic.onDone(); setArexSignal(n => n + 1); setLifecycleRefreshSignal(n => n + 1); }}
         />
       )}
-      {arexBacklog && newDesign && (
+      {arexBacklog && (
         <ArexBacklogReview5
           docRef={arexBacklog.docRef}
           invoke={invoke}
@@ -9669,7 +7040,7 @@ Then el sistema valida la identidad.
           }}
         />
       )}
-      {arexCases && newDesign && (
+      {arexCases && (
         <ArexCasesReview5
           storyKey={arexCases.storyKey}
           projectId={selectedProjectId}
@@ -9693,7 +7064,7 @@ Then el sistema valida la identidad.
           }}
         />
       )}
-      {arexReview && newDesign && (
+      {arexReview && (
         <ArexReview5
           issueKey={arexReview.issueKey}
           invoke={invoke}
@@ -9703,7 +7074,7 @@ Then el sistema valida la identidad.
           onUseBugDraft={arexReview.run ? (draft) => handleCreateBug(arexReview.run, draft, arexReview.issueKey) : null}
         />
       )}
-      {previewModalData && newDesign && (
+      {previewModalData && (
         <EvidenceViewer5
           data={previewModalData}
           onClose={() => setPreviewModalData(null)}
@@ -9711,99 +7082,6 @@ Then el sistema valida la identidad.
           onDownload={(url) => router.open(url)}
           PdfPreview={PdfDocumentPreview}
         />
-      )}
-      {previewModalData && !newDesign && (
-        <div className="modal-overlay" style={{zIndex: 9999}} onClick={() => {
-          setPreviewModalData(null);
-        }}>
-          <div className="modal-content glass" style={{width: '92%', height: '90%', maxWidth: '1200px', display: 'flex', flexDirection: 'column'}} onClick={(e) => e.stopPropagation()}>
-            <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', gap: '12px'}}>
-              <h2 style={{margin: 0, fontSize: '1.15rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, display: 'flex', alignItems: 'center', gap: '8px'}}>
-                <span>{(previewModalData.isPdf || /\.pdf$/i.test(previewModalData.filename || '')) ? '📄' : (previewModalData.isVideo || previewModalData.filename?.match(/\.(mp4|mov|webm)$/i) ? '🎥' : '📷')}</span>
-                <span>{previewModalData.filename}</span>
-              </h2>
-              <div style={{display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0}}>
-                {previewModalData.blobUrl && (
-                  <a
-                    href={previewModalData.blobUrl}
-                    download={previewModalData.filename}
-                    className="btn-secondary"
-                    style={{ padding: '0.4rem 0.8rem', background: '#0C66E4', color: '#fff', textDecoration: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-                  >
-                    ⬇ Descargar
-                  </a>
-                )}
-                {previewModalData.downloadUrl && (
-                  <button
-                    onClick={() => router.open(previewModalData.downloadUrl)}
-                    className="btn-secondary"
-                    style={{ padding: '0.4rem 0.8rem', background: '#0C66E4', color: '#fff', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
-                  >
-                    ⬇ Descargar archivo
-                  </button>
-                )}
-                <button
-                  className="btn-secondary"
-                  onClick={() => {
-                    setPreviewModalData(null);
-                  }}
-                  style={{ padding: '0.4rem 0.8rem', background: 'var(--danger-color, #DE350B)', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 600 }}
-                >
-                  ✕ Cerrar
-                </button>
-              </div>
-            </div>
-            <div style={{flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', overflow: 'hidden', background: '#091E42', borderRadius: '6px', minHeight: '320px', position: 'relative'}}>
-              {previewModalData.loading ? (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', color: '#DEEBFF' }}>
-                  <div className="spinner" style={{ width: '32px', height: '32px', border: '3px solid rgba(255,255,255,0.2)', borderTop: '3px solid #579DFF', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
-                  <p style={{ margin: 0, fontSize: '13px', fontWeight: 500 }}>Cargando vista previa...</p>
-                </div>
-              ) : previewModalData.error ? (
-                <div style={{ textAlign: 'center', color: '#FFEBE6', padding: '20px' }}>
-                  <p style={{ fontSize: '14px', marginBottom: '12px' }}>⚠️ {previewModalData.error}</p>
-                  {previewModalData.downloadUrl && (
-                    <button
-                      onClick={() => router.open(previewModalData.downloadUrl)}
-                      style={{ background: '#0C66E4', color: '#FFF', border: 'none', padding: '8px 16px', borderRadius: '4px', cursor: 'pointer', fontWeight: 600 }}
-                    >
-                      Descargar archivo directamente
-                    </button>
-                  )}
-                </div>
-              ) : (previewModalData.isPdf || /\.pdf$/i.test(previewModalData.filename || '')) ? (
-                <PdfDocumentPreview
-                  byteArray={previewModalData.byteArray}
-                  blobUrl={previewModalData.blobUrl}
-                  filename={previewModalData.filename}
-                />
-              ) : (previewModalData.isVideo || previewModalData.filename?.match(/\.(mp4|mov|webm)$/i)) ? (
-                <video
-                  controls
-                  autoPlay
-                  playsInline
-                  controlsList="nodownload"
-                  style={{ maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto', objectFit: 'contain', borderRadius: '4px', background: '#000', outline: 'none' }}
-                  src={previewModalData.blobUrl || (previewModalData.base64 ? `data:${previewModalData.mimeType || 'video/mp4'};base64,${previewModalData.base64}` : '')}
-                />
-              ) : (
-                <img
-                  src={previewModalData.blobUrl || (previewModalData.base64 ? `data:${previewModalData.mimeType || 'image/png'};base64,${previewModalData.base64}` : '')}
-                  alt={previewModalData.filename || "Evidence preview"}
-                  style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: '4px' }}
-                />
-              )}
-            </div>
-            {previewModalData.note && (
-              <div style={{ marginTop: '0.75rem', padding: '10px 14px', background: '#E9F2FF', border: '1px solid #B2D4FF', borderRadius: '6px', color: '#0747A6', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '15px' }}>💬</span>
-                <div>
-                  <strong>Nota del tester:</strong> {previewModalData.note}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
       )}
       {renderModals()}
     </div>

@@ -168,7 +168,7 @@ test('the case is edited in its side panel: title, description, properties, stor
   const app = read('static/hello-world/src/App.js');
   assert.match(app, /useTestCaseInlineEdit\(\{/);
   assert.match(app, /<EditableCaseTitle edit=\{caseEdit\}/);
-  assert.match(app, /<EditableCaseDescription edit=\{caseEdit\} \/>/);
+  assert.match(app, /<EditableCaseDetailRich edit=\{caseEdit\} \/>/);
   assert.match(app, /<EditableCaseProperties edit=\{caseEdit\}/);
   // Editing a property must not re-read the description: the effect depends on the case id.
   assert.match(app, /\[selectedTestCase\?\.id, descriptionReloadKey\]/);
@@ -195,8 +195,8 @@ test('nothing becomes editable or is written until "Editar" and "Guardar" are pr
 
   const app = read('static/hello-world/src/App.js');
   assert.match(app, /\{caseEdit\.propsEditing \? \(/);
-  assert.match(app, /<EditLink onClick=\{caseEdit\.startPropertiesEdit\}/);
-  assert.match(app, /<EditLink onClick=\{caseEdit\.startDescriptionEdit\}/);
+  assert.match(app, /<button[^>]*onClick=\{caseEdit\.startPropertiesEdit\}/);
+  assert.match(app, /<button[^>]*onClick=\{caseEdit\.startDescriptionEdit\}/);
   assert.doesNotMatch(app, /caseEdit\.ready/);
 
   // The backend returns the label of each current value (needed to show it).

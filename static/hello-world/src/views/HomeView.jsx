@@ -15,7 +15,6 @@
  *   - The user's first name comes from one /myself call. It is only shown on screen and is
  *     never logged.
  *
- * Only rendered when the 5.0 design is active for this user (see utils/designFlag.js).
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { requestJira } from '@forge/bridge';
