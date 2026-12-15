@@ -1,6 +1,6 @@
 # Retiro del diseño anterior (vista clásica 4.x)
 
-**Estado (v8.0.0, 2026-12-15):** Test Pulse 5.0 es el **único** diseño para todos los proyectos y
+**Estado (fase 2 hecha en v8.0.1, 2026-12-15):** Test Pulse 5.0 es el **único** diseño para todos los proyectos y
 todas las personas. Ya no existe forma de volver a la vista anterior:
 
 - `utils/designFlag.js`: `resolveNewDesign()` e `isProjectDesignOn()` devuelven siempre `true`;
@@ -35,10 +35,14 @@ En total se espera retirar **~10 000–12 000 líneas** y reducir el bundle prin
 ## Fases propuestas
 
 1. **Fase 1 — hecha (v8.0.0):** 5.0 fija, sin menú ni interruptor.
-2. **Fase 2 — vistas contenedoras:** en `ExecutionView`, `PlanningView` y `ReportsView` borrar el
-   JSX clásico después del `return` de la 5.0, y luego los estados / handlers que solo usaba ese
-   JSX (el linter de variables sin usar y `tests/undefinedIdentifiers.test.js` ayudan a encontrarlos).
-   Un archivo por commit, con `npm run build` y prueba manual de la pestaña.
+2. **Fase 2 — hecha (v8.0.1):** se borró la pantalla clásica de `ExecutionView` (3 610 → ~230
+   líneas), `PlanningView` (2 549 → ~390) y `ReportsView` (6 176 → ~2 280), con los estados,
+   funciones e imports que solo usaba. Quedan como la parte de datos de las vistas 5.0. Se comparó
+   el HTML antes y después en 15 escenarios con datos inventados: idéntico.
+   Funciones que solo tenía la pantalla clásica (la 5.0 ya no las mostraba):
+   - Ejecución: enlace al comentario de Jira de donde salió un resultado automatizado.
+   - Calidad: aviso «Fusible: suspender ciclo» por exceso de casos bloqueados (la 5.0 muestra el
+     porcentaje y el límite de 10 %, sin ese aviso).
 3. **Fase 3 — App.js, LifecycleView y SettingsView:** reemplazar `newDesign` por `true` y
    simplificar cada rama (`newDesign ? A : B` → `A`, `!newDesign && …` → nada). Quitar `TAB_LABELS.classic`.
 4. **Fase 4 — componentes y CSS:** quitar ramas `v5`/`newDesign` de componentes; borrar de

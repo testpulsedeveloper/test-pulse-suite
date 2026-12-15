@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const src = fs.readFileSync(path.join(ROOT_DIR, 'src/index.js'), 'utf8');
 const app = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/App.js'), 'utf8');
-const planning = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/views/PlanningView.jsx'), 'utf8');
+const planning = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/views/PlanningView5.jsx'), 'utf8');
 
 test('backend: both deletions require Jira "Delete issues" and run as the user', () => {
   assert.ok(src.includes("resolver.define('deleteTestCases'"));
@@ -33,7 +33,7 @@ test('backend: only NOT executed runs are deleted; executed runs are kept and fl
 
 test('frontend: actions only with the permission, always behind a danger confirmation', () => {
   assert.ok(app.includes('{selectedDesignTestIds.size > 0 && canDeleteIssues && !deleteProgress && ('), 'Design delete button gated by permission');
-  assert.ok(planning.includes('{canDeleteIssues && ('), 'cycle delete button gated by permission');
+  assert.ok(planning.includes('{canDeleteIssues && <button'), 'cycle delete button gated by permission');
   assert.ok(app.includes("{ danger: true, confirmLabel: 'Eliminar de Jira' }"));
   assert.ok(app.includes("{ danger: true, confirmLabel: 'Eliminar ciclo' }"));
   assert.ok(app.includes('Esta acción no se puede deshacer.'));

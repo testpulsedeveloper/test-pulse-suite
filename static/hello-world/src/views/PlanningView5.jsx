@@ -174,7 +174,7 @@ export default function PlanningView5({ ctx, d }) {
   const {
     addNotification, availableEnvironments, calcScheduleDays, cycleScheduleForm, folderPaths, findTc,
     getExecVal, handleCreateIssue, openRenameDialog, handleCycleSelect, handleLinkCycleToPlan, handleUnlinkCycleFromPlan,
-    handleDeleteCycle, handleRemoveManyFromCycle, handleRemoveTestFromCycle, handleSaveCycleSchedule, handleSavePlanSchedule,
+    handleDeleteCycle, canDeleteIssues, handleRemoveManyFromCycle, handleRemoveTestFromCycle, handleSaveCycleSchedule, handleSavePlanSchedule,
     isAddingAll, addingProgress, isAdmin, planScheduleForm, planningFolder, planningPriority, planningExecutionType,
     projectConfig, selectedCycle, selectedPlanId, selectedProjectId, selectedTestsForCycle, setActiveTab,
     setCycleScheduleForm, setPlanScheduleForm, setPlanningExecutionType, setPlanningFolder, setPlanningPriority,
@@ -346,7 +346,8 @@ export default function PlanningView5({ ctx, d }) {
                     ? <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setMenuOpen(false); reopenCycle(selectedCycle); }}>Reabrir ciclo</button>
                     : <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setMenuOpen(false); setClosing({ reason: 'completed' }); }}>Cerrar ciclo…</button>)}
                   {selectedPlanId && <button type="button" role="menuitem" className="tp5-menu__item" onClick={() => { setMenuOpen(false); handleUnlinkCycleFromPlan(selectedCycle.id); }}>Quitar ciclo del plan</button>}
-                  <button type="button" role="menuitem" className="tp5-menu__item is-danger" onClick={() => { setMenuOpen(false); handleDeleteCycle(selectedCycle.id); }}>Eliminar ciclo</button>
+                  {/* v8.0.1: only offered with Jira's "Delete issues" permission (the backend checks it too). */}
+                  {canDeleteIssues && <button type="button" role="menuitem" className="tp5-menu__item is-danger" onClick={() => { setMenuOpen(false); handleDeleteCycle(selectedCycle.id); }}>Eliminar ciclo</button>}
                 </div>
               )}
             </span>

@@ -120,7 +120,9 @@ test('wiring: comment trigger, idempotent ingestion, manual comments never overw
   assert.ok(m.includes('handler: index.automationCommentHandler'));
   const ui = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/views/ExecutionView.jsx'), 'utf8');
   assert.ok(ui.includes("invoke('reprocessAutomationComments'"));
-  assert.ok(ui.includes('focusedCommentId='));
+  // v8.0.1: the 5.0 screen offers the action in its "Sincronizar" menu.
+  const ui5 = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/views/ExecutionView5.jsx'), 'utf8');
+  assert.ok(ui5.includes('handleReprocessAutomation()'));
 });
 
 test('text copied from Jira screen with all labels on ONE line (real comment 771701, v4.12.1)', () => {

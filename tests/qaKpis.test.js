@@ -84,15 +84,6 @@ test('formatBusinessDuration switches to business days at 10 hours', () => {
   assert.equal(formatBusinessDuration(25), '2.5 días háb.');
 });
 
-test('Reports renders the KPI widget and the fuse banner from the shared rules', () => {
-  const view = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/views/ReportsView.jsx'), 'utf8');
-  const constants = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/utils/constants.js'), 'utf8');
-  assert.match(view, /from '\.\.\/utils\/qaKpis'/);
-  assert.match(view, /widget\.type === 'qa_kpis'/);
-  assert.match(view, /blockedKpi\.level === 'fuse'/);
-  assert.match(constants, /type: 'qa_kpis'/);
-});
-
 // ── v4.39.0: CU-3 % within SLA and CE-4 First Pass Yield ───────────────────────────────────
 
 test('SLA compliance adds every severity with an SLA and flags overdue open defects', () => {
@@ -129,16 +120,10 @@ test('First Pass Yield uses the recorded first result and estimates older runs',
   assert.equal(firstPassYield([]).level, 'empty');
 });
 
-test('Reports shows both new KPIs in the QA KPIs widget', () => {
-  const view = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/views/ReportsView.jsx'), 'utf8');
-  assert.ok(view.includes('const slaKpi = slaCompliance(mttrKpi);'));
-  assert.ok(view.includes('firstPassYield(firstPassRuns)'));
-  assert.ok(view.includes('Cumplimiento de SLA de corrección') && view.includes('Efectividad a la primera ejecución'));
-});
-
-test('QA KPIs widget: MTTR table takes a full row so it never overlaps the cards (v4.40.1)', () => {
-  const view = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/views/ReportsView.jsx'), 'utf8');
-  const mttr = view.indexOf('KPI 2: MTTR per severity against the SLA (full row');
-  assert.ok(mttr > view.indexOf('KPI 4 (v4.39.0)'), 'MTTR table comes after the percentage cards');
-  assert.ok(view.slice(mttr, mttr + 200).includes("gridColumn: '1 / -1'"), 'MTTR spans the whole row');
+// v8.0.1: the classic KPI widget was removed; Calidad 5.0 (QualityView5) uses the same shared rules.
+test('Calidad 5.0 takes MTTR, SLA compliance and First Pass Yield from the shared rules', () => {
+  const view = fs.readFileSync(path.join(ROOT_DIR, 'static/hello-world/src/views/QualityView5.jsx'), 'utf8');
+  assert.match(view, /import \{[^}]*mttrBySeverity[^}]*slaCompliance[^}]*firstPassYield[^}]*\} from '\.\.\/utils\/qaKpis'/);
+  assert.ok(view.includes('slaCompliance(mttrPlan)'));
+  assert.ok(view.includes('firstPassYield(firstPassRuns || [])'));
 });

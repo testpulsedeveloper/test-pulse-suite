@@ -312,7 +312,7 @@ test('the "+ Nuevo" buttons open Test Pulse form; Jira form stays as fallback', 
   const app = read('static/hello-world/src/App.js');
   assert.match(app, /const handleCreateIssue = \(kind\) =>/);
   assert.match(app, /onUseJiraForm=\{openJiraCreateIssue\}/);
-  const planning = read('static/hello-world/src/views/PlanningView.jsx');
+  const planning = read('static/hello-world/src/views/PlanningView5.jsx');
   assert.match(planning, /openRenameDialog\('plan', currentPlan\)/);
   assert.match(planning, /openRenameDialog\('cycle', selectedCycle\)/);
   assert.doesNotMatch(planning, /onClick=\{handleCreateIssue\}/);
