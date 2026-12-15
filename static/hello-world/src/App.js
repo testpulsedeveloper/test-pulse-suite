@@ -54,7 +54,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '7.11.0'}`;
+const APP_VERSION = `v${packageJson.version || '8.0.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -2467,10 +2467,10 @@ Then el sistema valida la identidad.
             {/* Design menu (v4.41.0): try Test Pulse 5.0, or go back to the classic view while
                 the two-week window is open. Admins also get a shortcut to the project switch. */}
             {(() => {
+              // v8.0.0: 5.0 is the only design; there is no menu to switch views any more.
+              return null;
+              // eslint-disable-next-line no-unreachable
               const projectOn = isProjectDesignOn(projectConfig);
-              const canGoBack = projectOn && isRollbackWindowOpen();
-              // Nothing to offer once 5.0 is on for the project and the window has closed.
-              if (projectOn && !canGoBack && designPref !== 'old') return null;
               return (
                 <div className="tp-design-menu">
                   <button

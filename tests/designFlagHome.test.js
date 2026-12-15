@@ -12,24 +12,13 @@ import { buildHomeSummary, cycleHealth, isCycleDone } from '../static/hello-worl
 const before = new Date(2026, 10, 28, 10); // Sat 28 Nov 2026
 const after = new Date(2026, 11, 15, 10);  // Tue 15 Dec 2026 (rollback window closed)
 
-test('project switch turned OFF by an admin: only people who opted in see 5.0', () => {
-  assert.equal(resolveNewDesign({ newDesignEnabled: false }, null, before), false);
-  assert.equal(resolveNewDesign({ newDesignEnabled: false }, 'new', before), true);
-});
-
-test('v5.0.0: 5.0 is the default for every project that never touched the switch', () => {
-  assert.equal(resolveNewDesign({}, null, before), true);
-  assert.equal(resolveNewDesign(null, null, before), true);
-  // Going back is still possible inside the window, and no longer after it.
-  assert.equal(resolveNewDesign({}, 'old', before), false);
-  assert.equal(resolveNewDesign({}, 'old', after), true);
-});
-
-test('project switch on: everyone sees 5.0 unless they go back inside the window', () => {
-  assert.equal(resolveNewDesign({ newDesignEnabled: true }, null, before), true);
-  assert.equal(resolveNewDesign({ newDesignEnabled: true }, 'old', before), false);
-  // After 14 Dec the personal "old" preference no longer applies.
-  assert.equal(resolveNewDesign({ newDesignEnabled: true }, 'old', after), true);
+test('v8.0.0: 5.0 is fixed — project switch and personal preference are ignored', () => {
+  for (const cfg of [null, {}, { newDesignEnabled: false }, { newDesignEnabled: true }]) {
+    for (const pref of [null, 'old', 'new']) {
+      assert.equal(resolveNewDesign(cfg, pref, before), true);
+      assert.equal(resolveNewDesign(cfg, pref, after), true);
+    }
+  }
 });
 
 test('rollback window includes 14 Dec and closes on 15 Dec', () => {

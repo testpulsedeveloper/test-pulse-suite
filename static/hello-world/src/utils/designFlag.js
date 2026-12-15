@@ -64,30 +64,14 @@ export const isRollbackWindowOpen = (now = new Date()) => {
 };
 
 /**
- * Final decision: should this user see the 5.0 design?
- * @param {object|null} projectConfig the loaded project configuration
- * @param {'new'|'old'|null} pref the personal preference
- * @param {Date} [now]
- * @returns {boolean}
+ * v8.0.0 — Test Pulse 5.0 is FIXED for every project and every person. The project switch
+ * (`newDesignEnabled`) and the personal "old" preference are ignored: the classic 4.x view is
+ * being retired (see docs/RETIRO_DISENO_ANTERIOR.md). Kept as functions so callers don't change.
  */
-/**
- * v5.0.0 — Test Pulse 5.0 is the default for EVERY project. The project switch is now an
- * emergency switch: only an explicit `newDesignEnabled: false` (an admin turned it off in
- * Configuración › Acceso y estado) sends that project back to the classic view.
- * @param {object|null} projectConfig
- */
-export const isProjectDesignOn = (projectConfig) => projectConfig?.newDesignEnabled !== false;
+export const isProjectDesignOn = () => true;
 
-export const resolveNewDesign = (projectConfig, pref, now = new Date()) => {
-  const projectOn = isProjectDesignOn(projectConfig);
-  if (projectOn) {
-    // Project switch on: everyone gets 5.0 unless they asked to go back and the
-    // two-week window is still open.
-    return !(pref === 'old' && isRollbackWindowOpen(now));
-  }
-  // Project switch off: only people who chose "Probar nuevo diseño" see 5.0.
-  return pref === 'new';
-};
+// eslint-disable-next-line no-unused-vars
+export const resolveNewDesign = (projectConfig, pref, now = new Date()) => true;
 
 /**
  * Tab ids are kept exactly as in 4.x (design, planning, execution, reports, lifecycle,

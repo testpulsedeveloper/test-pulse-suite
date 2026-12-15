@@ -305,6 +305,11 @@ export function registerConfigResolvers(resolver) {
   resolver.define('setNewDesignEnabled', async ({ payload, context }) => {
     const { projectId, enabled } = payload || {};
     await requireProjectAdmin(projectId, context);
+    // v8.0.0: Test Pulse 5.0 is the only design; the classic view is being retired, so the
+    // project switch can no longer turn it off (old browser tabs may still call this).
+    if (enabled !== true) {
+      throw new Error('Test Pulse 5.0 es el único diseño desde la v8.0.0; la vista anterior ya no está disponible.');
+    }
 
     // Read the current property; a 404 just means the project has no config saved yet.
     const propRoute = route`/rest/api/3/project/${projectId}/properties/testops-config`;

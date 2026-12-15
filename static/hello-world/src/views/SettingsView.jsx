@@ -401,19 +401,8 @@ export default function SettingsView({ ctx }) {
                   }
                 }} />
             </Row>
-            <Row title="Diseño Test Pulse 5.0" help="Desde la v5.0.0 está encendido para todos los proyectos. Apágalo solo en una emergencia: todos regresan a la vista anterior al recargar. Cada persona puede volver a la vista anterior desde el menú «Diseño 5.0» hasta el 14 de diciembre de 2026.">
-              <Switch on={isProjectDesignOn(projectConfig)} disabled={!isAdmin || savingDesignSwitch} label="Diseño 5.0 para todo el proyecto" onText="Encendido" offText="Apagado"
-                onToggle={async () => {
-                  const enabled = !isProjectDesignOn(projectConfig);
-                  setSavingDesignSwitch(true);
-                  try {
-                    await invoke('setNewDesignEnabled', { projectId: selectedProjectId, enabled });
-                    setProjectConfig(prev => ({ ...(prev || {}), newDesignEnabled: enabled }));
-                    addNotification({ type: enabled ? 'success' : 'info', title: enabled ? 'Diseño 5.0 encendido' : 'Diseño 5.0 apagado', description: enabled ? 'Todos los usuarios del proyecto verán el nuevo diseño al recargar Test Pulse.' : 'Todos los usuarios regresan a la vista anterior al recargar Test Pulse.' });
-                  } catch (err) {
-                    addNotification({ type: 'error', title: 'No se pudo cambiar el diseño', description: err.message || 'Intenta de nuevo.' });
-                  } finally { setSavingDesignSwitch(false); }
-                }} />
+            <Row title="Diseño Test Pulse 5.0" help="Desde la v8.0.0 es el único diseño de Test Pulse para todos los proyectos; la vista anterior se retiró.">
+              <span className="tp5-loz tp5-loz--success">FIJO</span>
             </Row>
             <Row title="Modo de solo lectura de contingencia" help="Si Jira deja de aceptar las sesiones de los usuarios, Test Pulse sigue mostrando la información en solo lectura. Nadie puede guardar cambios mientras dura.">
               <span className="tp5-loz tp5-loz--info">DISPONIBLE</span> <span className="tp5-subtle tp5-small">Lo activa el equipo de la app solo cuando Jira falla.</span>
