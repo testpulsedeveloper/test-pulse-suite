@@ -24,6 +24,10 @@ export const arexPrompts = {
   // v5.7.2: the same explicit request every time (read → refine keeping content → save).
   refineCase: (key) => `Refina el caso de prueba ${key}: léelo, conserva su contenido y formato, ajústalo a la plantilla del proyecto y guarda la sugerencia.`,
   refineIssue: (key, kindLabel) => `Refina la ${kindLabel} ${key}: léela, conserva su contenido, ajústala a la plantilla del proyecto y guarda la sugerencia.`,
+  // v7.9.0 "Completar cobertura": only the cases the story is missing to cover 100% of its RN and
+  // scenarios; existing cases that are wrong are flagged to refine (never rewritten here).
+  completeCoverage: (key) => `Analiza la historia de usuario ${key} con sus RN y criterios de aceptación. Revisa su matriz de cobertura (coverageMatrix) y genera SOLO los casos que faltan para cubrir el 100% de las RN y escenarios (happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto), sin duplicar los existentes. Indica en cada caso qué RN y escenarios cubre. Si un caso existente está mal o incompleto, márcalo para refinar con su motivo. Guarda la propuesta.`,
+  refineCaseBecause: (key, motivo) => `Refina el caso de prueba ${key}: léelo, conserva su contenido y formato, ajústalo a la plantilla del proyecto y corrige esto: ${motivo}. Guarda la sugerencia.`,
   bugFromRun: (key) => `Prepara el borrador de bug del Test Run fallido ${key} con la plantilla de bug del proyecto y guárdalo como sugerencia.`
 };
 

@@ -108,7 +108,7 @@ modules:
       name: Guardar casos generados por AREX
       function: arexSaveCaseBatch
       actionVerb: UPDATE
-      description: Guarda como propuesta los casos nuevos generados desde una historia (no crea nada en Jira). Valida plantilla, un tipo de cobertura por caso, happy+negative+edge y sin duplicados; si responde ok false, corrige y vuelve a llamarla.
+      description: Guarda como propuesta SOLO los casos que le faltan a una historia (no crea nada en Jira). Valida plantilla y que existentes + nuevos cubran el 100% de RN y escenarios; si responde ok false, corrige y vuelve a llamarla.
       inputs:
         storyKey:
           title: Clave de la historia
@@ -119,7 +119,7 @@ modules:
           title: Casos (JSON)
           type: string
           required: true
-          description: 'Arreglo JSON de casos, cada uno {"summary": "título", "coverage": "happy|negative|edge", "sections": {"<id de la plantilla de caso>": "texto"}}.'
+          description: 'Objeto JSON {"cases": [{"summary": "título", "coverage": "happy|negative|edge", "covers": ["RN-01", "Escenario 1"], "sections": {"<id de la plantilla de caso>": "texto"}}], "existentes": [{"key", "coverage", "covers"}], "sinCaso": [{"ref": "RN-03", "motivo": "..."}], "refinar": [{"key": "CUQ-1", "motivo": "..."}]}. "cases" lleva SOLO los casos que faltan.'
     # v5.9.0: reviewed document (02 Diseñar) → backlog proposal (epic + stories, or one story).
     - key: arex-get-document
       name: Leer documento revisado para AREX

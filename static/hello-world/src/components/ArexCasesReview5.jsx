@@ -10,9 +10,17 @@
  *      Tipo de prueba / Tipo de ejecución taken from the case when they match the project's lists.
  * Created cases leave the proposal; the rest stay for later (or "Descartar el resto").
  *
+ * v7.9.0 ("Completar cobertura"): the proposal also shows
+ *   - the coverage matrix: every RN / escenario of the story with the existing cases and the new
+ *     cases that cover it, or the reason AREX gave for leaving it without a case;
+ *   - what each new case covers ("Cubre: RN-04 · Escenario 2");
+ *   - existing cases AREX found wrong, each with a "✨ Refinar" button that opens AREX with the
+ *     normal refine flow (all its protections) and the reason to fix.
+ *
  * Props: storyKey, projectId, projectConfig, folderPaths, invoke, addNotification, onClose, onCreated.
  */
 import React, { useEffect, useMemo, useState } from 'react';
+import { openArexChat, arexOpenNotice, arexPrompts } from '../utils/arex';
 
 const NO_FIELD = { options: [], required: false, multiple: false };
 const LIST_FIELDS = [
@@ -51,6 +59,8 @@ export default function ArexCasesReview5({ storyKey, projectId, projectConfig, f
   }, [busy, onClose]);
 
   const cases = data?.batch?.cases || [];
+  const matrix = data?.batch?.coverage || [];
+  const refinar = data?.batch?.refinar || [];
   const fields = LIST_FIELDS.map(f => ({ ...f, ...(meta.options[f.name] || NO_FIELD) }));
   /** Option of a list field that matches what the case says (e.g. "Manual"), or the default. */
   const optionFor = (field, c) => {
@@ -94,6 +104,17 @@ export default function ArexCasesReview5({ storyKey, projectId, projectConfig, f
     else setData(d => ({ ...d, batch: { ...d.batch, cases: d.batch.cases.filter(c => !created.some(x => x.index === c.index)) } }));
   };
 
+  // v7.9.0: opens AREX to refine one existing case with the reason it gave; the case then leaves
+  // the "a refinar" list (its suggestion appears in Sugerencias de AREX as any other refinement).
+  const refineExisting = async (r) => {
+    const result = await openArexChat(arexPrompts.refineCaseBecause(r.key, r.motivo));
+    const notice = arexOpenNotice(result);
+    if (notice) addNotification(notice);
+    const res = await invoke('finishArexCaseBatch', { storyKey, indexes: [], refineDone: [r.key] }).catch(() => null);
+    setData(d => ({ ...d, batch: { ...d.batch, refinar: (d.batch.refinar || []).filter(x => x.key !== r.key) } }));
+    if (res && !res.left && !res.refineLeft) { onCreated && onCreated([]); onClose(); }
+  };
+
   const discardRest = async () => {
     await invoke('finishArexCaseBatch', { storyKey, discardAll: true }).catch(() => null);
     addNotification({ type: 'info', title: 'Propuesta descartada', description: `No se creó ningún caso más para ${storyKey}.` });
@@ -115,7 +136,35 @@ export default function ArexCasesReview5({ storyKey, projectId, projectConfig, f
         <div className="tp5-modal__body">
           {!data && <span className="tp5-subtle">Cargando propuesta…</span>}
           {data?.error && <span className="tp5-tone-danger">{data.error}</span>}
-          {data && !data.error && !cases.length && <span className="tp5-subtle">Esta historia ya no tiene casos propuestos pendientes.</span>}
+          {data && !data.error && !cases.length && !refinar.length && <span className="tp5-subtle">Esta historia ya no tiene casos propuestos pendientes.</span>}
+          {matrix.length > 0 && (
+            <div className="tp5-arexcases__matrix" role="table" aria-label="Cobertura de RN y escenarios">
+              <span className="tp5-strong">Cobertura de la historia ({matrix.filter(r => r.existing.length || r.proposed.length).length} de {matrix.length} con caso)</span>
+              {matrix.map(r => (
+                <div key={r.id} role="row" className="tp5-arexcases__mrow">
+                  <span role="cell" className={`tp5-loz tp5-loz--${r.existing.length || r.proposed.length ? 'success' : r.motivo ? 'neutral' : 'danger'}`}>{r.id}</span>
+                  <span role="cell" className="tp5-small tp5-ellipsis" title={r.label}>{r.label}</span>
+                  <span role="cell" className="tp5-small">
+                    {r.existing.length > 0 && <span>Ya cubierto: {r.existing.join(', ')}</span>}
+                    {r.proposed.length > 0 && <span>{r.existing.length ? ' · ' : ''}Nuevo: {r.proposed.length} caso{r.proposed.length === 1 ? '' : 's'}</span>}
+                    {!r.existing.length && !r.proposed.length && <span className="tp5-subtle">Sin caso: {r.motivo || 'sin motivo'}</span>}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          {refinar.length > 0 && (
+            <div className="tp5-arexcases__refine">
+              <span className="tp5-strong">Casos existentes a corregir</span>
+              {refinar.map(r => (
+                <div key={r.key} className="tp5-arexcases__mrow">
+                  <span className="tp5-loz tp5-loz--warning">{r.key}</span>
+                  <span className="tp5-small">{r.summary ? `${r.summary} — ` : ''}{r.motivo}</span>
+                  <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" disabled={!!busy} onClick={() => refineExisting(r)}><span className="tp5-spark" aria-hidden="true">✨</span>Refinar</button>
+                </div>
+              ))}
+            </div>
+          )}
           {cases.length > 0 && (
             <div className="tp5-arexcases">
               <div className="tp5-arexcases__bar">
@@ -149,6 +198,7 @@ export default function ArexCasesReview5({ storyKey, projectId, projectConfig, f
                       <input type="checkbox" aria-label={`Crear ${c.summary}`} checked={picked.has(c.index)} onChange={() => toggle(c.index)} />
                       <span className={`tp5-loz tp5-loz--${TONE[c.coverage] || 'neutral'}`}>{c.coverageLabel.toUpperCase()}</span>
                       <button type="button" className="tp5-arexcases__title tp5-ellipsis" title={c.summary} onClick={() => setOpen(open === c.index ? null : c.index)}>{c.summary}</button>
+                      {c.covers?.length > 0 && <span className="tp5-small tp5-subtle" title={c.diferencia || ''}>Cubre: {c.covers.join(', ')}</span>}
                       <span className="tp5-subtle tp5-small">{open === c.index ? 'Ocultar' : 'Ver detalle'}</span>
                     </div>
                     {open === c.index && (

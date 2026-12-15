@@ -28,7 +28,7 @@ import { designTotals, designState, reportDocumentName } from '../utils/designTo
 // Test Pulse 5.0 (v4.43.0): Go / No-Go recommendation in 05 Liberar.
 import GoNoGoCard from '../components/GoNoGoCard';
 import { summarizeInitiative } from '../utils/initiativeSummary';
-import { openArexChat, arexOpenNotice } from '../utils/arex';
+import { openArexChat, arexOpenNotice, arexPrompts } from '../utils/arex';
 import { backlogGate } from '../utils/arexGate';
 // v6.0.0: functionalities of phase 02 (same rules as the server) and the findings report workspace.
 import { groupFeatures, featureGate, featureNextStep, DEV_TYPES, DEV_TYPE_IDS, docTypeOf, docClosed } from '../utils/designFeatures';
@@ -988,8 +988,8 @@ const LifecycleView = ({ ctx }) => {
         {/* v5.19.0: the static review of a story belongs to 02 Diseñar, not to Construir. */}
         {sug && ctx.openArexItem && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(k, sug.kind, done)}>Revisar sugerencia</button>}
         {!isEpic && (
-          <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title="AREX 5.0 genera casos happy path, negativos y de borde / límite para esta historia; tú eliges cuáles crear y en qué carpeta"
-            onClick={() => askArex(`Genera los casos de prueba de la historia ${k}: happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto, sin duplicar los que ya tiene, y guarda la propuesta.`, k)}><span className="tp5-spark" aria-hidden="true">✨</span>Generar casos</button>
+          <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" title={item?.cases > 0 ? 'AREX 5.0 genera SOLO los casos que le faltan a la historia para cubrir el 100% de sus RN y escenarios y marca para refinar los existentes que estén mal; tú eliges cuáles crear y en qué carpeta' : 'AREX 5.0 genera casos happy path, negativos y de borde / límite que cubren el 100% de las RN y escenarios de la historia; tú eliges cuáles crear y en qué carpeta'}
+            onClick={() => askArex(arexPrompts.completeCoverage(k), k)}><span className="tp5-spark" aria-hidden="true">✨</span>{item?.cases > 0 ? 'Completar cobertura' : 'Generar casos'}</button>
         )}
         {canSource && (
           // v5.19.1: "Refinar con 📎" in a pink gradient (it feeds AREX a document AND refines).

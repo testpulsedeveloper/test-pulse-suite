@@ -492,11 +492,16 @@ const coverageOf = (v) => COVERAGE_ALIASES[norm(v).replace(/ /g, '_')] || null;
  * [{ summary, coverage, sections: { id: text } }]. `existing` are the titles of the cases the story
  * already has. Returns { ok, errors, cases } with cleaned cases (coverage tag added to "etiquetas").
  */
-export function validateCaseBatch(template, raw, existing = []) {
+export function validateCaseBatch(template, raw, existing = [], options = {}) {
+  // v7.9.0 ("Completar cobertura"): `coverageAcrossStory` = the three coverage types are checked
+  // later against the story's existing cases + this batch (arexCoverage.coverageErrors), not in
+  // every batch; an EMPTY batch is then valid (the story may already be fully covered).
+  const { coverageAcrossStory = false } = options;
   let list = raw;
   if (typeof list === 'string') {
     try { list = JSON.parse(list); } catch (_) { return { ok: false, errors: ['casesJson no es un JSON válido. Envía un arreglo [{"summary": "...", "coverage": "happy|negative|edge", "sections": {"id": "texto"}}].'], cases: [] }; }
   }
+  if (coverageAcrossStory && Array.isArray(list) && list.length === 0) return { ok: true, errors: [], cases: [] };
   if (!Array.isArray(list) || list.length === 0) return { ok: false, errors: ['casesJson debe ser un arreglo con al menos un caso.'], cases: [] };
   if (list.length > MAX_BATCH) return { ok: false, errors: [`Máximo ${MAX_BATCH} casos por propuesta; divide la historia o prioriza.`], cases: [] };
   const errors = [];
@@ -525,10 +530,16 @@ export function validateCaseBatch(template, raw, existing = []) {
     check.errors.forEach(e => errors.push(`${name}: ${e}`));
     // v7.8.0: the data table is mandatory (Examples in BDD, Tabla de datos in Tradicional).
     missingDataErrors(template, check.sections).forEach(e => errors.push(`${name}: ${e}`));
-    cases.push({ summary, coverage, sections: check.sections });
+    // v7.9.0: what the case says it covers (RN / escenarios) and, for a case of the same type as
+    // an existing one, the different condition it validates. Checked in arexCoverage.js.
+    cases.push({
+      summary, coverage, sections: check.sections,
+      covers: Array.isArray(c?.covers) ? c.covers.map(x => clean(x, 60)).filter(Boolean).slice(0, 30) : (c?.covers ? [clean(c.covers, 300)] : []),
+      ...(c?.diferencia ? { diferencia: clean(c.diferencia, 400) } : {})
+    });
   });
   const kinds = new Set(cases.map(c => c.coverage));
-  const missing = Object.keys(COVERAGES).filter(k => !kinds.has(k)).map(k => COVERAGES[k].label);
+  const missing = coverageAcrossStory ? [] : Object.keys(COVERAGES).filter(k => !kinds.has(k)).map(k => COVERAGES[k].label);
   if (missing.length) errors.push(`La propuesta debe cubrir los tres tipos: falta ${missing.join(' y ')}. Happy path por escenario, un negativo por cada regla que pueda incumplirse y borde / límite por cada límite (montos, fechas, cantidades).`);
   return { ok: errors.length === 0, errors, cases };
 }

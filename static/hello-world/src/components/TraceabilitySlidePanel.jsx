@@ -36,6 +36,7 @@ import {
 } from '../components/CommonComponents';
 import { invoke, queryClient, clearPersistentCache } from '../utils/queryClient';
 import { extractEpicAndRequirement, buildCaseIdToKey, countDistinctCases } from '../utils/traceabilityHelpers';
+import { arexPrompts } from '../utils/arex'; // v7.9.0: "Completar cobertura" prompt
 import PanelDockSwitcher, {
   usePanelDockPosition,
   usePanelDockWidth,
@@ -568,8 +569,8 @@ export default function TraceabilitySlidePanel({ ctx }) {
                     {batch && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => openArexItem(itemKeyUpper, 'cases')}>Ver {batch.count || ''} casos propuestos</button>}
                     {sug && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => openArexItem(itemKeyUpper, sug.kind)}>Revisar sugerencia</button>}
                     {!isEpic && (
-                      <button type="button" className="tp5-arexbtn" title="AREX 5.0 genera casos happy path, negativos y de borde / límite para esta historia; tú eliges cuáles crear y en qué carpeta"
-                        onClick={() => askArex(`Genera los casos de prueba de la historia ${itemKeyUpper}: happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto, sin duplicar los que ya tiene, y guarda la propuesta.`, itemKeyUpper)}><span className="tp5-spark" aria-hidden="true">✨</span>Generar casos</button>
+                      <button type="button" className="tp5-arexbtn" title="AREX 5.0 genera SOLO los casos que le faltan a la historia para cubrir el 100% de sus RN y escenarios (happy path, negativos y borde / límite) y marca para refinar los existentes que estén mal; tú eliges cuáles crear y en qué carpeta"
+                        onClick={() => askArex(arexPrompts.completeCoverage(itemKeyUpper), itemKeyUpper)}><span className="tp5-spark" aria-hidden="true">✨</span>Completar cobertura</button>
                     )}
                     <button type="button" className="tp5-arexbtn" title={`AREX 5.0 refina la ${isEpic ? 'épica' : 'historia'} con la plantilla del proyecto`}
                       onClick={() => askArex(`Refina la ${isEpic ? 'épica' : 'historia'} ${itemKeyUpper}: léela, conserva su contenido, ajústala a la plantilla del proyecto y guarda la sugerencia.`, itemKeyUpper)}><span className="tp5-spark" aria-hidden="true">✨</span>Refinar</button>
