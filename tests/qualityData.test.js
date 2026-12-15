@@ -70,3 +70,16 @@ test('KPI catalogue has the 17 KPIs and honest values', () => {
   assert.equal(v['SC-3'].value, '6 %');
   assert.equal(v['CU-2'].s, 'ok');
 });
+
+test('v7.11.0: defect list has ALL bugs — open first, then closed (latest resolved first)', () => {
+  const now = new Date('2026-12-15T12:00:00Z');
+  const bugs = [
+    { key: 'X-1', isDone: true, created: '2026-12-01', resolutiondate: '2026-12-03', severity: 'Medium' },
+    { key: 'X-2', isDone: false, created: '2026-12-10', severity: 'Medium' },
+    { key: 'X-3', isDone: true, created: '2026-12-02', resolutiondate: '2026-12-09', severity: 'High' }
+  ];
+  const d = defectMetrics({ bugs, totalCases: 10, now });
+  assert.deepEqual(d.allRows.map(b => b.key), ['X-2', 'X-3', 'X-1']);
+  assert.equal(d.allRows.find(b => b.key === 'X-1').ageDays, 2);
+  assert.equal(d.openRows.length, 1);
+});

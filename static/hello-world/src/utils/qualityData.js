@@ -155,12 +155,23 @@ export const defectMetrics = ({ bugs, totalCases, slaHoursOf, hoursOf, now = new
     const h = hoursOf ? hoursOf(b) : null;
     return { ...b, ageDays, slaState: sla == null || h == null ? 'none' : (h > sla ? 'late' : 'ok'), affected: b.affectedCount ?? (b.affectedCases ? b.affectedCases.size : 0) };
   }).sort((a, b) => (Number(isCriticalOrHigh(b)) - Number(isCriticalOrHigh(a))) || ((b.ageDays || 0) - (a.ageDays || 0)));
+  // v7.11.0: the FULL list of the selected cycle(s) / plan, whatever their status: open ones first
+  // (as openRows), then closed ones, most recently resolved first. For a closed bug "ageDays" is
+  // how long it stayed open (created → resolved).
+  const closedRows = closed.map(b => {
+    const end = b.resolutiondate ? new Date(b.resolutiondate) : null;
+    const ageDays = b.created && end && !Number.isNaN(end.getTime()) ? Math.max(0, Math.floor((end - new Date(b.created)) / DAY)) : null;
+    const sla = slaHoursOf ? slaHoursOf(b) : null;
+    const h = hoursOf ? hoursOf(b) : null;
+    return { ...b, ageDays, slaState: sla == null || h == null ? 'none' : (h > sla ? 'late' : 'ok'), affected: b.affectedCount ?? (b.affectedCases ? b.affectedCases.size : 0) };
+  }).sort((a, b) => String(b.resolutiondate || '').localeCompare(String(a.resolutiondate || '')));
+  const allRows = [...openRows, ...closedRows];
   return {
     open: open.length, critOpen, highOpen: Math.max(0, highOpen), total: list.length, closed: closed.length,
     reopenPct: pct(reopened, closed.length), reopened,
     rejectedPct: pct(rejected.length, list.length), rejected: rejected.length,
     density: totalCases ? Math.round((list.length / totalCases) * 1000) / 10 : null,
-    retests, series, openRows
+    retests, series, openRows, allRows
   };
 };
 

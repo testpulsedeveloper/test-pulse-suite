@@ -106,6 +106,7 @@ export default function QualityView5({ ctx, d }) {
   // "Es defecto de sistema" → "Confirmar"). It then counts again in every defect metric.
   const [reclassifying, setReclassifying] = useState({ key: '', busy: false });
   const [allIncidents, setAllIncidents] = useState(false);
+  const [bugFilter, setBugFilter] = useState('todos'); // v7.11.0: defects list Todos / Abiertos / Cerrados
   const reclassify = async (key) => {
     setReclassifying({ key, busy: true });
     try {
@@ -229,13 +230,20 @@ export default function QualityView5({ ctx, d }) {
   const gng = planGoNoGo({ execs, bugs: cycleBugs || [], priorityOf });
   const kv = kpiValues({ fpy: fpyPct, slaPct, blockedPct: imp.blockedPct, progress, defects, autoPct: auto.coveragePct, goNoGo: gng, reqCoveragePct: null });
 
+  // v7.11.0: the defects list shows ALL the bugs of the selected cycle(s) / plan by default;
+  // "Abiertos" / "Cerrados" narrow it. Filter kept only while the screen is open.
+  const bugRows = bugFilter === 'abiertos' ? defects.openRows
+    : bugFilter === 'cerrados' ? defects.allRows.filter(b => b.isDone)
+      : defects.allRows;
+
   // ── Header actions per tab ──
+  // v7.11.0: exports the rows the list shows (Todos / Abiertos / Cerrados).
   const exportBugsCsv = () => {
-    const rows = [['Clave', 'Resumen', 'Severidad', 'Estado', 'Antigüedad (días)', 'SLA', 'Casos afectados', 'Asignado']]
-      .concat(defects.openRows.map(b => [b.key, b.summary, b.severity, b.status, b.ageDays ?? '', b.slaState === 'late' ? 'Vencido' : (b.slaState === 'ok' ? 'En SLA' : ''), b.affected, b.assignee]));
+    const rows = [['Clave', 'Resumen', 'Severidad', 'Estado', 'Abierto / Cerrado', 'Días abierto', 'SLA', 'Casos afectados', 'Asignado']]
+      .concat(bugRows.map(b => [b.key, b.summary, b.severity, b.status, b.isDone ? 'Cerrado' : 'Abierto', b.ageDays ?? '', b.slaState === 'late' ? 'Vencido' : (b.slaState === 'ok' ? 'En SLA' : ''), b.affected, b.assignee]));
     const csv = rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const url = URL.createObjectURL(new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a'); a.href = url; a.download = `defectos-abiertos-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    const a = document.createElement('a'); a.href = url; a.download = `defectos-${bugFilter}-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
   const kpiRows = KPI_CATALOG.filter(k => visibleKpis.includes(k.id));
@@ -598,21 +606,29 @@ export default function QualityView5({ ctx, d }) {
       {show('ddp') && <section className="tp5-card tp5-qcard"><h2 className="tp5-h2">Defectos escapados (DDP)</h2><p className="tp5-subtle tp5-small" style={{ margin: 0 }}>Requiere configuración: un administrador debe elegir el campo «Ambiente donde se detectó» en Configuración › Defectos y SLA.</p></section>}
       {show('list') && (
         <section className="tp5-card tp5-qcard">
-          <div className="tp5-section__head"><h2 className="tp5-h2">Defectos abiertos · {defects.open}</h2><span className="tp5-subtle tp5-small" style={{ marginLeft: 'auto' }}>Ordenados por severidad y antigüedad · clic para ver el detalle</span></div>
+          <div className="tp5-section__head">
+            <h2 className="tp5-h2">Defectos · {bugRows.length}{bugFilter === 'todos' ? ` (${defects.open} abiertos · ${defects.total - defects.open} cerrados)` : ''}</h2>
+            <span className="tp5-seg" role="group" aria-label="Filtrar defectos por estado">
+              {[['todos', `Todos · ${defects.total}`], ['abiertos', `Abiertos · ${defects.open}`], ['cerrados', `Cerrados · ${defects.total - defects.open}`]].map(([id, label]) => (
+                <button key={id} type="button" className={bugFilter === id ? 'is-on' : ''} aria-pressed={bugFilter === id} onClick={() => setBugFilter(id)}>{label}</button>
+              ))}
+            </span>
+            <span className="tp5-subtle tp5-small" style={{ marginLeft: 'auto' }}>Abiertos primero (severidad y antigüedad), luego cerrados · {scopeLabel} · clic para ver el detalle</span>
+          </div>
           <div className="tp5-table-wrap">
             <table className="tp5-table">
-              <thead><tr><th>Clave</th><th>Resumen</th><th>Severidad</th><th>Estado</th><th>Antigüedad</th><th>SLA</th><th>Casos afectados</th><th>Asignado</th></tr></thead>
+              <thead><tr><th>Clave</th><th>Resumen</th><th>Severidad</th><th>Estado</th><th>Días abierto</th><th>SLA</th><th>Casos afectados</th><th>Asignado</th></tr></thead>
               <tbody>
-                {defects.openRows.map(b => (
+                {bugRows.map(b => (
                   <tr key={b.key} className="tp5-trow" onClick={() => setSelectedBug && setSelectedBug(b)} style={{ cursor: 'pointer' }}>
                     <td className="tp5-mono tp5-key">{b.key}</td><td>{b.summary}</td>
                     <td><span className={`tp5-loz tp5-loz--${sevTone(b.severity)}`}>{sevLabel(b.severity)}</span></td>
-                    <td className="tp5-subtle-2">{b.status}</td><td className="tp5-nowrap">{b.ageDays == null ? '—' : `${b.ageDays} día${b.ageDays === 1 ? '' : 's'}`}</td>
+                    <td><span className={`tp5-loz tp5-loz--${b.isDone ? 'success' : 'neutral'}`}>{b.status || (b.isDone ? 'Cerrado' : 'Abierto')}</span></td><td className="tp5-nowrap">{b.ageDays == null ? '—' : `${b.ageDays} día${b.ageDays === 1 ? '' : 's'}`}</td>
                     <td>{b.slaState === 'none' ? '—' : <span className={`tp5-loz tp5-loz--${b.slaState === 'late' ? 'danger' : 'success'}`}>{b.slaState === 'late' ? 'VENCIDO' : 'EN SLA'}</span>}</td>
                     <td>{b.affected}</td><td className="tp5-subtle-2">{b.assignee}</td>
                   </tr>
                 ))}
-                {defects.openRows.length === 0 && <tr><td colSpan={8} className="tp5-subtle">No hay defectos abiertos en la selección.</td></tr>}
+                {bugRows.length === 0 && <tr><td colSpan={8} className="tp5-subtle">{bugFilter === 'abiertos' ? 'No hay defectos abiertos en la selección.' : bugFilter === 'cerrados' ? 'No hay defectos cerrados en la selección.' : 'No hay defectos en la selección.'}</td></tr>}
               </tbody>
             </table>
           </div>
