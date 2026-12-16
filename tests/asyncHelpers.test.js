@@ -91,8 +91,13 @@ test('Lifecycle uses the helpers and loads epics and plans apart', () => {
   assert.match(resolvers, /cachedFor\(`candidates:\$\{context\.accountId\}:\$\{projectId\}`/);
 
   const view = read('static/hello-world/src/views/LifecycleView.jsx');
-  assert.match(view, /epicKeys, storyKeys, planKeys: \[\], \.\.\.\(fresh/);
-  assert.match(view, /epicKeys: \[\], planKeys, \.\.\.\(fresh/);
+  // v8.0.5: Inicio asks exactly the same two questions, so both use the same shared copy.
+  const home = read('static/hello-world/src/views/HomeView.jsx');
+  for (const page of [view, home]) {
+    assert.match(page, /invoke\('getLifecycleProgress', buildPayload\(selectedProjectId, /);
+    assert.match(page, /invoke\('getLifecycleProgress', plansPayload\(selectedProjectId, /);
+    assert.doesNotMatch(page, /invoke\('getLifecycleProgress', \{/);
+  }
   // Figures are reloaded right after epics or plans change (no stuck "Consultando Jira…").
   assert.match(view, /loadProgress\(saved\); \/\/ read the figures again/);
   assert.doesNotMatch(view, /resetProgress/);

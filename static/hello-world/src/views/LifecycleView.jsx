@@ -22,6 +22,7 @@ import TestPulseLoader from '../components/TestPulseLoader';
 import { planColor } from '../utils/timelineRules';
 import LifecycleTimeline5 from '../components/LifecycleTimeline5';
 import { invoke, invalidateResolverCache, subscribeToMutations } from '../utils/queryClient';
+import { buildPayload, plansPayload, applyLocalChanges, noteLocalChange, needsReload, oldestReadAt, ageLabel } from '../utils/lifecycleProgress';
 import { designTotals, designState, reportDocumentName } from '../utils/designTotals';
 
 // The five phases, in order. `auto` phases get their figures from Jira.
@@ -547,10 +548,25 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
   );
 };
 
+/**
+ * "Datos de hace 6 min" next to "Actualizar" (v8.0.5). A component of its own so that only this
+ * text is drawn again each minute, not the whole page.
+ */
+const DataAge = ({ readAt }) => {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!readAt) return undefined;
+    const timer = setInterval(() => tick(n => n + 1), 60_000);
+    return () => clearInterval(timer);
+  }, [readAt]);
+  const label = ageLabel(readAt);
+  return label ? <span className="tp5-subtle tp5-small">{label}</span> : null;
+};
+
 // ── Main view ───────────────────────────────────────────────────────────────────────────────
 
 const LifecycleView = ({ ctx }) => {
-  const { selectedProjectId, isAdmin, addNotification, isActive = true, refreshSignal = 0 } = ctx;
+  const { selectedProjectId, isAdmin, addNotification, isActive = true, refreshSignal = null } = ctx;
 
   const [initiatives, setInitiatives] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -915,6 +931,8 @@ const LifecycleView = ({ ctx }) => {
               const res = await invoke('clearArexDraft', { issueKey: item.key }).catch(err => ({ error: err?.message || String(err) }));
               if (res?.error) { addNotification({ type: 'error', title: 'No se pudo marcar', description: res.error }); return; }
               addNotification({ type: 'success', title: `${item.key}: refinamiento completado`, description: 'Cumple la Definición de Ready; ya puedes generar sus casos de prueba.' });
+              // v8.0.5: the mark disappears at once, without reading the initiative from Jira again.
+              noteLocalChange(item.key, { draft: false });
               reloadAll();
             }}>Refinamiento completado (DoR)</button>
         )}
@@ -1060,12 +1078,18 @@ const LifecycleView = ({ ctx }) => {
    * "Actualizar" (v4.29.0): forgets the cached Jira figures and reads everything again: the
    * initiatives, the figures of the expanded one and, if it is open, the general timeline.
    * Confluence reports are re-read only when they are older than 15 minutes, as on first load.
+   *
+   * v8.0.5: only `force` (the "Actualizar" buttons, or new epics / stories) reads the figures from
+   * Jira again, ~1,350 points. After any other change they come from the server's shared copy,
+   * at most 10 minutes old.
    */
-  const reloadAll = () => {
+  const loadedAtRef = useRef(0);
+  const reloadAll = ({ force = false } = {}) => {
+    loadedAtRef.current = Date.now();
     invalidateResolverCache('getLifecycleProgress');
     invalidateResolverCache('getLifecycleCandidates');
     // v4.30.2: the next Jira reads also skip the server's 60-second copies (cycles, pickers).
-    freshRef.current = { progress: true, candidates: true, timeline: true };
+    freshRef.current = { progress: force, candidates: true, timeline: true };
     setProgressById({});
     setGeneralTimeline({ open: false, loading: false, error: '', data: null });
     setReloadToken(token => token + 1);
@@ -1073,18 +1097,18 @@ const LifecycleView = ({ ctx }) => {
 
   // v4.30.2: plans, cycles, dates or executions changed in another tab while Lifecycle was kept
   // in memory → it is marked stale and refreshes by itself the next time it is shown.
-  const staleRef = useRef(false);
-  useEffect(() => subscribeToMutations(() => { staleRef.current = true; }), []);
+  const changedAtRef = useRef(0);
+  useEffect(() => subscribeToMutations(() => { changedAtRef.current = Date.now(); }), []);
   // v4.31.1: the app's shared refresh button (next to "Buscar Test…") reloads Lifecycle too.
   useEffect(() => {
-    if (refreshSignal > 0) reloadAll();
+    if (refreshSignal) reloadAll({ force: refreshSignal.force });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshSignal]);
   useEffect(() => {
-    if (isActive && staleRef.current) {
-      staleRef.current = false;
-      reloadAll();
-    }
+    if (!isActive) return;
+    const shown = progressById[expandedId];
+    const readAt = oldestReadAt(shown?.readAt, shown?.plansReadAt);
+    if (needsReload({ changedAt: changedAtRef.current, loadedAt: loadedAtRef.current, readAt })) reloadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive]);
 
@@ -1144,16 +1168,16 @@ const LifecycleView = ({ ctx }) => {
       }
     }));
     if (hasBuildKeys) {
-      invoke('getLifecycleProgress', { projectId: selectedProjectId, epicKeys, storyKeys, planKeys: [], ...(fresh ? { fresh: true } : {}) })
-        .then(res => { const { plans, ...figures } = res || {}; apply({ ...EMPTY_PROGRESS, ...figures, epicsLoaded: true }); })
+      invoke('getLifecycleProgress', buildPayload(selectedProjectId, initiative, fresh))
+        .then(res => { const { plans, ...figures } = applyLocalChanges(res, myTeam) || {}; apply({ ...EMPTY_PROGRESS, ...figures, epicsLoaded: true }); })
         .catch(error => apply({ ...EMPTY_PROGRESS, epicsLoaded: true, epicsError: message(error) }));
     }
     if (planKeys.length > 0) {
-      invoke('getLifecycleProgress', { projectId: selectedProjectId, epicKeys: [], planKeys, ...(fresh ? { fresh: true } : {}) })
-        .then(res => apply({ plans: res?.plans || [], plansLoaded: true }))
+      invoke('getLifecycleProgress', plansPayload(selectedProjectId, initiative, fresh))
+        .then(res => apply({ plans: res?.plans || [], plansReadAt: res?.readAt, plansLoaded: true }))
         .catch(error => apply({ plans: [], plansLoaded: true, plansError: message(error) }));
     }
-  }, [selectedProjectId]);
+  }, [selectedProjectId, myTeam]);
 
   // When an initiative is expanded: load its Jira figures and refresh stale Confluence reports.
   useEffect(() => {
@@ -2344,7 +2368,7 @@ const LifecycleView = ({ ctx }) => {
         {/* v6.0.0: workspace of a findings report (create from the template, attend, close). */}
         {workspace && workspace.initiativeId === initiative.id && (
           <ReportWorkspace5 docRef={workspace.docRef} invoke={invoke} addNotification={addNotification} openLink={openLink}
-            onClose={() => setWorkspace(null)} onChanged={reloadAll}
+            onClose={() => setWorkspace(null)} onChanged={() => reloadAll()}
             onAnalyze={workspace.d.sourceUrl || roundsById[`${initiative.id}:${workspace.d.id}`]?.file ? () => askArex(arexAnalyzePrompt(workspace.docRef), `DOC-${String(workspace.d.id).toUpperCase()}`) : null} />
         )}
       </>
@@ -2381,7 +2405,8 @@ const LifecycleView = ({ ctx }) => {
             </div>
             <div className="tp5-pagehead__actions">
               {!loadError && <span className={`tp5-loz ${canEdit ? 'tp5-loz--success' : 'tp5-loz--neutral'}`} title={canEdit ? '' : 'Un administrador del proyecto define quién edita en Configuración › Editores.'}>{canEdit ? 'PUEDES EDITAR' : 'SOLO LECTURA'}</span>}
-              <button type="button" className="tp5-btn tp5-btn--secondary" onClick={reloadAll} disabled={loading}>↻ Actualizar</button>
+              {!generalTimeline.open && <DataAge readAt={oldestReadAt(progress?.readAt, progress?.plansReadAt)} />}
+              <button type="button" className="tp5-btn tp5-btn--secondary" onClick={() => reloadAll({ force: true })} disabled={loading}>↻ Actualizar</button>
             </div>
           </div>
         </header>

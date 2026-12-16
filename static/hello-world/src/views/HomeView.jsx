@@ -21,6 +21,7 @@ import { requestJira } from '@forge/bridge';
 import { buildHomeSummary, greetingFor } from '../utils/homeSummary';
 import { LIVERPOOL_LOGO_WHITE_B64 } from '../assets/liverpool-logo-b64';
 import { invoke } from '../utils/queryClient';
+import { buildPayload, plansPayload, applyLocalChanges } from '../utils/lifecycleProgress';
 import { summarizeInitiative, PHASE_IDS, PHASE_NAMES } from '../utils/initiativeSummary';
 
 // Lozenge colours per cycle health, same palette as the rest of 5.0.
@@ -128,8 +129,8 @@ export default function HomeView({ ctx }) {
   }, [isActive, project?.key, projectConfig?.testRunType, projectConfig?.defectType, activeIdsKey]);
 
   // ── Iniciativas en curso (v4.46.0): up to 4 initiatives with their phase status ──
-  // One read of the initiatives plus one progress read per initiative (the server keeps both
-  // for 60 s), only while Inicio is open.
+  // One read of the initiatives plus their figures, only while Inicio is open. v8.0.5: the figures
+  // are asked exactly like Ciclo de vida asks them, so both use the same shared copy.
   const [inits, setInits] = useState({ loading: true, rows: [] });
   useEffect(() => {
     if (!isActive || !selectedProjectId) return undefined;
@@ -139,11 +140,14 @@ export default function HomeView({ ctx }) {
         const res = await invoke('getLifecycle', { projectId: selectedProjectId });
         const list = (res?.initiatives || []).slice(0, 4);
         const rows = await Promise.all(list.map(async (i) => {
-          const hasKeys = (i.epicKeys || []).length || (i.storyKeys || []).length || (i.planKeys || []).length;
-          const progress = hasKeys
-            ? await invoke('getLifecycleProgress', { projectId: selectedProjectId, epicKeys: i.epicKeys || [], storyKeys: i.storyKeys || [], planKeys: i.planKeys || [] }).catch(() => ({}))
-            : {};
-          return { id: i.id, name: i.name, phases: summarizeInitiative(i, progress || {}) };
+          const hasBuild = (i.epicKeys || []).length > 0 || (i.storyKeys || []).length > 0;
+          const hasPlans = (i.planKeys || []).length > 0;
+          const [build, plans] = await Promise.all([
+            hasBuild ? invoke('getLifecycleProgress', buildPayload(selectedProjectId, i)).catch(() => null) : null,
+            hasPlans ? invoke('getLifecycleProgress', plansPayload(selectedProjectId, i)).catch(() => null) : null
+          ]);
+          const progress = { ...(applyLocalChanges(build, res?.myTeam) || {}), plans: plans?.plans || [] };
+          return { id: i.id, name: i.name, phases: summarizeInitiative(i, progress) };
         }));
         if (!cancelled) setInits({ loading: false, rows });
       } catch (_) {

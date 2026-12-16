@@ -10,7 +10,7 @@
  *   - "Copiar tabla": the findings as a table to paste in Confluence (findings report);
  *   - "Descartar".
  *
- * Props: storyKey, invoke, addNotification, onClose, onDone()
+ * Props: storyKey, invoke, addNotification, onClose, onDone(result) — result is null when discarded
  */
 import React, { useEffect, useState } from 'react';
 
@@ -42,7 +42,7 @@ export default function ArexStaticReview5({ storyKey, invoke, addNotification, o
       const res = await invoke('finishArexStaticReview', { storyKey, accept });
       if (!res || res.error) throw new Error(res?.error || 'No se pudo guardar.');
       addNotification({ type: accept ? 'success' : 'info', title: accept ? `${storyKey}: análisis estático aceptado (${res.result})` : 'Análisis estático descartado' });
-      onDone && onDone();
+      onDone && onDone(accept ? res.result : null);
       onClose();
     } catch (err) {
       addNotification({ type: 'error', title: 'No se pudo completar', description: err?.message || String(err) });

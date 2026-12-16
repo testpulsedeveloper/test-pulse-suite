@@ -19,6 +19,11 @@
 
 // Same pattern the lifecycle resolver uses for an issue key (ABC-123).
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-\d+$/;
+// v8.0.5: Jira is read at most once in this time per initiative, whoever asks and whatever changed
+// meanwhile; only "Actualizar" skips the copy. Each read costs ~1,350 points and on 2026-12-16 it
+// was repeated after every change, so the copy was used 0 of 107 times.
+// The browser uses the same value (PROGRESS_MAX_AGE_MS in utils/lifecycleProgress.js).
+export const LIFECYCLE_MAX_AGE_MS = 10 * 60_000;
 // More projects than this in one copy: not worth checking one by one, read as the user instead.
 export const MAX_PROJECTS_TO_CHECK = 25;
 // Limits applied by the resolver itself (lifecycleResolvers.js): the key must use the same lists.

@@ -100,6 +100,8 @@ export function mexicoDay(ms) {
  * Is a copy written at `at` still usable now?
  *  - `{ sameDay: true }`: only while it is the same calendar day in Mexico City.
  *  - `{ maxAgeMs }`: only while it is younger than that.
+ *  - `{ byAgeOnly: true }` (v8.0.5, used by readSharedCache): changes made in Test Pulse do not
+ *    retire the copy, only its age does. For answers that are very expensive to read again.
  */
 export function isFresh(at, freshness, now = Date.now()) {
   if (!at) return false;
@@ -154,10 +156,12 @@ export async function readSharedCache(name, payload, freshness = { sameDay: true
     if (!meta || (!Array.isArray(meta.c) && !(meta.n > 0))) return undefined;
     const writtenAt = Number(meta.at || 0);
     if (!isFresh(writtenAt, freshness)) return undefined;
-    // A hard invalidation (refresh button, configuration) kills every older copy at once.
-    if (writtenAt < hardTime) return undefined;
-    // After an ordinary change the copy is still served for GRACE_MS, then rebuilt once.
-    if (Number(meta.ver || 0) !== version && Date.now() - writtenAt >= GRACE_MS) return undefined;
+    if (!freshness?.byAgeOnly) {
+      // A hard invalidation (refresh button, configuration) kills every older copy at once.
+      if (writtenAt < hardTime) return undefined;
+      // After an ordinary change the copy is still served for GRACE_MS, then rebuilt once.
+      if (Number(meta.ver || 0) !== version && Date.now() - writtenAt >= GRACE_MS) return undefined;
+    }
     // Small values live in the meta entry itself; big ones in `<key>#1…#n`.
     let chunks = meta.c;
     if (!chunks) {

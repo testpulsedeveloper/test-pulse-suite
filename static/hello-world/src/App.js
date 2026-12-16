@@ -34,7 +34,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.0.4'}`;
+const APP_VERSION = `v${packageJson.version || '8.0.5'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -59,6 +59,7 @@ import ArexStaticReview5 from './components/ArexStaticReview5';
 import ArexDocReview5 from './components/ArexDocReview5';
 import ArexStoriesReview5 from './components/ArexStoriesReview5';
 import { openArexChat, arexPrompts, arexOpenNotice } from './utils/arex';
+import { noteLocalChange } from './utils/lifecycleProgress';
 // v4.23.0: form to create and edit Test Cases inside Design (replaces Jira's own screens).
 const TestCaseEditor = React.lazy(() => import('./components/TestCaseEditor'));
 const ReportAutomationModal = React.lazy(() => import('./components/ReportAutomationModal'));
@@ -2130,7 +2131,7 @@ Then el sistema valida la identidad.
                     // v4.31.1: Lifecycle loads its own data; the shared button now asks it to
                     // reload everything (same as its "Actualizar" button, skipping the server's
                     // 60-second copies). Before, this branch did not exist and nothing reloaded.
-                    setLifecycleRefreshSignal(n => n + 1);
+                    refreshLifecycle({ force: true });
                   } else if (activeTab === 'execution' || activeTab === 'planning') {
                     setLocalLoading(true);
                     const config = projectConfig || { testCycleType: 'Test Cycle', planIssueType: 'Test Set' };
@@ -6713,7 +6714,10 @@ Then el sistema valida la identidad.
   // v4.29.0: true from the first time the Lifecycle tab is opened (keeps it mounted afterwards).
   const [lifecycleVisited, setLifecycleVisited] = useState(false);
   // v4.31.1: bumped by the shared refresh button while Lifecycle is shown.
-  const [lifecycleRefreshSignal, setLifecycleRefreshSignal] = useState(0);
+  // v8.0.5: an object, so each call is a new signal. `force` reads Jira again (the refresh button,
+  // new epics or stories); without it Lifecycle uses the server's shared copy (10 minutes at most).
+  const [lifecycleRefreshSignal, setLifecycleRefreshSignal] = useState(null);
+  const refreshLifecycle = ({ force = false } = {}) => setLifecycleRefreshSignal({ force });
   useEffect(() => {
     if (activeTab === 'lifecycle') setLifecycleVisited(true);
   }, [activeTab]);
@@ -7003,7 +7007,7 @@ Then el sistema valida la identidad.
           invoke={invoke}
           addNotification={addNotification}
           onClose={() => setArexStories(null)}
-          onDone={(keys) => { if (arexStories.onDone) arexStories.onDone(); setArexSignal(n => n + 1); if (keys && keys.length) setLifecycleRefreshSignal(n => n + 1); }}
+          onDone={(keys) => { if (arexStories.onDone) arexStories.onDone(); setArexSignal(n => n + 1); if (keys && keys.length) refreshLifecycle({ force: true }); }}
         />
       )}
       {arexDoc && (
@@ -7013,7 +7017,7 @@ Then el sistema valida la identidad.
           addNotification={addNotification}
           onClose={() => { setArexDoc(null); if (arexDoc.onDone) arexDoc.onDone(); }}
           onAnalyze={arexDoc.onAnalyze}
-          onChanged={() => { setArexSignal(n => n + 1); setLifecycleRefreshSignal(n => n + 1); }}
+          onChanged={() => { setArexSignal(n => n + 1); refreshLifecycle(); }}
         />
       )}
       {arexStatic && (
@@ -7022,7 +7026,7 @@ Then el sistema valida la identidad.
           invoke={invoke}
           addNotification={addNotification}
           onClose={() => setArexStatic(null)}
-          onDone={() => { if (arexStatic.onDone) arexStatic.onDone(); setArexSignal(n => n + 1); setLifecycleRefreshSignal(n => n + 1); }}
+          onDone={(result) => { if (arexStatic.onDone) arexStatic.onDone(); if (result) noteLocalChange(arexStatic.storyKey, { ae: result }); setArexSignal(n => n + 1); refreshLifecycle(); }}
         />
       )}
       {arexBacklog && (
@@ -7035,7 +7039,7 @@ Then el sistema valida la identidad.
             if (arexBacklog.onDone) arexBacklog.onDone();
             setArexSignal(n => n + 1);
             // The new epic / stories appear in 03 Construir of the initiative.
-            if (res) setLifecycleRefreshSignal(n => n + 1);
+            if (res) refreshLifecycle({ force: true });
           }}
         />
       )}
@@ -7050,8 +7054,9 @@ Then el sistema valida la identidad.
           onClose={() => setArexCases(null)}
           onCreated={(created) => {
             if (arexCases.onDone) arexCases.onDone();
-            // v5.8.3: Ciclo de vida re-reads its figures (cases per story) and AREX buttons.
-            if (created && created.length) setLifecycleRefreshSignal(n => n + 1);
+            // v5.8.3: Ciclo de vida updates its figures (cases per story) and AREX buttons. v8.0.5: the
+            // new cases are added to what it shows, instead of reading the initiative again.
+            if (created && created.length) { noteLocalChange(arexCases.storyKey, { addedCases: created.length }); refreshLifecycle(); }
             setArexSignal(n => n + 1);
             // New cases appear in the Repositorio right away.
             if (created && created.length) {

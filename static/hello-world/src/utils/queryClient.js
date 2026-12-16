@@ -289,7 +289,9 @@ const TP_QUERY_RESOLVERS = {
   getTestCases: SESSION_TTL,
   getRequirements: SESSION_TTL,
   // Ciclo de vida (v4.17.0): figures of phases 3 and 4 for the epics of an initiative.
-  getLifecycleProgress: SESSION_TTL,
+  // v8.0.5: kept only a minute here. The server has a copy for everybody that costs no Jira points;
+  // a long copy in this browser would keep showing figures from before a change.
+  getLifecycleProgress: 60_000,
   getExecutionReport: SESSION_TTL,
   getProjectUnlinkedBugs: SESSION_TTL,
   getCycleExecutionSummary: SESSION_TTL,

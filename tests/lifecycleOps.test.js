@@ -341,11 +341,12 @@ test('Lifecycle refreshes itself when shown again after changes elsewhere', () =
   const cache = read('static/hello-world/src/utils/queryClient.js');
   assert.match(cache, /export const subscribeToMutations/);
   const view = read('static/hello-world/src/views/LifecycleView.jsx');
-  assert.match(view, /subscribeToMutations\(\(\) => \{ staleRef\.current = true; \}\)/);
-  assert.match(view, /if \(isActive && staleRef\.current\)/);
-  assert.match(view, /\.\.\.\(fresh \? \{ fresh: true \} : \{\}\)/);
+  assert.match(view, /subscribeToMutations\(\(\) => \{ changedAtRef\.current = Date\.now\(\); \}\)/);
+  // v8.0.5: that refresh uses the shared copy; it must never force a read from Jira.
+  assert.match(view, /if \(needsReload\(\{[^}]*\}\)\) reloadAll\(\);/);
+  assert.match(view, /freshRef\.current = \{ progress: force,/);
   const server = read('src/resolvers/lifecycleResolvers.js');
-  assert.match(server, /const freshSince = payload\.fresh \? Date\.now\(\) : 0;/);
+  assert.match(server, /const freshSince = payload\.fresh \? readStartedAt : 0;/);
   assert.match(server, /cachedFor\(`cycles:\$\{accountId\}:\$\{projectId\}`, listProjectCycles, \{ notBefore \}\)/);
   assert.match(read('static/hello-world/src/App.js'), /isActive: activeTab === 'lifecycle'/);
 });
@@ -398,10 +399,11 @@ test('reports keep totals only, the guard runs on every write, and refresh cover
 
 test('the shared refresh button reloads Lifecycle (v4.31.1)', () => {
   const app = read('static/hello-world/src/App.js');
-  assert.match(app, /if \(activeTab === 'lifecycle'\) \{[\s\S]{0,400}setLifecycleRefreshSignal\(n => n \+ 1\)/);
+  assert.match(app, /if \(activeTab === 'lifecycle'\) \{[\s\S]{0,400}refreshLifecycle\(\{ force: true \}\)/);
   assert.match(app, /refreshSignal: lifecycleRefreshSignal/);
   const view = read('static/hello-world/src/views/LifecycleView.jsx');
-  assert.match(view, /if \(refreshSignal > 0\) reloadAll\(\);/);
+  assert.match(view, /if \(refreshSignal\) reloadAll\(\{ force: refreshSignal\.force \}\);/);
+  assert.match(view, /onClick=\{\(\) => reloadAll\(\{ force: true \}\)\}/);
 });
 
 // ── v4.33.0: Responsable / Fecha de entrega taken from the findings report ───────────────────

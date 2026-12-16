@@ -1174,7 +1174,8 @@ export const registerLifecycleResolvers = (resolver) => {
     const storyKeys = [...new Set((Array.isArray(payload.storyKeys) ? payload.storyKeys : []).map(issueKeyOf).filter(Boolean))].slice(0, MAX_LOOSE_STORIES);
     // Epics and plans are independent, so both are read at the same time; the plans go five at
     // a time and share one listing of the project's cycles (v4.22.1).
-    const freshSince = payload.fresh ? Date.now() : 0;
+    const readStartedAt = Date.now();
+    const freshSince = payload.fresh ? readStartedAt : 0;
     const [progress, plans] = await Promise.all([
       // v4.51.0: the teams decide which cases are QA's (read in parallel with the plans).
       readLifecycleTeams(projectKeyPart(payload.projectId)).catch(() => [])
@@ -1183,7 +1184,9 @@ export const registerLifecycleResolvers = (resolver) => {
       // they share the new load) instead of reusing the 60-second copy.
       mapLimit(planKeys, 5, (planKey) => readTestPulsePlanDetail(planKey, context?.accountId, freshSince))
     ]);
-    return { ...progress, plans };
+    // v8.0.5: when Jira was read. It travels inside the shared copy, so the page can say how old
+    // the figures are.
+    return { ...progress, plans, readAt: new Date(readStartedAt).toISOString() };
   });
 };
 

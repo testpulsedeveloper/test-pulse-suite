@@ -27,7 +27,7 @@ import {
   setInvocationStoreProvider,
   canUserBrowseProject
 } from './utils/authz.js';
-import { lifecycleKeyPayload, lifecycleProjectKeys } from './utils/lifecycleSharedCache.js';
+import { lifecycleKeyPayload, lifecycleProjectKeys, LIFECYCLE_MAX_AGE_MS } from './utils/lifecycleSharedCache.js';
 import { isAppFallbackEnabled, isReadOnlyJiraRequest } from './utils/appFallback.js';
 import {
   enqueueCycleRemoval,
@@ -670,8 +670,9 @@ const SHARED_CACHE_RESOLVERS = {
   getLifecycleProgress: {
     eligible: (p) => Boolean(p?.projectId),
     keyPayload: lifecycleKeyPayload,
-    // Progress moves while people execute: a copy is used for 30 minutes at most.
-    freshness: { sameDay: true, maxAgeMs: 30 * 60_000 },
+    // v8.0.5: only its age retires the copy. Changes made in Test Pulse do not, because reading
+    // this again after each one used 73 % of the app's Jira points in one day.
+    freshness: { sameDay: true, maxAgeMs: LIFECYCLE_MAX_AGE_MS, byAgeOnly: true },
     // The refresh button (`fresh`) skips the copy and rewrites it for everyone.
     skipRead: (p) => p?.fresh === true,
     // A plan that could not be read comes back with `error`: that answer is not shared.

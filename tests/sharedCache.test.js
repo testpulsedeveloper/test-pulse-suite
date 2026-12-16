@@ -100,6 +100,24 @@ test('an ordinary change keeps a young copy but rebuilds an older one', async ()
   assert.equal(await sc.readSharedCache('getTestCases', payload), undefined);
 });
 
+test('byAgeOnly: changes never retire the copy, only its age does (Ciclo de vida, v8.0.5)', async () => {
+  reset();
+  const freshness = { sameDay: true, maxAgeMs: 10 * 60_000, byAgeOnly: true };
+  const value = { epics: [], readAt: new Date().toISOString() };
+  await sc.writeSharedCache('getLifecycleProgress', payload, value, await sc.currentSharedCacheVersion());
+  const key = sc.sharedCacheKey('getLifecycleProgress', payload);
+  const written = Date.now() - sc.SHARED_CACHE_GRACE_MS - 60_000; // older than the normal grace
+  // Same copy on both sides of midnight would expire by day: keep the test on the same day.
+  if (sc.mexicoDay(written) === sc.mexicoDay(Date.now())) {
+    store.set(key, { ...store.get(key), at: written });
+    await sc.bumpSharedCacheVersion({ hard: true });
+    assert.deepEqual(await sc.readSharedCache('getLifecycleProgress', payload, freshness), value);
+    assert.equal(await sc.readSharedCache('getLifecycleProgress', payload, { sameDay: true }), undefined);
+  }
+  store.set(key, { ...store.get(key), at: Date.now() - 11 * 60_000 });
+  assert.equal(await sc.readSharedCache('getLifecycleProgress', payload, freshness), undefined);
+});
+
 test('a hard invalidation (refresh button / configuration) drops every copy at once', async () => {
   reset();
   await sc.writeSharedCache('getTestCases', payload, cases(2), await sc.currentSharedCacheVersion());
