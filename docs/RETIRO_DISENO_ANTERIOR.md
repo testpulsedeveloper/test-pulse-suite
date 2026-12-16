@@ -48,8 +48,8 @@ En total se espera retirar **~10 000–12 000 líneas** y reducir el bundle prin
 4. **Fase 4 — hecha (v8.0.3):** los componentes compartidos ya no tienen ramas `v5`; se borraron
    `CycleHealthCard`, `LifecycleTimeline` (sus reglas viven en `utils/timelineRules.js`) y dos logos
    sin uso. `index.css` pasó de 4 403 a ~2 250 líneas. Se compararon 40 pantallas con datos
-   inventados, contenido y estilos calculados: solo cambió lo buscado (el aviso de incidentes en
-   Defectos y el bloque «Tablero del diseño anterior», que se quitó de Configuración).
+   inventados, contenido y estilos calculados: solo cambió lo buscado (un aviso en
+   Defectos, retirado en v8.0.4, y el bloque «Tablero del diseño anterior», que se quitó de Configuración).
    El consejo de título (v6.2.0) solo existía en el formulario clásico: ahora está en el de 5.0.
 5. **Fase 5 — limpieza de datos:** `newDesignEnabled` en `testops-config` y la preferencia
    `tp_design_pref_v5` del navegador quedan sin efecto; se pueden dejar (no estorban) o borrar el

@@ -1212,6 +1212,3 @@ html[data-color-mode='dark'] .tp5 .tp5-ws__status--success { color: #7EE2B8; }
 /* v6.3.8 — external evidence link form in the bug drawer. */
 .tp5 .tp5-buglink { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 .tp5 .tp5-buglink .tp5-input { flex: 1 1 200px; min-width: 0; height: 32px; }
-
-/* Defectos: which bugs are left out of the list for being environment incidents (v8.0.3) */
-.tp5 .tp5-excluded { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 10px; padding: 8px 12px; border: 1px solid var(--tp5-border); border-radius: 8px; background: var(--tp5-primary-subtle); font-size: 13px; color: var(--tp5-text); }
