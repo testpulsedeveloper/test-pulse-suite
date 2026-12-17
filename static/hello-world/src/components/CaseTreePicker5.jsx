@@ -20,7 +20,8 @@
  *   selectedIds  — Set of selected case ids (strings)
  *   onToggle     — (ids: string[], checked: boolean) => void
  *   getExecVal   — case → 'manual' / 'automatizado' text (from the app)
- *   searching    — true while there is a search text (opens every folder)
+ *   searching    — true while there is a search text: folders with matches open by themselves and
+ *                  the others are hidden (v8.1.0)
  */
 import React, { useMemo, useState } from 'react';
 
@@ -28,6 +29,8 @@ import React, { useMemo, useState } from 'react';
 export const TP_CASES_DRAG_TYPE = 'application/x-testpulse-cases';
 const NONE = '__none__';
 const PAGE = 200;
+// While searching every folder with matches is open, so each one draws fewer cases at first.
+const SEARCH_PAGE = 50;
 
 /** Puts the dragged case ids on the drag event (also as text, for browsers that need it). */
 export const setDragCases = (event, ids) => {
@@ -84,8 +87,11 @@ export default function CaseTreePicker5({ folders, cases, selectedIds, onToggle,
     return { children, direct, deep };
   }, [folders, cases]);
 
-  const isOpen = (fid) => (searching ? true : Boolean(open[fid]));
-  const toggleOpen = (fid) => setOpen(prev => ({ ...prev, [fid]: !prev[fid] }));
+  // What was opened or closed while searching is remembered apart ("s:" keys), so clearing the
+  // search brings the tree back as it was.
+  const openKey = (fid) => (searching ? `s:${fid}` : fid);
+  const isOpen = (fid) => open[openKey(fid)] ?? Boolean(searching);
+  const toggleOpen = (fid) => setOpen(prev => ({ ...prev, [openKey(fid)]: !isOpen(fid) }));
 
   const caseRow = (tc, level) => {
     const id = String(tc.id);
@@ -108,12 +114,14 @@ export default function CaseTreePicker5({ folders, cases, selectedIds, onToggle,
     const ids = tree.deep.get(fid) || [];
     if (!f && ids.length === 0) return null; // "Sin carpeta" only when it has cases
     const empty = ids.length === 0;
+    if (empty && searching) return null; // no match in this folder nor in its subfolders
     const picked = ids.filter(id => selectedIds.has(id)).length;
     const all = picked === ids.length;
     const kids = f ? (tree.children.get(fid) || []) : [];
     const own = tree.direct.get(fid) || [];
     const expanded = isOpen(fid);
-    const limit = shown[fid] || PAGE;
+    const step = searching ? SEARCH_PAGE : PAGE;
+    const limit = Math.max(shown[fid] || 0, step);
     return (
       <div key={fid} role="group">
         <div className={`tp5-ctree__row tp5-ctree__folder${empty ? ' is-empty' : ''}`} style={{ paddingLeft: 4 + level * 18 }} draggable={!empty}
@@ -135,7 +143,7 @@ export default function CaseTreePicker5({ folders, cases, selectedIds, onToggle,
             {own.slice(0, limit).map(tc => caseRow(tc, level + 1))}
             {own.length > limit && (
               <button type="button" className="tp5-link tp5-ctree__more" style={{ marginLeft: 28 + (level + 1) * 18 }}
-                onClick={() => setShown(prev => ({ ...prev, [fid]: limit + PAGE }))}>
+                onClick={() => setShown(prev => ({ ...prev, [fid]: limit + step }))}>
                 Mostrar más ({own.length - limit} restantes)
               </button>
             )}
@@ -149,7 +157,7 @@ export default function CaseTreePicker5({ folders, cases, selectedIds, onToggle,
   const empty = (cases || []).length === 0;
   return (
     <div className="tp5-ctree" role="tree" aria-label="Casos disponibles por carpeta">
-      {empty && roots.length === 0 && <span className="tp5-subtle tp5-small" style={{ padding: 12 }}>No hay casos disponibles con estos filtros.</span>}
+      {empty && (searching || roots.length === 0) && <span className="tp5-subtle tp5-small" style={{ padding: 12 }}>{searching ? 'Ningún caso disponible coincide con la búsqueda.' : 'No hay casos disponibles con estos filtros.'}</span>}
       {roots.map(f => folderRow(f, 0, f.name))}
       {folderRow(null, 0, 'Sin carpeta')}
     </div>

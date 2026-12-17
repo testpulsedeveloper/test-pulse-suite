@@ -122,3 +122,15 @@ test('export rows with details add three columns', () => {
   assert.deepEqual(rows[2].slice(-3), ['', '', '']);
   assert.equal(buildCaseExportRows(cases)[0].length, rows[0].length - 3);
 });
+
+// ── v8.1.0: search in Planeación ────────────────────────────────────────────────────────────
+test('Planeación searches both lists with the same rule as Ejecución', async () => {
+  const { readFileSync } = await import('node:fs');
+  const view = readFileSync(new URL('../static/hello-world/src/views/PlanningView5.jsx', import.meta.url), 'utf8');
+  assert.match(view, /availableFilteredTestCases\.filter\(tc => matchesCaseSearch\(tc, availTerms\)\)/);
+  // Only what the row shows: not the key of the Test Run.
+  assert.match(view, /matchesCaseSearch\(\{ key: t\.testCaseKey \|\| t\.key \|\| tc\.key, summary: t\.summary \|\| tc\.summary \}, cycleTerms\)/);
+  // With a search, the bulk removal only takes the cases on screen.
+  assert.match(view, /const ids = shownCycleTests\.map\(t => t\.id\);/);
+  assert.doesNotMatch(view, /handleRemoveManyFromCycle\(deduplicatedCycleTests/);
+});

@@ -13,12 +13,13 @@
  * It only changes the presentation. Every action calls the same handlers and resolvers the
  * classic Planeación uses (passed in `ctx` from App.js and in `d` from PlanningView.jsx).
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { router } from '@forge/bridge';
 import { invoke } from '../utils/queryClient';
 import { normalizeUiStatus } from '../utils/constants';
 import { computeCycleHealth, schedulePreview, parseDay, shortDay, DEFAULT_SEMAFORO } from '../utils/cycleHealthIndicators';
 import CaseTreePicker5, { getDragCases, TP_CASES_DRAG_TYPE } from '../components/CaseTreePicker5';
+import { matchesCaseSearch, searchTerms } from '../utils/caseSearch';
 import { CLOSURE_REASONS, closureOf, isCycleClosed, closureSuggestion, carryOverCases, pendingBreakdown, DEFAULT_CARRY } from '../utils/cycleClosure';
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -35,6 +36,14 @@ const holidayLabel = (h) => {
   const desc = typeof h === 'object' && h?.description ? ` · ${h.description}` : '';
   return d ? `${d.getDate()} ${MONTHS[d.getMonth()]}${desc}` : '';
 };
+
+/** Search box of a list of cases (v8.1.0). `type="search"` already brings its own ✕ to clear it. */
+function CaseSearchBox({ value, onChange, label }) {
+  return (
+    <input type="search" className="tp5-input" style={{ flex: '1 1 220px', maxWidth: 360 }} aria-label={label} placeholder="Buscar caso (p. ej. venta oms)"
+      value={value} onChange={e => onChange(e.target.value)} />
+  );
+}
 
 /** Chips of holidays with "+ Agregar día" (date + description). */
 function HolidayChips({ holidays, onChange, inheritedNote }) {
@@ -197,6 +206,11 @@ export default function PlanningView5({ ctx, d }) {
   const [cal, setCal] = useState(null); // null | 'plan' | 'cycle'
   const [calSnapshot, setCalSnapshot] = useState(null);
   const [availSearch, setAvailSearch] = useState('');
+  const [cycleSearch, setCycleSearch] = useState('');
+  const deferredAvailSearch = useDeferredValue(availSearch);
+  const deferredCycleSearch = useDeferredValue(cycleSearch);
+  // Another cycle starts without a search, so none of its cases is hidden by surprise.
+  useEffect(() => { setCycleSearch(''); setAvailSearch(''); }, [selectedCycle?.id]);
   const [downtime, setDowntime] = useState([]);
   const [savingPref, setSavingPref] = useState(false);
 
@@ -259,10 +273,23 @@ export default function PlanningView5({ ctx, d }) {
     setCal(null);
   };
 
-  const available = useMemo(() => {
-    const q = availSearch.trim().toLowerCase();
-    return q ? availableFilteredTestCases.filter(tc => (tc.key || '').toLowerCase().includes(q) || (tc.summary || '').toLowerCase().includes(q)) : availableFilteredTestCases;
-  }, [availableFilteredTestCases, availSearch]);
+  // v8.1.0: search by name or key in both lists, with the same rule as Ejecución (every word, in
+  // any order, without accents). The lists use the deferred text, so typing stays fluid in
+  // projects with thousands of cases. Everything is already in memory: no Jira calls.
+  const availTerms = useMemo(() => searchTerms(deferredAvailSearch), [deferredAvailSearch]);
+  const available = useMemo(
+    () => (availTerms.length ? availableFilteredTestCases.filter(tc => matchesCaseSearch(tc, availTerms)) : availableFilteredTestCases),
+    [availableFilteredTestCases, availTerms]
+  );
+  const cycleTerms = useMemo(() => searchTerms(deferredCycleSearch), [deferredCycleSearch]);
+  // Only the key and name shown in the row: the key of the Test Run is not on screen here, and a
+  // case found by it could be removed by surprise with "Quitar filtrados".
+  const shownCycleTests = cycleTerms.length
+    ? deduplicatedCycleTests.filter(t => {
+      const tc = findTc(t.testCaseId || t.id) || {};
+      return matchesCaseSearch({ key: t.testCaseKey || t.key || tc.key, summary: t.summary || tc.summary }, cycleTerms);
+    })
+    : deduplicatedCycleTests;
   const selSet = new Set((selectedTestsForCycle || []).map(String));
   const folderName = (id) => (folderPaths.find(f => f.id === id)?.name || 'Sin carpeta');
   const priorities = useMemo(() => [...new Set((ctx.testCases || []).map(tc => tc.rawFields?.priority?.name).filter(Boolean))], [ctx.testCases]);
@@ -467,27 +494,35 @@ export default function PlanningView5({ ctx, d }) {
             onDrop={(e) => {
               e.preventDefault(); setDropOver(false);
               const ids = new Set(getDragCases(e));
-              const list = available.filter(tc => ids.has(String(tc.id)));
+              // Not `available`: a dragged selection may include cases the current search hides.
+              const list = availableFilteredTestCases.filter(tc => ids.has(String(tc.id)));
               if (list.length === 0) return;
               setSelectedTestsForCycle(prev => (prev || []).filter(id => !ids.has(String(id))));
               addCasesToSelectedCycle(list);
             }}>
             {dropOver && <div className="tp5-dropzone" aria-hidden="true">Suelta aquí para agregar al ciclo</div>}
             <div className="tp5-cases__head">
-              <h2 className="tp5-h2">En el ciclo · {deduplicatedCycleTests.length}</h2>
-              {deduplicatedCycleTests.length > 0 && (
-                <button type="button" className="tp5-chip tp5-chip--danger" onClick={() => {
-                  const allIds = deduplicatedCycleTests.map(t => t.id);
-                  showConfirm('Quitar todos los casos', `¿Quitar los ${allIds.length} casos del ciclo?`, () => handleRemoveManyFromCycle(allIds), { danger: true, confirmLabel: 'Quitar todos' });
-                }}>Quitar todos</button>
+              <h2 className="tp5-h2">En el ciclo · {cycleTerms.length ? `${shownCycleTests.length} de ` : ''}{deduplicatedCycleTests.length}</h2>
+              {/* With a search, only the cases found are removed: never one that is not on screen. */}
+              {shownCycleTests.length > 0 && (
+                <button type="button" className="tp5-chip tp5-chip--danger" disabled={cycleSearch !== deferredCycleSearch} onClick={() => {
+                  const ids = shownCycleTests.map(t => t.id);
+                  if (cycleTerms.length) showConfirm('Quitar los casos filtrados', `¿Quitar del ciclo ${ids.length === 1 ? 'el caso que coincide' : `los ${ids.length} casos que coinciden`} con «${deferredCycleSearch.trim()}»?`, () => handleRemoveManyFromCycle(ids), { danger: true, confirmLabel: 'Quitar filtrados' });
+                  else showConfirm('Quitar todos los casos', `¿Quitar los ${ids.length} casos del ciclo?`, () => handleRemoveManyFromCycle(ids), { danger: true, confirmLabel: 'Quitar todos' });
+                }}>{cycleTerms.length ? 'Quitar filtrados' : 'Quitar todos'}</button>
               )}
               <button type="button" className="tp5-btn tp5-btn--primary" aria-expanded={addOpen} onClick={() => setAddOpen(o => !o)}>+ Agregar casos</button>
             </div>
+            {deduplicatedCycleTests.length > 0 && (
+              <div className="tp5-toolbar" style={{ padding: '0 16px 12px' }}>
+                <CaseSearchBox value={cycleSearch} onChange={setCycleSearch} label="Buscar caso en el ciclo por nombre o clave" />
+              </div>
+            )}
             <div className="tp5-table-wrap">
               <table className="tp5-table" style={{ minWidth: 0 }}>
                 <thead><tr><th>Caso</th><th>Carpeta</th><th>Estado</th><th><span className="tp5-sr-only">Quitar</span></th></tr></thead>
                 <tbody>
-                  {deduplicatedCycleTests.map(t => {
+                  {shownCycleTests.map(t => {
                     const tc = findTc(t.testCaseId || t.id) || {};
                     const st = normalizeUiStatus(t.status);
                     return (
@@ -500,6 +535,7 @@ export default function PlanningView5({ ctx, d }) {
                     );
                   })}
                   {deduplicatedCycleTests.length === 0 && <tr><td colSpan={4} className="tp5-subtle">El ciclo aún no tiene casos. Usa «Agregar casos».</td></tr>}
+                  {deduplicatedCycleTests.length > 0 && shownCycleTests.length === 0 && <tr><td colSpan={4} className="tp5-subtle">Ningún caso del ciclo coincide con la búsqueda.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -512,8 +548,9 @@ export default function PlanningView5({ ctx, d }) {
                 <span className="tp5-subtle tp5-small">Disponibles · {available.length.toLocaleString('es-MX')}</span>
                 <button type="button" className="tp5-iconbtn" style={{ marginLeft: 'auto' }} aria-label="Cerrar panel" onClick={() => setAddOpen(false)}>✕</button>
               </div>
-              {/* v5.6.0: only priority and execution type here; the folder tree does the rest. */}
+              {/* Search (v8.1.0), priority and execution type; the folder tree does the rest. */}
               <div className="tp5-toolbar" style={{ padding: '0 16px 12px' }}>
+                <CaseSearchBox value={availSearch} onChange={setAvailSearch} label="Buscar caso disponible por nombre o clave" />
                 <select className="tp5-select" aria-label="Prioridad" value={planningPriority} onChange={e => setPlanningPriority(e.target.value)}>
                   <option value="">Todas las prioridades</option>
                   {priorities.map(p => <option key={p} value={p}>{p}</option>)}
@@ -527,7 +564,7 @@ export default function PlanningView5({ ctx, d }) {
               </div>
               <p className="tp5-subtle tp5-small" style={{ margin: '0 16px 8px' }}>Marca carpetas o casos, o arrástralos a «En el ciclo».</p>
               <div className="tp5-cases__scroll">
-                <CaseTreePicker5 folders={ctx.folders || []} cases={available} selectedIds={selSet} getExecVal={getExecVal} searching={false}
+                <CaseTreePicker5 folders={ctx.folders || []} cases={available} selectedIds={selSet} getExecVal={getExecVal} searching={availTerms.length > 0}
                   onToggle={(ids, checked) => setSelectedTestsForCycle(prev => {
                     const set = new Set((prev || []).map(String));
                     ids.forEach(id => (checked ? set.add(String(id)) : set.delete(String(id))));
@@ -536,7 +573,7 @@ export default function PlanningView5({ ctx, d }) {
               </div>
               <div className="tp5-cases__foot">
                 <span className="tp5-small">{isAddingAll ? `Agregando ${addingProgress.current} de ${addingProgress.total}…` : `${validSelectedTests.length} seleccionado${validSelectedTests.length === 1 ? '' : 's'}`}</span>
-                <button type="button" className="tp5-chip" disabled={isAddingAll || available.length === 0} onClick={() => addCasesToSelectedCycle(available)}>Añadir todos los filtrados</button>
+                <button type="button" className="tp5-chip" disabled={isAddingAll || available.length === 0 || availSearch !== deferredAvailSearch} onClick={() => addCasesToSelectedCycle(available)}>Añadir todos los filtrados</button>
                 <button type="button" className="tp5-btn tp5-btn--primary" disabled={isAddingAll || validSelectedTests.length === 0} onClick={() => addCasesToSelectedCycle(validSelectedTests)}>Añadir seleccionados</button>
               </div>
             </section>
