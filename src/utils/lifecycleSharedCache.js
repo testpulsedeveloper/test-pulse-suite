@@ -26,6 +26,10 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-\d+$/;
 export const LIFECYCLE_MAX_AGE_MS = 10 * 60_000;
 // More projects than this in one copy: not worth checking one by one, read as the user instead.
 export const MAX_PROJECTS_TO_CHECK = 25;
+// Free text written by people: "RN-04" or "SPRINT-12" there looks like an issue key but is not one,
+// and would be checked as a project that does not exist (v8.1.1). The real key of every item always
+// comes in its own field (`key`), which is checked.
+const FREE_TEXT_FIELDS = new Set(['summary', 'status', 'ae', 'displayName', 'error']);
 // Limits applied by the resolver itself (lifecycleResolvers.js): the key must use the same lists.
 const MAX_EPICS = 500;
 const MAX_LOOSE_STORIES = 500;
@@ -55,7 +59,8 @@ export function lifecycleKeyPayload(payload = {}) {
 
 /**
  * Projects a copy shows something of: the projects of the keys that were asked for, plus every
- * value inside the answer that is exactly an issue key (epics, stories, plans, cycles, cases…).
+ * value inside the answer that is exactly an issue key (epics, stories, plans, cycles, cases…),
+ * except in the fields of free text.
  * Returns `null` when there are too many to check, so the caller reads as the user instead.
  *
  * @param {Object} keyPayload - Result of `lifecycleKeyPayload`.
@@ -77,7 +82,8 @@ export function lifecycleProjectKeys(keyPayload, value) {
     if (typeof current === 'string') { add(current); continue; }
     if (!current || typeof current !== 'object' || seen.has(current)) continue;
     seen.add(current);
-    for (const child of Array.isArray(current) ? current : Object.values(current)) stack.push(child);
+    if (Array.isArray(current)) stack.push(...current);
+    else for (const [field, child] of Object.entries(current)) if (!FREE_TEXT_FIELDS.has(field)) stack.push(child);
     if (projects.size > MAX_PROJECTS_TO_CHECK) return null;
   }
   return projects.size > MAX_PROJECTS_TO_CHECK ? null : projects;

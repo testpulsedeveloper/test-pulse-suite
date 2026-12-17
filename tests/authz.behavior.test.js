@@ -19,6 +19,7 @@ const jira = {
     'acc-group':   { projectPerms: {}, global: [], groups: ['test-pulse-admins'] },
     'acc-outsider':{ projectPerms: { '200': ['BROWSE_PROJECTS'] }, global: [], groups: [] }
   },
+  keys: { DEMO: '100', OTRO: '200' },
   enabled: { '100': true, '300': false },
   calls: 0,
   // v4.34.2: when set, every asUser() call answers with this HTTP status (simulated outage),
@@ -61,7 +62,10 @@ function handle(path, asApp, init = {}) {
   if (url.pathname === '/rest/api/3/mypermissions') {
     const user = jira.users[jira.currentUser];
     const keys = (url.searchParams.get('permissions') || '').split(',');
-    const projectId = url.searchParams.get('projectId');
+    // Like the real Jira: `projectId` only takes the number; a key goes in `projectKey`.
+    const projectKey = url.searchParams.get('projectKey');
+    const projectId = url.searchParams.get('projectId') || (projectKey ? jira.keys[projectKey] : null);
+    if ((projectKey && !projectId) || (projectId && !/^\d+$/.test(projectId))) return json({ errorMessages: ['No project could be found'] }, 404);
     const granted = projectId ? (user.projectPerms[projectId] || []) : user.global;
     const permissions = Object.fromEntries(keys.map(k => [k, { havePermission: granted.includes(k) }]));
     return json({ permissions });
@@ -189,6 +193,14 @@ test('checkPermissions tells yes, no and unknown apart', async () => {
   assert.equal(await authz.checkPermissions({ projectId: '100' }, ['BROWSE_PROJECTS']), null);
   assert.equal(await authz.userHasPermissions({ projectId: '100' }, ['BROWSE_PROJECTS']), false);
   jira.outage = null;
+});
+
+test('a project can be given by key (v8.1.1): members yes, others and unknown keys no', async () => {
+  ctx('acc-member');
+  assert.equal(await authz.canUserBrowseProject('DEMO'), true);
+  assert.equal(await authz.canUserBrowseProject('100'), true);
+  assert.equal(await authz.canUserBrowseProject('OTRO'), false);
+  assert.equal(await authz.canUserBrowseProject('NOEXISTE'), false);
 });
 
 // ── v4.39.1: a user's missing session is not a Jira outage ─────────────────────────────────────

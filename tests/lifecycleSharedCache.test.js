@@ -39,6 +39,14 @@ test('projects to check come from what was asked AND from every issue key in the
   assert.deepEqual([...projects].sort(), ['CICLO', 'DEMO', 'OTRO', 'PLAN', 'RUN']);
 });
 
+test('text written by people that looks like a key is not a project (v8.1.1)', () => {
+  const answer = {
+    epics: [{ key: 'DEMO-1', summary: 'RN-04', reporter: { accountId: 'u1', displayName: 'QA-1' }, storyList: [{ key: 'OTRO-2', summary: 'HU-12', status: 'V-1', ae: '' }] }],
+    plans: [{ key: 'DEMO-9', summary: 'SPRINT-12', cycles: [{ key: 'DEMO-10', summary: 'CICLO-3' }] }]
+  };
+  assert.deepEqual([...lifecycleProjectKeys(lifecycleKeyPayload(ask), answer)].sort(), ['DEMO', 'OTRO']);
+});
+
 test('too many projects to check: null (the caller reads with the user permissions)', () => {
   const answer = { stories: Array.from({ length: MAX_PROJECTS_TO_CHECK + 1 }, (_, i) => ({ key: `P${i}X-1` })) };
   assert.equal(lifecycleProjectKeys(lifecycleKeyPayload({ projectId: '1' }), answer), null);

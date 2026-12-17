@@ -164,9 +164,12 @@ export async function checkPermissions({ projectId, issueId, global = false } = 
         route`/rest/api/3/mypermissions?issueId=${issueId}&permissions=${perms}`
       );
     } else if (projectId) {
-      res = await api.asUser().requestJira(
-        route`/rest/api/3/mypermissions?projectId=${projectId}&permissions=${perms}`
-      );
+      // Jira takes the numeric id and the key ("DEMO") in DIFFERENT parameters. v8.1.1: the key used
+      // to be sent as `projectId`, Jira rejected it and the answer was always "no access"; that is
+      // why the shared copy of Ciclo de vida was never used.
+      res = await api.asUser().requestJira(/^\d+$/.test(String(projectId))
+        ? route`/rest/api/3/mypermissions?projectId=${projectId}&permissions=${perms}`
+        : route`/rest/api/3/mypermissions?projectKey=${projectId}&permissions=${perms}`);
     } else {
       return false;
     }

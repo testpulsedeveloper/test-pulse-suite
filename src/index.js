@@ -718,12 +718,16 @@ async function runWithSharedCache(name, fn, req, store) {
       // v6.6.0: copies read with the user's own permissions are checked against the person asking.
       const allowed = cfg.authorizeHit ? await cfg.authorizeHit(hit, req.payload).catch(() => false) : true;
       if (allowed) {
-        store.sharedHit = 1;
+        store.shared = 'hit';
         return hit;
       }
       // Not allowed: answer with this person's own permissions and leave the shared copy as it is.
+      store.shared = 'denied';
       return fn(req);
     }
+    // Why the copy was not used goes to the [perf] line (v8.1.1): a copy that is never served must
+    // be visible in the logs.
+    store.shared = skipRead ? 'forced' : 'miss';
     // Version read BEFORE asking Jira: a change made meanwhile makes this copy stale at once.
     const versionAtStart = await currentSharedCacheVersion();
     const result = await fn(req);
@@ -731,7 +735,8 @@ async function runWithSharedCache(name, fn, req, store) {
     // list, a plan with `error`). That is fine for one person, but must not be shared with
     // everyone: only write the copy if Jira answered every request of this invocation.
     const jiraFailed = Boolean(store?.r429) || Boolean(store?.jiraFailures);
-    if (!jiraFailed && cfg.cacheable(result)) await writeSharedCache(name, keyPayload, result, versionAtStart);
+    const written = !jiraFailed && cfg.cacheable(result) && await writeSharedCache(name, keyPayload, result, versionAtStart);
+    if (!written) store.shared += ',notStored';
     return result;
   }
   const result = await fn(req);
@@ -779,7 +784,7 @@ async function runWithSharedCache(name, fn, req, store) {
       const { p50, p95, maxMs } = computePercentiles(samples);
       // pts ≈ Jira's points for this call: 1 per request + 1 per issue a search returned
       // (identity reads cost a little more; this is an estimate to find the heavy screens).
-      console.log(`[perf] resolver=${name} jiraCalls=${store.calls} issues=${store.issues || 0} pts=${store.calls + (store.issues || 0)} r429=${store.r429} ms=${elapsed} p50=${p50} p95=${p95} maxMs=${maxMs}${store.paused ? ` jiraPaused=${store.paused}` : ''}${store.rlPaused ? ` rateLimitPaused=${store.rlPaused}` : ''}${store.sharedHit ? ' sharedCache=hit' : ''}${store.caseSource ? ` source=${store.caseSource.replace(/ /g, ',')}` : ''}${store.appFallback || store.appFallbackReads ? ` appFallbackChecks=${store.appFallback || 0} appFallbackReads=${store.appFallbackReads || 0}` : ''}`);
+      console.log(`[perf] resolver=${name} jiraCalls=${store.calls} issues=${store.issues || 0} pts=${store.calls + (store.issues || 0)} r429=${store.r429} ms=${elapsed} p50=${p50} p95=${p95} maxMs=${maxMs}${store.paused ? ` jiraPaused=${store.paused}` : ''}${store.rlPaused ? ` rateLimitPaused=${store.rlPaused}` : ''}${store.shared ? ` sharedCache=${store.shared}` : ''}${store.caseSource ? ` source=${store.caseSource.replace(/ /g, ',')}` : ''}${store.appFallback || store.appFallbackReads ? ` appFallbackChecks=${store.appFallback || 0} appFallbackReads=${store.appFallbackReads || 0}` : ''}`);
     }
   }));
 }
