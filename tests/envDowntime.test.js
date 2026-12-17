@@ -68,12 +68,25 @@ test('resolvers check project access before touching storage', () => {
 // v7.4.0: only the QA team reports "Ambiente no disponible" (made-up account ids).
 import { qaReporterState } from '../src/utils/envDowntime.js';
 
-test('qaReporterState: QA members/editors allowed, others not, open while no QA team', () => {
+test('qaReporterState: QA members/editors allowed, others not, nobody while no QA team', () => {
   const members = [{ accountId: 'a-qa', team: 'qa' }, { accountId: 'a-dev', team: 'dev' }];
   const editors = [{ accountId: 'e-qa', team: 'QA' }, { accountId: 'e-po', team: 'po' }];
   assert.deepEqual(qaReporterState({ members, editors, accountId: 'a-qa' }), { configured: true, allowed: true });
   assert.deepEqual(qaReporterState({ members, editors, accountId: 'e-qa' }), { configured: true, allowed: true });
   assert.deepEqual(qaReporterState({ members, editors, accountId: 'a-dev' }), { configured: true, allowed: false });
   assert.deepEqual(qaReporterState({ members, editors, accountId: '' }), { configured: true, allowed: false });
-  assert.deepEqual(qaReporterState({ members: [{ accountId: 'x', team: 'dev' }], accountId: 'x' }), { configured: false, allowed: true });
+  assert.deepEqual(qaReporterState({ members: [{ accountId: 'x', team: 'dev' }], accountId: 'x' }), { configured: false, allowed: false });
+});
+
+// v8.3.0: both environment reports ask the same rule on the server, before writing anything.
+test('only QA reports environment problems: downtime and environment incident', () => {
+  const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+  const down = read('../src/resolvers/envDowntimeResolvers.js');
+  assert.equal((down.match(/await requireQaReporter\(projectId, context\)/g) || []).length, 2);
+  const bug = read('../src/resolvers/bugCreateResolvers.js');
+  const guard = bug.indexOf("payload?.incident?.kind === 'env' && !(await canReportEnvironment");
+  assert.ok(guard > 0 && guard < bug.indexOf("route`/rest/api/3/issue`"), 'checked before the bug is created');
+  const form = read('../static/hello-world/src/components/BugReport5.jsx');
+  assert.match(form, /useState\('system'\)/);
+  assert.match(form, /filter\(\(\[id\]\) => id !== 'env' \|\| canReportEnv\)/);
 });

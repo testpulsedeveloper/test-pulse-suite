@@ -17,8 +17,8 @@
  *        onClose, onCreated(key, run|null) → links the bug, onOpenJiraForm().
  *
  * v5.1.1: it also opens from Ejecución's header WITHOUT a run (e.g. an environment incident):
- * the person chooses "Falla del sistema" or "Incidente de ambiente" (environment + component
- * from the catalog) and, optionally, the run of the cycle to link; with no run the bug is
+ * the QA team (v8.3.0) chooses "Falla del sistema" or "Incidente de ambiente" (environment +
+ * component from the catalog), everybody else reports a system failure and, optionally, the run of the cycle to link; with no run the bug is
  * linked to the cycle itself. Extra evidence can be added from the computer or pasted (⌘V),
  * besides the run's files.
  */
@@ -69,7 +69,9 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
   const fromRun = Boolean(runArg);
   const test = runArg || {};
   // Kind of problem and, for environment incidents, which environment / component failed.
-  const [kind, setKind] = useState(fromRun ? 'system' : 'env');
+  // v8.3.0: always starts as a system failure (from the cycle it used to start as an environment
+  // incident, and many were created by mistake). Only QA can choose the other one.
+  const [kind, setKind] = useState('system');
   const cycleEnv = cycle?.schedule?.environment || cycle?.environment || '';
   const [envName, setEnvName] = useState(cycleEnv);
   const [component, setComponent] = useState('');
@@ -171,6 +173,10 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
   }, [typeId]);
 
   const fields = meta?.fields || [];
+  // v8.3.0: told by the server, which checks it again on creation. It is remembered because the
+  // fields are read again when the issue type changes.
+  const [canReportEnv, setCanReportEnv] = useState(false);
+  useEffect(() => { if (meta && !meta.error) setCanReportEnv(meta.canReportEnv === true); }, [meta]);
   const missing = fields.filter(f => f.required && f.supported && (values[f.fieldId] === undefined || values[f.fieldId] === '' || (Array.isArray(values[f.fieldId]) && !values[f.fieldId].length)));
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -298,7 +304,7 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
           )}
 
           <div className="tp5-bugkind" role="radiogroup" aria-label="Tipo de problema">
-            {[['system', 'Falla del sistema', 'El software no hace lo esperado.'], ['env', 'Incidente de ambiente', 'Un ambiente o componente no está disponible o falla.']].map(([id, t, h]) => (
+            {[['system', 'Falla del sistema', 'El software no hace lo esperado.'], ['env', 'Incidente de ambiente', 'Un ambiente o componente no está disponible o falla.']].filter(([id]) => id !== 'env' || canReportEnv).map(([id, t, h]) => (
               <label key={id} className={`tp5-optcard${kind === id ? ' is-on' : ''}`}>
                 <input type="radio" name="tp5-bug-kind" checked={kind === id} onChange={() => {
                   setKind(id);

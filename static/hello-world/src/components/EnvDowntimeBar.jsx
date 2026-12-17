@@ -56,7 +56,7 @@ export default function EnvDowntimeBar({ projectId, environments, cycle, addNoti
     try {
       const res = await invoke('getEnvDowntime', { projectId });
       setEvents(Array.isArray(res?.events) ? res.events : []);
-      const allowed = res?.canReport !== false;
+      const allowed = res?.canReport === true; // no clear "yes" from the server = hidden
       setCanReport(allowed);
       if (onCanReportChange) onCanReportChange(allowed);
     } catch (_) {

@@ -11,9 +11,9 @@
  * reachable as the app, so this check is what keeps one project's data from another.
  */
 import { kvs as storage } from '@forge/kvs';
-import { canAccessProject, canAdministerProject, AuthorizationError, normalizeProjectRef } from '../utils/authz.js';
-import { storageKey, buildEvent, addEvent, closeEvent, qaReporterState } from '../utils/envDowntime.js';
-import { lifecycleTeamsKey, lifecycleEditorsKey } from '../utils/lifecycleEditors.js';
+import { canAccessProject, AuthorizationError, normalizeProjectRef } from '../utils/authz.js';
+import { storageKey, buildEvent, addEvent, closeEvent } from '../utils/envDowntime.js';
+import { canReportEnvironment, ONLY_QA_MESSAGE } from '../utils/qaReporter.js';
 
 /** Throws FORBIDDEN unless the current user can use Test Pulse in `projectId`. */
 const requireProjectAccess = async (projectId, context) => {
@@ -24,26 +24,9 @@ const requireProjectAccess = async (projectId, context) => {
   return ref;
 };
 
-/**
- * v7.4.0: may the current user report or close a downtime in this project? Only the QA team
- * (people with team "QA" in Configuración), project administrators and superusers. See
- * qaReporterState for the rule while a project has no QA team yet.
- */
-const canReportDowntime = async (projectId, context) => {
-  const [teams, editors] = await Promise.all([
-    storage.get(lifecycleTeamsKey(projectId)),
-    storage.get(lifecycleEditorsKey(projectId))
-  ]);
-  const state = qaReporterState({ members: teams?.members, editors: editors?.editors, accountId: context?.accountId });
-  if (state.allowed) return true;
-  return canAdministerProject(projectId, context);
-};
-
-/** Throws FORBIDDEN unless the user may report / close downtimes (see canReportDowntime). */
+/** Throws FORBIDDEN unless the user may report / close downtimes (rule in utils/qaReporter.js). */
 const requireQaReporter = async (projectId, context) => {
-  if (!(await canReportDowntime(projectId, context))) {
-    throw new AuthorizationError('FORBIDDEN', 'Solo el equipo de QA puede reportar o cerrar un «Ambiente no disponible». Si eres de QA, pide a un administrador que te marque con el equipo QA en Configuración.');
-  }
+  if (!(await canReportEnvironment(projectId, context))) throw new AuthorizationError('FORBIDDEN', ONLY_QA_MESSAGE);
 };
 
 const readEvents = async (projectId) => {
@@ -59,7 +42,7 @@ export function registerEnvDowntimeResolvers(resolver) {
   // Open reports plus the latest closed ones (for the history in Configuración and metrics).
   resolver.define('getEnvDowntime', async ({ payload, context }) => {
     const projectId = await requireProjectAccess(payload?.projectId, context);
-    const [events, canReport] = await Promise.all([readEvents(projectId), canReportDowntime(projectId, context)]);
+    const [events, canReport] = await Promise.all([readEvents(projectId), canReportEnvironment(projectId, context)]);
     // `canReport` only tells the screen whether to show the buttons; the server checks again.
     return { events, canReport };
   });

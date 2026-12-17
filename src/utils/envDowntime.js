@@ -116,8 +116,8 @@ export const downtimeHoursByEnv = (events, from, to) => {
  * The QA team is the people marked with team "QA" in Configuración, in either list of the
  * project: "Equipos" (lifecycleTeams) or "Editores de Ciclo de vida" (lifecycleEditors).
  * Project administrators and Test Pulse superusers are always allowed (checked by the resolver).
- * While a project has nobody marked as QA, everybody keeps the old behaviour (anyone with
- * access may report), so a project that has not filled its teams is not locked out.
+ * v8.3.0: while a project has nobody marked as QA, only those administrators may report (before,
+ * anyone could, which produced false reports). They fill the team in Configuración › Equipos.
  *
  * @param {{ members?: Array, editors?: Array, accountId?: string }} input
  * @returns {{ configured: boolean, allowed: boolean }}
@@ -126,6 +126,6 @@ export function qaReporterState({ members = [], editors = [], accountId = '' } =
   const qa = new Set([...(Array.isArray(members) ? members : []), ...(Array.isArray(editors) ? editors : [])]
     .filter(p => p && String(p.team || '').trim().toLowerCase() === 'qa' && p.accountId)
     .map(p => String(p.accountId)));
-  if (qa.size === 0) return { configured: false, allowed: true };
+  if (qa.size === 0) return { configured: false, allowed: false };
   return { configured: true, allowed: Boolean(accountId) && qa.has(String(accountId)) };
 }

@@ -20,6 +20,7 @@ import { normalizeProjectRef } from '../utils/authz.js';
 import { formFieldsOf, jiraValueFor, bugDescriptionAdf, cleanEvidenceLinks } from '../utils/bugForm.js';
 import { kvs as storage } from '@forge/kvs';
 import { canAccessProject, AuthorizationError } from '../utils/authz.js';
+import { canReportEnvironment, ONLY_QA_MESSAGE } from '../utils/qaReporter.js';
 import { incidentsKey, buildIncident, addIncident, incidentsOfCycles, removeIncident } from '../utils/envIncidents.js';
 
 const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' };
@@ -52,7 +53,7 @@ async function bugTypesOf(projectRef, config) {
  * @param {import('@forge/resolver').default} resolver
  */
 export function registerBugCreateResolvers(resolver) {
-  resolver.define('getBugCreateMeta', async ({ payload }) => {
+  resolver.define('getBugCreateMeta', async ({ payload, context }) => {
     const projectRef = normalizeProjectRef(payload?.projectId);
     if (!projectRef) return { error: 'Proyecto inválido.' };
     const config = payload?.config && typeof payload.config === 'object' ? payload.config : {};
@@ -61,6 +62,10 @@ export function registerBugCreateResolvers(resolver) {
     if (!types.length) return { error: 'No puedes crear bugs en este proyecto (no hay un tipo de incidencia de defecto disponible para ti).' };
     const wanted = String(payload?.issueTypeId || '');
     const type = types.find(t => String(t.id) === wanted) || types[0];
+
+    // v8.3.0: only QA sees "Incidente de ambiente". Started now and awaited at the end, so it adds
+    // no waiting; if it cannot be checked the answer is "no" (the bug can still be reported).
+    const canReportEnv = canReportEnvironment(projectRef, context).catch(() => false);
 
     // Fields of the type; Jira pages them, so every page is read (custom fields are often later).
     const meta = {};
@@ -79,6 +84,7 @@ export function registerBugCreateResolvers(resolver) {
       issueType: { id: String(type.id), name: String(type.name) },
       issueTypes: types.map(t => ({ id: String(t.id), name: String(t.name) })),
       fields,
+      canReportEnv: await canReportEnv,
       // Required fields Test Pulse cannot fill: the form offers Jira's own dialog for these.
       unsupportedRequired: fields.filter(f => f.required && !f.supported).map(f => f.name)
     };
@@ -91,6 +97,8 @@ export function registerBugCreateResolvers(resolver) {
     if (!summary) return { error: 'El resumen es obligatorio.' };
     const issueTypeId = String(payload?.issueTypeId || '');
     if (!/^\d+$/.test(issueTypeId)) return { error: 'Tipo de incidencia inválido.' };
+    // v8.3.0: checked before creating anything, so a refused report leaves no bug behind.
+    if (payload?.incident?.kind === 'env' && !(await canReportEnvironment(projectRef, context))) return { error: ONLY_QA_MESSAGE };
 
     // Field values: only fields the form showed (sent back with their shape) are accepted.
     const extra = {};
