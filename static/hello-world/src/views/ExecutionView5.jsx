@@ -18,6 +18,7 @@ import { arexPrompts } from '../utils/arex';
 import { normalizeUiStatus } from '../utils/constants';
 import { adfToHtml, sanitizeHtml } from '../utils/adfUtils';
 import { CLOSURE_REASONS, closureOf } from '../utils/cycleClosure';
+import FileTypeIcon5 from '../components/FileTypeIcon5';
 import EnvDowntimeBar from '../components/EnvDowntimeBar';
 import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResizeHandle, getDockOverlayStyle, getDockContainerStyle, DOCK_SPLIT_WIDTH } from '../components/PanelDockSwitcher';
 
@@ -32,8 +33,6 @@ const initials = (full) => { const p = String(full || '').trim().split(/\s+/); r
 const evName = (e) => (typeof e === 'object' && e ? (e.filename || e.name || 'archivo') : String(e || 'archivo'));
 // Identity of an evidence (id, name or url) so the same file is not listed twice.
 const evKeys = (e) => (typeof e === 'object' && e ? [e.id, e.filename, e.url].filter(Boolean).map(String) : (e ? [String(e)] : []));
-const isVideoName = (n) => /\.(mp4|webm|mov|avi|mkv)$/i.test(n);
-const isPdfName = (n) => /\.pdf$/i.test(n);
 /** Small evidence chip: opens the 5.0 viewer with every evidence of the same group to browse. */
 function EvChip({ ev, onOpen, onDelete, disabled }) {
   const name = evName(ev);
@@ -46,7 +45,7 @@ function EvChip({ ev, onOpen, onDelete, disabled }) {
   return (
     <span className="tp5-evchip">
       <button type="button" className="tp5-evchip__open" title={isLink ? `Abrir ${ev.url}` : `Ver ${name}`} onClick={isLink ? () => router.open(ev.url).catch(() => {}) : onOpen}>
-        <span aria-hidden="true">{isLink ? '🔗' : isVideoName(name) ? '▶' : isPdfName(name) ? '📄' : '🖼'}</span>
+        <FileTypeIcon5 file={ev} />
         <span className="tp5-ellipsis">{name}</span>
       </button>
       {onDelete && (confirming

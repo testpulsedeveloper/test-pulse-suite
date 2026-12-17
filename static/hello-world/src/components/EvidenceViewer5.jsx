@@ -21,6 +21,7 @@
  *  - PdfPreview: the shared PDF renderer component (PdfDocumentPreview).
  */
 import React, { useEffect, useState } from 'react';
+import FileTypeIcon5 from './FileTypeIcon5';
 
 const kindOf = (d) => {
   const name = String(d.filename || '');
@@ -28,7 +29,6 @@ const kindOf = (d) => {
   if (d.isVideo || /\.(mp4|mov|webm|avi|mkv)$/i.test(name)) return 'video';
   return 'image';
 };
-const KIND_LABEL = { pdf: 'PDF', video: 'Video', image: 'Imagen' };
 
 export default function EvidenceViewer5({ data, onClose, onNavigate, onDownload, PdfPreview }) {
   const [zoomed, setZoomed] = useState(false);
@@ -57,7 +57,7 @@ export default function EvidenceViewer5({ data, onClose, onNavigate, onDownload,
     <div className="tp5-evview" role="dialog" aria-modal="true" aria-label={`Evidencia ${data.filename || ''}`} onClick={onClose}>
       <div className="tp5-evview__box" onClick={(e) => e.stopPropagation()}>
         <header className="tp5-evview__head">
-          <span className={`tp5-evview__kind tp5-evview__kind--${kind}`}>{KIND_LABEL[kind]}</span>
+          <FileTypeIcon5 file={data} size={34} />
           <div className="tp5-evview__title">
             <strong className="tp5-ellipsis" title={data.filename}>{data.filename}</strong>
             <span className="tp5-subtle tp5-small">
@@ -104,6 +104,7 @@ export default function EvidenceViewer5({ data, onClose, onNavigate, onDownload,
               const name = typeof it === 'object' && it ? (it.filename || it.name || `Evidencia ${i + 1}`) : `Evidencia ${i + 1}`;
               return (
                 <button key={i} type="button" className={`tp5-evview__pill${i === idx ? ' is-on' : ''}`} aria-current={i === idx} title={name} onClick={() => i !== idx && onNavigate(i)}>
+                  <FileTypeIcon5 file={it} size={22} />
                   <span className="tp5-ellipsis">{name}</span>
                 </button>
               );

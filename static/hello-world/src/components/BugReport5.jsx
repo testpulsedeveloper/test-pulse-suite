@@ -23,6 +23,7 @@
  * besides the run's files.
  */
 import React, { useEffect, useMemo, useState } from 'react';
+import FileTypeIcon5 from './FileTypeIcon5';
 import { uploadFileToIssue } from '../utils/jiraAttachments';
 import Tp5ChipSelect from './Tp5ChipSelect';
 
@@ -381,7 +382,7 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
               {evidences.length === 0 ? ((fromRun || (linkRunId && !linkedDetail.loading)) ? <small>La ejecución no tiene evidencias.</small> : null) : (
                 <span className="tp5-cfgchecks">
                   {evidences.map(e => (
-                    <label key={e.id} className="tp5-cfgcheck"><input type="checkbox" checked={evSel.has(String(e.id))} onChange={() => setEvSel(s => { const n = new Set(s); if (n.has(String(e.id))) n.delete(String(e.id)); else n.add(String(e.id)); return n; })} /> {e.isLink ? '🔗 ' : ''}{e.filename || e.name || `Evidencia ${e.id}`}</label>
+                    <label key={e.id} className="tp5-cfgcheck"><input type="checkbox" checked={evSel.has(String(e.id))} onChange={() => setEvSel(s => { const n = new Set(s); if (n.has(String(e.id))) n.delete(String(e.id)); else n.add(String(e.id)); return n; })} /> <FileTypeIcon5 file={e} size={24} /> {e.filename || e.name || `Evidencia ${e.id}`}</label>
                   ))}
                 </span>
               )}
