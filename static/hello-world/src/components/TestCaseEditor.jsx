@@ -22,7 +22,7 @@ import RichAdfEditor from './RichAdfEditor';
 import { isAdfEmpty } from '../utils/adfEditor';
 import { invoke } from '../utils/queryClient';
 import { SearchableSelect } from './CommonComponents';
-import { titleAdvice } from '../utils/titleRule';
+import { titleAdvice, TITLE_EXAMPLE } from '../utils/titleRule';
 
 const isEpicType = (typeName) => {
   const name = String(typeName || '').toLowerCase();
@@ -106,9 +106,9 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
     || (meta.stepFields.some(f => f.required && isAdfEmpty(stepDrafts[f.fieldId])));
   // Required fields this form does not have: the person is warned before trying to save.
   const otherRequired = meta.otherRequired;
-  // v6.2.0 rule, shown again since v8.0.3: short title, no lists, no all caps. Warns, never blocks.
+  // v8.7.0: the naming standard is required ("POS-INVC-CANC Nombre corto").
   const advice = titleAdvice(form.summary);
-  const canSave = !loading && !saving && form.summary.trim() && !missingRequired;
+  const canSave = !loading && !saving && form.summary.trim() && advice.ok && !missingRequired;
 
   const handleSave = async () => {
     setSaving(true);
@@ -175,9 +175,9 @@ export default function TestCaseEditor({ projectId, projectConfig, requirementsM
             <div className="tp5-newcase__body">
               {otherRequired.length > 0 && <div className="tp5-warnbar">Este proyecto exige campos que este formulario no tiene: {otherRequired.join(', ')}. Es posible que no se pueda crear el caso hasta agregarlos.</div>}
               <label className="tp5-field"><span>Resumen <em className="tp5-tone-danger">*</em></span>
-                <input type="text" value={form.summary} onChange={set('summary')} maxLength={255} autoFocus placeholder="Qué valida el caso, en una línea" />
+                <input type="text" value={form.summary} onChange={set('summary')} maxLength={255} autoFocus placeholder={TITLE_EXAMPLE} />
               </label>
-              {!advice.ok && <div className="tp5-warnbar" role="note">{advice.warnings.join(' ')} Ejemplo: «[CRM Clienteling] Campos obligatorios del registro de cliente».</div>}
+              {!advice.ok && <div className="tp5-warnbar" role="note">{advice.warnings.join(' ')}</div>}
               <div className="tp5-field tp5-richedit"><span>Descripción</span>
                 <RichAdfEditor resetKey="new" value={null} onChange={setDescAdf} disabled={saving} ariaLabel="Descripción" minHeight={180}
                   placeholder="Objetivo, precondiciones, pasos y resultado esperado. Puedes insertar tablas y pegar desde Excel o Confluence." />

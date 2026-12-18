@@ -27,6 +27,7 @@
  * another Jira response format. They now come from Jira's own metadata of the issue.
  */
 
+import { titleAdvice } from '../utils/titleRule.js';
 import api, { route } from '@forge/api';
 import { resolveCustomFields } from '../utils/customFieldConfig.js';
 import { summarizeJiraError } from '../utils/jiraErrors.js';
@@ -209,6 +210,9 @@ export const registerTestCaseResolvers = (resolver) => {
         }
       }
     }
+    // v8.7.0: a new or changed title must follow the naming standard (utils/titleRule.js). The
+    // screen only sends `summary` when it is new or was changed, so old names are not affected.
+    if (ch.summary !== undefined && !titleAdvice(ch.summary).ok) errors.push(titleAdvice(ch.summary).warnings.join(' '));
     if (errors.length > 0) return { error: errors.join(' ') };
 
     const isCreate = !payload?.caseId;

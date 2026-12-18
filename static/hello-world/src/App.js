@@ -23,7 +23,7 @@ import {
   ConfirmModal,
   TextInputModal
 } from './components/CommonComponents';
-import { titleAdvice, TITLE_MAX } from './utils/titleRule';
+import { titleAdvice, TITLE_FORMAT_TEXT } from './utils/titleRule';
 import { uploadFileToIssue } from './utils/jiraAttachments';
 import { invoke, queryClient, clearPersistentCache, findFoldersBackup, discardFoldersBackup, dropFoldersFromCache, invalidateModuleCache } from './utils/queryClient';
 import { buildCaseExportRows, toCsv, toXlsx, downloadFile, casesInFolders } from './utils/caseExport';
@@ -34,7 +34,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.6.1'}`;
+const APP_VERSION = `v${packageJson.version || '8.7.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -713,6 +713,11 @@ function App() {
   const [bulkErrors, setBulkErrors] = useState([]);
   const [bulkPreview, setBulkPreview] = useState([]);
   const [bulkFieldMapping, setBulkFieldMapping] = useState({});  // { csvHeader: jiraFieldId }
+  // v8.7.0: rows of the bulk upload whose title breaks the naming standard (the upload is blocked).
+  const bulkBadTitles = useMemo(() => {
+    const summaryHeader = Object.keys(bulkFieldMapping || {}).find(h => bulkFieldMapping[h] === 'summary');
+    return bulkPreview.map((r, i) => ({ row: i + 1, title: summaryHeader ? r.all?.[summaryHeader] : r.summary })).filter(x => !titleAdvice(x.title).ok || !String(x.title || '').trim());
+  }, [bulkPreview, bulkFieldMapping]);
   const [bulkFieldSchema, setBulkFieldSchema] = useState({});    // { fieldId: { ...schema } }
   const [bulkTargetFolder, setBulkTargetFolder] = useState('');  // '' = All Tests
   const [jiraFields, setJiraFields] = useState([]);              // campos Jira escribibles
@@ -3214,27 +3219,19 @@ Then el sistema valida la identidad.
               </div>
             )}
 
-            {/* v6.2.0: titles that break the team's rule (short, no lists, no all caps). Only a
-                warning: the upload is never blocked here (Jira's own limit is 255 characters). */}
-            {bulkPreview.length > 0 && bulkStatus !== 'uploading' && (() => {
-              const summaryHeader = Object.keys(bulkFieldMapping || {}).find(h => bulkFieldMapping[h] === 'summary');
-              const flagged = bulkPreview
-                .map((r, i) => ({ row: i + 1, title: summaryHeader ? r.all?.[summaryHeader] : r.summary }))
-                .filter(x => !titleAdvice(x.title).ok);
-              if (!flagged.length) return null;
-              return (
-                <div role="note" style={{ margin: '0 0 0.75rem', padding: '0.6rem 0.8rem', borderRadius: '8px', background: 'var(--tp5-warning-bg, #FFF7D6)', border: '1px solid var(--tp5-warning-border, #F5CD47)', color: 'var(--jira-text, #172B4D)', fontSize: '0.85rem' }}>
-                  <strong>{flagged.length} título{flagged.length === 1 ? '' : 's'} no sigue{flagged.length === 1 ? '' : 'n'} el estándar</strong> (filas {flagged.slice(0, 8).map(f => f.row).join(', ')}{flagged.length > 8 ? '…' : ''}).
-                  {' '}El título dice <em>qué se prueba</em> en una línea breve (máximo {TITLE_MAX} caracteres), p. ej. «[CRM Clienteling] Campos obligatorios del registro de cliente»; la lista de lo que se valida va en los pasos o la tabla de datos. Puedes subirlos así, pero conviene corregirlos en el Excel.
-                </div>
-              );
-            })()}
+            {/* v8.7.0: titles must follow the naming standard; the upload stays disabled until they do. */}
+            {bulkPreview.length > 0 && bulkStatus !== 'uploading' && bulkBadTitles.length > 0 && (
+              <div role="alert" style={{ margin: '0 0 0.75rem', padding: '0.6rem 0.8rem', borderRadius: '8px', background: 'var(--tp5-danger-bg, #FFECEB)', border: '1px solid var(--tp5-danger-border, #F87168)', color: 'var(--jira-text, #172B4D)', fontSize: '0.85rem' }}>
+                <strong>{bulkBadTitles.length} título{bulkBadTitles.length === 1 ? '' : 's'} no sigue{bulkBadTitles.length === 1 ? '' : 'n'} el estándar de nombres</strong> (filas {bulkBadTitles.slice(0, 8).map(f => f.row).join(', ')}{bulkBadTitles.length > 8 ? '…' : ''}).
+                {' '}Usa {TITLE_FORMAT_TEXT}. Corrígelos en el archivo y vuelve a cargarlo.
+              </div>
+            )}
             {/* Botones de acción */}
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button
                 className="btn-primary"
                 onClick={handleBulkUpload}
-                disabled={bulkPreview.length === 0 || bulkStatus === 'uploading' || bulkStatus === 'parsing'}
+                disabled={bulkPreview.length === 0 || bulkBadTitles.length > 0 || bulkStatus === 'uploading' || bulkStatus === 'parsing'}
                 style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
               >
                 {bulkStatus === 'uploading' ? (

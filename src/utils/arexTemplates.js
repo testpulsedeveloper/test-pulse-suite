@@ -512,9 +512,9 @@ export function validateCaseBatch(template, raw, existing = [], options = {}) {
     const summary = clean(c?.summary, 255);
     if (!summary) { errors.push(`${name}: falta el título (summary).`); return; }
     if (seen.has(norm(summary))) errors.push(`${name}: ya existe un caso con ese título en la historia o en esta propuesta. No dupliques casos.`);
-    // v6.2.0: titles follow the team's rule (short, "[Módulo] comportamiento + condición").
+    // v8.7.0: titles follow the naming standard "INI-FUNC-SUBF Nombre corto" (utils/titleRule.js).
     const advice = titleAdvice(summary);
-    if (!advice.ok) errors.push(`${name}: el título no sigue el estándar. ${advice.warnings.join(' ')} Usa "[Módulo] comportamiento + condición clave" y pasa la lista de lo que se valida a los pasos o la tabla de datos.`);
+    if (!advice.ok) errors.push(`${name}: el título no sigue el estándar. ${advice.warnings.join(' ')} ${TITLE_RULE_FOR_AGENT}`);
     seen.add(norm(summary));
     const coverage = coverageOf(c?.coverage);
     if (!coverage) { errors.push(`${name}: coverage debe ser happy, negative o edge.`); return; }

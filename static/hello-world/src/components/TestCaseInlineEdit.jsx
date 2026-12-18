@@ -27,6 +27,7 @@
  *   - After saving, Design patches what is on screen instead of reloading every Test Case.
  */
 
+import { titleAdvice } from '../utils/titleRule';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '../utils/queryClient';
 import { SearchableSelect } from './CommonComponents';
@@ -139,6 +140,9 @@ export function useTestCaseInlineEdit({ testCase, projectId, projectConfig, requ
   const saveTitle = async () => {
     const summary = String(titleDraft ?? '').replace(/\s+/g, ' ').trim();
     if (!summary || summary === String(testCase?.summary || '').trim()) { setTitleDraft(null); return; }
+    // v8.7.0: a renamed case takes the naming standard (the server checks it again).
+    const advice = titleAdvice(summary);
+    if (!advice.ok) { addNotification({ type: 'warning', title: 'El título no sigue el estándar', description: advice.warnings.join(' ') }); return; }
     if (await save('title', { changes: { summary } }, { summary }, 'Título actualizado')) setTitleDraft(null);
   };
 

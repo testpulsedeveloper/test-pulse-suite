@@ -1,4 +1,5 @@
 import { evidenceErrors } from './utils/evidenceRule.js';
+import { titleAdvice, TITLE_FORMAT_TEXT } from './utils/titleRule.js';
 import Resolver from '@forge/resolver';
 import api, { route, webTrigger } from '@forge/api';
 import { kvs as storage } from '@forge/kvs';
@@ -4760,6 +4761,9 @@ resolver.define('linkBugToTest', async ({ payload }) => {
 
 resolver.define('bulkCreateTestCases', async ({ payload }) => {
   const issues = payload.issues || [];
+  // v8.7.0: every title must follow the naming standard; nothing is created otherwise.
+  const badTitles = issues.map((it, i) => ({ row: i + 1, ok: titleAdvice(it?.fields?.summary).ok && String(it?.fields?.summary || '').trim() })).filter(x => !x.ok);
+  if (badTitles.length) return { results: [], error: `${badTitles.length} título(s) no siguen el estándar de nombres (filas ${badTitles.slice(0, 10).map(x => x.row).join(', ')}): ${TITLE_FORMAT_TEXT}.` };
   const MAX_BATCH = 1000;
   const results = [];
 

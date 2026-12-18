@@ -159,7 +159,7 @@ test('refining keeps the coverage type: a happy path case cannot gain negative v
 const mkCase = (summary, coverage, extra = {}) => ({ summary, coverage, sections: { ...HEAD, pasos: 'Cobrar | Se aprueba', tabla_datos: '| Tarjeta | Resultado_Esperado |\n| Débito | Aprobada |\n| Crédito | Aprobada |', ...extra } });
 
 test('a generated batch must cover happy, negative and edge, one coverage per case', () => {
-  const ok = validateCaseBatch(caseTpl, JSON.stringify([mkCase('Pago válido', 'happy'), mkCase('Tarjeta bloqueada', 'negativo'), mkCase('Monto máximo', 'borde')]));
+  const ok = validateCaseBatch(caseTpl, JSON.stringify([mkCase('POS-TEND-PAGO Pago válido', 'happy'), mkCase('POS-TEND-PAGO Tarjeta bloqueada', 'negativo'), mkCase('POS-TEND-PAGO Monto máximo', 'borde')]));
   assert.equal(ok.ok, true, ok.errors.join(' | '));
   assert.deepEqual(ok.cases.map(c => c.coverage), ['happy', 'negative', 'edge']);
   assert.match(ok.cases[1].sections.etiquetas, /@negative/); // tag added by Test Pulse
