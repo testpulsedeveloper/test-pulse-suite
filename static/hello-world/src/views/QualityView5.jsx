@@ -12,6 +12,7 @@
 import { CLOSURE_REASONS, closureOf } from '../utils/cycleClosure';
 import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '../utils/queryClient';
+import { bugFilterOptions, filterBugRows } from '../utils/bugListFilters';
 import { slaLevelsOf, groupKeyOf, mttrBySeverity, slaCompliance, firstPassYield, severityGroup, severityDisplay, formatBusinessDuration } from '../utils/qaKpis';
 import { flattenExecutions, progressSeries, riskCoverage, impediments, automation, perCycle, defectMetrics, KPI_CATALOG, KPI_DEFAULTS, kpiValues, planGoNoGo } from '../utils/qualityData';
 
@@ -107,6 +108,8 @@ export default function QualityView5({ ctx, d }) {
   const [reclassifying, setReclassifying] = useState({ key: '', busy: false });
   const [allIncidents, setAllIncidents] = useState(false);
   const [bugFilter, setBugFilter] = useState('todos'); // v7.11.0: defects list Todos / Abiertos / Cerrados
+  // v8.9.0: extra filters of the defects list ('' = any): assignee, severity, Jira status.
+  const [bugExtra, setBugExtra] = useState({ assignee: '', severity: '', status: '' });
   const reclassify = async (key) => {
     setReclassifying({ key, busy: true });
     try {
@@ -232,12 +235,18 @@ export default function QualityView5({ ctx, d }) {
 
   // v7.11.0: the defects list shows ALL the bugs of the selected cycle(s) / plan by default;
   // "Abiertos" / "Cerrados" narrow it. Filter kept only while the screen is open.
-  const bugRows = bugFilter === 'abiertos' ? defects.openRows
+  const scopeBugRows = bugFilter === 'abiertos' ? defects.openRows
     : bugFilter === 'cerrados' ? defects.allRows.filter(b => b.isDone)
       : defects.allRows;
+  // v8.9.0: assignee / severity / status on top of it. Options are counted on the rows of the
+  // current Todos / Abiertos / Cerrados choice; a chosen value that no longer exists there is
+  // still offered (with 0) so the person sees why the list is empty and can clear it.
+  const bugOptions = bugFilterOptions(scopeBugRows);
+  const bugRows = filterBugRows(scopeBugRows, bugExtra);
+  const bugExtraOn = Boolean(bugExtra.assignee || bugExtra.severity || bugExtra.status);
 
   // ── Header actions per tab ──
-  // v7.11.0: exports the rows the list shows (Todos / Abiertos / Cerrados).
+  // v7.11.0: exports the rows the list shows (Todos / Abiertos / Cerrados and, since v8.9.0, the extra filters).
   const exportBugsCsv = () => {
     const rows = [['Clave', 'Resumen', 'Severidad', 'Estado', 'Abierto / Cerrado', 'Días abierto', 'SLA', 'Casos afectados', 'Asignado']]
       .concat(bugRows.map(b => [b.key, b.summary, b.severity, b.status, b.isDone ? 'Cerrado' : 'Abierto', b.ageDays ?? '', b.slaState === 'late' ? 'Vencido' : (b.slaState === 'ok' ? 'En SLA' : ''), b.affected, b.assignee]));
@@ -607,12 +616,26 @@ export default function QualityView5({ ctx, d }) {
       {show('list') && (
         <section className="tp5-card tp5-qcard">
           <div className="tp5-section__head">
-            <h2 className="tp5-h2">Defectos · {bugRows.length}{bugFilter === 'todos' ? ` (${defects.open} abiertos · ${defects.total - defects.open} cerrados)` : ''}</h2>
-            <span className="tp5-seg" role="group" aria-label="Filtrar defectos por estado">
+            <h2 className="tp5-h2">Defectos · {bugRows.length}{bugFilter === 'todos' && !bugExtraOn ? ` (${defects.open} abiertos · ${defects.total - defects.open} cerrados)` : ''}{bugExtraOn ? ` de ${scopeBugRows.length}` : ''}</h2>
+            <span className="tp5-seg" role="group" aria-label="Abiertos o cerrados">
               {[['todos', `Todos · ${defects.total}`], ['abiertos', `Abiertos · ${defects.open}`], ['cerrados', `Cerrados · ${defects.total - defects.open}`]].map(([id, label]) => (
                 <button key={id} type="button" className={bugFilter === id ? 'is-on' : ''} aria-pressed={bugFilter === id} onClick={() => setBugFilter(id)}>{label}</button>
               ))}
             </span>
+            {[['assignee', 'asignado', 'Todos los asignados'], ['severity', 'severidad', 'Todas las severidades'], ['status', 'estado de Jira', 'Todos los estados']].map(([k, label, any]) => {
+              const opts = bugOptions[k];
+              const chosen = bugExtra[k];
+              return (
+                <select key={k} className="tp5-select" aria-label={`Filtrar defectos por ${label}`} value={chosen}
+                  style={{ maxWidth: 220, ...(chosen ? { borderColor: 'var(--tp5-primary)', color: 'var(--tp5-info-text)', fontWeight: 600 } : {}) }}
+                  onChange={e => setBugExtra(f => ({ ...f, [k]: e.target.value }))}>
+                  <option value="">{any}</option>
+                  {chosen && !opts.some(o => o.value === chosen) && <option value={chosen}>{chosen} · 0</option>}
+                  {opts.map(o => <option key={o.value} value={o.value}>{o.value} · {o.count}</option>)}
+                </select>
+              );
+            })}
+            {bugExtraOn && <button type="button" className="tp5-link" style={{ width: 'auto', fontSize: 13 }} onClick={() => setBugExtra({ assignee: '', severity: '', status: '' })}>Limpiar filtros</button>}
             <span className="tp5-subtle tp5-small" style={{ marginLeft: 'auto' }}>Abiertos primero (severidad y antigüedad), luego cerrados · {scopeLabel} · clic para ver el detalle</span>
           </div>
           <div className="tp5-table-wrap">
@@ -628,7 +651,7 @@ export default function QualityView5({ ctx, d }) {
                     <td>{b.affected}</td><td className="tp5-subtle-2">{b.assignee}</td>
                   </tr>
                 ))}
-                {bugRows.length === 0 && <tr><td colSpan={8} className="tp5-subtle">{bugFilter === 'abiertos' ? 'No hay defectos abiertos en la selección.' : bugFilter === 'cerrados' ? 'No hay defectos cerrados en la selección.' : 'No hay defectos en la selección.'}</td></tr>}
+                {bugRows.length === 0 && <tr><td colSpan={8} className="tp5-subtle">{bugExtraOn ? 'Ningún defecto coincide con los filtros.' : bugFilter === 'abiertos' ? 'No hay defectos abiertos en la selección.' : bugFilter === 'cerrados' ? 'No hay defectos cerrados en la selección.' : 'No hay defectos en la selección.'}</td></tr>}
               </tbody>
             </table>
           </div>
