@@ -2245,7 +2245,9 @@ const LifecycleView = ({ ctx }) => {
                   {/* v6.0.0: the report is worked on inside Test Pulse (and saved to Confluence). */}
                   <button type="button" className="tp5-btn tp5-btn--sm tp5-btn--primary" onClick={() => openWorkspace(initiative, d)}>{(r?.reportUrl || d.url) ? 'Atender hallazgos' : 'Crear reporte'}</button>
                   {d.docState !== 'reviewed' && (d.sourceUrl || r?.file) && <button type="button" className="tp5-arexbtn tp5-arexbtn--sm" onClick={analyze}><span className="tp5-spark" aria-hidden="true">✨</span>Analizar avance</button>}
-                  {d.docState !== 'reviewed' && loadControl(initiative, d, r?.file)}
+                  {/* v8.3.1: also once Revisado — the epic is generated then, and a document kept in
+                      Google Drive (which Test Pulse cannot read) needs its file loaded here. */}
+                  {loadControl(initiative, d, r?.file)}
                   {ctx.openArexItem && r?.rounds && <button type="button" className="tp5-btn tp5-btn--sm tp5-aibtn tp5-aibtn--ghost" onClick={() => ctx.openArexItem(ref, 'docreview', () => setArexTick(t => t + 1), analyze)}>Ver rondas ({r.rounds})</button>}
                   {/* v5.18.0: once Revisado, the backlog can be generated straight from here. */}
                   {d.docState === 'reviewed' && backlogControl(initiative, d)}
