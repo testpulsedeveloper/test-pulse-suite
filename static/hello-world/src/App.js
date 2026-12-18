@@ -28,13 +28,14 @@ import { uploadFileToIssue } from './utils/jiraAttachments';
 import { invoke, queryClient, clearPersistentCache, findFoldersBackup, discardFoldersBackup, dropFoldersFromCache, invalidateModuleCache } from './utils/queryClient';
 import { buildCaseExportRows, toCsv, toXlsx, downloadFile, casesInFolders } from './utils/caseExport';
 import { extractEpicAndRequirement } from './utils/traceabilityHelpers';
+import { REPO_COLUMNS_STORAGE_KEY, DEFAULT_COLUMN_IDS, readColumnChoice, availableColumns, visibleColumns } from './utils/repoColumns';
 // v4.23.1: editing a Test Case directly in the side panel of Design.
 import { useTestCaseInlineEdit, EditableCaseTitle, EditableCaseDetailRich, EditableCaseProperties } from './components/TestCaseInlineEdit';
 import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResizeHandle, getDockSplitCssWidth, getDockOverlayStyle, getDockContainerStyle, DOCK_SPLIT_WIDTH } from './components/PanelDockSwitcher';
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.7.0'}`;
+const APP_VERSION = `v${packageJson.version || '8.8.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -1430,6 +1431,30 @@ function App() {
   
   const totalPages = Math.ceil(filteredTestCasesAll.length / itemsPerPage);
   const filteredTestCases = filteredTestCasesAll.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+  // v8.8.0: columns of Repositorio chosen by the person (utils/repoColumns.js). Only columns with
+  // data in the folder in view are offered; the choice is kept in this browser.
+  const [repoColumnIds, setRepoColumnIds] = useState(() => { try { return readColumnChoice(localStorage.getItem(REPO_COLUMNS_STORAGE_KEY)); } catch (_) { return DEFAULT_COLUMN_IDS; } });
+  const [repoColumnsOpen, setRepoColumnsOpen] = useState(false);
+  useEffect(() => { try { localStorage.setItem(REPO_COLUMNS_STORAGE_KEY, JSON.stringify(repoColumnIds)); } catch (_) { /* private mode: not remembered */ } }, [repoColumnIds]);
+  useEffect(() => {
+    if (!repoColumnsOpen) return undefined;
+    const onDown = (e) => { if (!(e.target && e.target.closest && e.target.closest('.tp5-colpicker'))) setRepoColumnsOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setRepoColumnsOpen(false); };
+    document.addEventListener('mousedown', onDown); document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [repoColumnsOpen]);
+  const repoColumnCtx = useMemo(() => {
+    const pathById = new Map((folderPaths || []).map(f => [String(f.id), f.path]));
+    return {
+      config: projectConfig,
+      isAuto: isAutomatedTest,
+      reporterName: (tc) => { const r = reporterOfCase(tc); return r.id === '__none__' ? '' : r.name; },
+      folderPath: (tc) => (tc?.folderId ? pathById.get(String(tc.folderId)) || '' : ''),
+      trace: (tc) => extractEpicAndRequirement(tc, projectConfig, requirementsMap)
+    };
+  }, [projectConfig, isAutomatedTest, reporterOfCase, folderPaths, requirementsMap]);
+  const repoAvailableColumns = useMemo(() => availableColumns(activeFolderScopedTestCases, repoColumnCtx), [activeFolderScopedTestCases, repoColumnCtx]);
+  const repoShownColumns = useMemo(() => visibleColumns(repoColumnIds, repoAvailableColumns), [repoColumnIds, repoAvailableColumns]);
   
   const filteredTestCycles = testCycles;
 
@@ -2530,6 +2555,24 @@ Then el sistema valida la identidad.
           </label>
           <input type="search" className="tp5-select tp5-toolbar__search" placeholder="Buscar en esta carpeta" aria-label="Buscar en la carpeta"
             value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }} />
+          {/* v8.8.0: show / hide columns (only those with data in this folder are offered). */}
+          <span className="tp5-menu tp5-colpicker">
+            <button type="button" className="tp5-btn tp5-btn--secondary" aria-haspopup="dialog" aria-expanded={repoColumnsOpen} onClick={() => setRepoColumnsOpen(o => !o)}>
+              Columnas · {repoShownColumns.length + 2}
+            </button>
+            {repoColumnsOpen && (
+              <div className="tp5-menu__panel tp5-colpicker__panel" role="dialog" aria-label="Columnas visibles">
+                <span className="tp5-subtle tp5-small">Clave y Caso de prueba siempre se muestran. Solo aparecen las columnas con datos en esta carpeta.</span>
+                {repoAvailableColumns.map(col => (
+                  <label key={col.id} className="tp5-cfgcheck">
+                    <input type="checkbox" checked={repoColumnIds.includes(col.id)}
+                      onChange={(e) => setRepoColumnIds(ids => (e.target.checked ? [...ids, col.id] : ids.filter(x => x !== col.id)))} /> {col.label}
+                  </label>
+                ))}
+                <button type="button" className="tp5-link" style={{ alignSelf: 'flex-start', width: 'auto' }} onClick={() => setRepoColumnIds(DEFAULT_COLUMN_IDS)}>Restablecer</button>
+              </div>
+            )}
+          </span>
         </div>
 
         {(selCount > 0 || deleteProgress) && (
@@ -2585,7 +2628,8 @@ Then el sistema valida la identidad.
                         setSelectedDesignTestIds(next);
                       }} />
                   </th>
-                  <th>Clave</th><th>Caso de prueba</th><th>Tipo</th><th>Prioridad</th><th>Informador</th>
+                  <th>Clave</th><th>Caso de prueba</th>
+                  {repoShownColumns.map(col => <th key={col.id}>{col.label}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -2605,9 +2649,11 @@ Then el sistema valida la identidad.
                       </td>
                       <td className="tp5-mono tp5-key">{test.key}</td>
                       <td className="tp5-table__title" title={summary}>{summary}</td>
-                      <td><span className={`tp5-loz ${isAuto ? 'tp5-loz--brand' : 'tp5-loz--neutral'}`}>{isAuto ? 'AUTO' : 'MANUAL'}</span></td>
-                      <td className="tp5-subtle-2">{test.rawFields?.priority?.name || test.priority?.name || '—'}</td>
-                      <td className="tp5-subtle-2 tp5-nowrap">{reporterOfCase(test).name}</td>
+                      {repoShownColumns.map(col => {
+                        if (col.id === 'type') return <td key={col.id}><span className={`tp5-loz ${isAuto ? 'tp5-loz--brand' : 'tp5-loz--neutral'}`}>{isAuto ? 'AUTO' : 'MANUAL'}</span></td>;
+                        const v = col.value(test, repoColumnCtx);
+                        return <td key={col.id} className={`tp5-subtle-2 tp5-repocol tp5-repocol--${col.id}`} title={v || undefined}>{v || '—'}</td>;
+                      })}
                     </tr>
                   );
                 })}
