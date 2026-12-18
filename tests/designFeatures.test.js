@@ -72,3 +72,21 @@ test('6.0.0 type "enactor" is read as "proveedor"', () => {
   assert.equal(f.devType, 'proveedor');
   assert.equal(sanitizeFeatures({ q: { devType: 'enactor' } }).q.devType, 'proveedor');
 });
+
+// v8.5.0: a document AREX cannot read (Drive link alone, or no link) blocks the epic until its file is loaded.
+import { unreadableDocs } from '../src/utils/designFeatures.js';
+test('the epic asks to load the file of a document AREX cannot read', () => {
+  const closed = { analysis: { closedAt: '2026-12-01' }, url: 'https://ejemplo.atlassian.net/wiki/spaces/X/pages/9' };
+  const f = groupFeatures([
+    { id: 'a1', name: 'Pago inventado', docType: 'ERF', kind: 'findings', sourceUrl: 'https://docs.google.com/document/d/inventado', ...closed },
+    { id: 'a2', name: 'Pago inventado', docType: 'ERT', kind: 'findings', sourceUrl: 'https://ejemplo.atlassian.net/wiki/spaces/X/pages/1', ...closed }
+  ], { 'pago-inventado': { devType: 'interno' } })[0];
+  assert.equal(featureGate(f).ok, true, 'unknown files (server): not blocked');
+  const none = featureGate(f, { hasFile: () => false });
+  assert.equal(none.ok, false);
+  assert.match(none.reasons.join(' '), /Carga el archivo del ERF "Pago inventado".*Google Drive/);
+  assert.equal(unreadableDocs(f, () => false).length, 1, 'the Confluence document is readable');
+  assert.equal(featureNextStep(f, { hasFile: () => false }).id, 'load');
+  assert.equal(featureGate(f, { hasFile: (d) => d.id === 'a1' }).ok, true);
+  assert.equal(featureNextStep(f, { hasFile: (d) => d.id === 'a1' }).id, 'epic');
+});

@@ -134,11 +134,31 @@ export function groupFeatures(deliverables, features) {
   });
 }
 
+/** Is the document's text readable by AREX through Confluence (its link is a Confluence page)? */
+const isConfluenceLink = (url) => /^https:\/\/\S+\/wiki\//i.test(String(url || '').trim());
+const isDriveLink = (url) => /^https:\/\/(docs|drive)\.google\.com\//i.test(String(url || '').trim());
+
+/**
+ * v8.5.0 — documents that feed the epic but AREX has no way to read: not a Confluence page and no
+ * file loaded in Test Pulse (a Google Drive link alone is not enough, Test Pulse cannot open it).
+ * `hasFile(d)` tells whether a file was loaded for that document. Without `hasFile` (unknown,
+ * e.g. on the server) nothing is reported.
+ *
+ * @returns {Array<{ doc: Object, reason: string }>}
+ */
+export function unreadableDocs(feature, hasFile) {
+  if (typeof hasFile !== 'function') return [];
+  return (feature?.feeding || []).filter(d => !isConfluenceLink(d.sourceUrl) && !hasFile(d)).map(d => ({
+    doc: d,
+    reason: `Carga el archivo del ${docTypeOf(d.docType) || 'documento'} "${d.name}" (Word, Excel o PDF) con "Cargar archivo" en su fila: ${isDriveLink(d.sourceUrl) ? 'está en Google Drive y Test Pulse no puede leerlo' : 'no tiene enlace a Confluence'}.`
+  }));
+}
+
 /**
  * May AREX generate the epic of this functionality? Returns { ok, reasons, feeding }.
  * The server checks it again before saving and before creating the backlog.
  */
-export function featureGate(feature) {
+export function featureGate(feature, { hasFile } = {}) {
   const reasons = [];
   const f = feature || {};
   if (!f.devType) reasons.push('Indica el tipo de desarrollo de la funcionalidad (Proveedor, Interno o Mixto) para saber qué documentos se requieren.');
@@ -149,6 +169,8 @@ export function featureGate(feature) {
   for (const d of (f.feeding || []).filter(x => docTypeOf(x.docType) === 'ERT')) {
     if (!docClosed(d)) reasons.push(`El ERT "${d.name}" también alimenta la épica: cierra su análisis antes de generarla.`);
   }
+  // v8.5.0: only when the closing rules are met, so the person sees one thing to do at a time.
+  if (!reasons.length) unreadableDocs(f, hasFile).forEach(u => reasons.push(u.reason));
   if (f.epicKey) reasons.push(`La funcionalidad ya tiene su épica (${f.epicKey}). Usa "✨ Generar historias" en la épica para lo que falte.`);
   return { ok: reasons.length === 0, reasons, feeding: f.feeding || [] };
 }
@@ -160,14 +182,16 @@ export function featureGate(feature) {
  *   missing  → a required document is missing
  *   report   → a document has no findings report yet
  *   attend   → findings still open / analysis not closed
+ *   load     → (v8.5.0) a document AREX cannot read: load its file
  *   epic     → everything closed and no epic: generate it (or link an existing one)
  */
-export function featureNextStep(feature) {
+export function featureNextStep(feature, { hasFile } = {}) {
   const f = feature || {};
   if (!f.devType) return { id: 'type', label: 'Sin tipo de desarrollo' };
   if ((f.missing || []).length) return { id: 'missing', label: `Falta ${f.missing.join(' y ')}` };
   if ((f.docs || []).some(d => d.kind === 'link' || (d.kind === 'findings' && !d.url))) return { id: 'report', label: 'Documento sin reporte' };
   if (!(f.feeding || []).every(docClosed)) return { id: 'attend', label: 'Hallazgos por atender' };
+  if (!f.epicKey && unreadableDocs(f, hasFile).length) return { id: 'load', label: 'Cargar archivo' };
   if (!f.epicKey) return { id: 'epic', label: 'Sin épica' };
   return null;
 }

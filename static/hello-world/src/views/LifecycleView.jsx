@@ -605,6 +605,8 @@ const LifecycleView = ({ ctx }) => {
   // { status: 'pending' | 'created', keys, count }) for the documents that have a source link.
   const [backlogById, setBacklogById] = useState({});
   const [roundsById, setRoundsById] = useState({}); // v5.11.0: "initId:docId" → last round
+  // v8.5.0: true once roundsById was read, so "no file loaded" is not assumed while it loads.
+  const [roundsReady, setRoundsReady] = useState(false);
   // v6.0.0: findings report workspace being shown ({ initiativeId, docRef, d }), the filter of
   // functionalities ('all' | 'next') and the "Ligar épica existente" boxes (featureKey → text).
   const [workspace, setWorkspace] = useState(null);
@@ -638,10 +640,12 @@ const LifecycleView = ({ ctx }) => {
           }
         } catch (_) { /* buttons stay in their default state */ }
       }
-      if (!cancelled) { setBacklogById(next); setRoundsById(rounds); }
+      if (!cancelled) { setBacklogById(next); setRoundsById(rounds); setRoundsReady(true); }
     })();
     return () => { cancelled = true; };
   }, [isActive, selectedProjectId, initiatives, arexTick, ctx.arexSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  // v8.5.0: was a file loaded for this document? (undefined while unknown: nothing is blocked)
+  const fileCheckOf = (initiative) => (roundsReady ? { hasFile: (d) => Boolean(roundsById[`${initiative.id}:${d.id}`]?.file) } : {});
   const docRefOf = (initiative, d) => `TPDOC:${String(selectedProjectId)}:${initiative.id}:${d.id}`;
   // v5.13.0: upload the document file (text extracted in the browser; the file is not kept).
   const [uploadingDoc, setUploadingDoc] = useState('');
@@ -808,8 +812,8 @@ const LifecycleView = ({ ctx }) => {
 
   /** Header of a functionality: tipo de desarrollo, required documents and "Del documento a pruebas". */
   const featureHeader = (initiative, f) => {
-    const gate = featureGate(f);
-    const next = featureNextStep(f);
+    const gate = featureGate(f, fileCheckOf(initiative));
+    const next = featureNextStep(f, fileCheckOf(initiative));
     const busyHere = (name) => featureBusy === `${f.key}:${name}`;
     const primary = primaryDoc(f);
     const pendingProposal = primary ? backlogById[`${initiative.id}:${primary.id}`] : null;
@@ -2199,9 +2203,9 @@ const LifecycleView = ({ ctx }) => {
     const groups = new Map();
     // v6.0.0: by functionality, with its header (tipo de desarrollo, documents, epic…).
     const features = featuresOf(initiative);
-    const needing = features.filter(f => featureNextStep(f));
+    const needing = features.filter(f => featureNextStep(f, fileCheckOf(initiative)));
     if (groupMode === 'feature') {
-      features.filter(f => featureFilter === 'all' || featureNextStep(f)).forEach(f => groups.set(f.key, { id: f.key, label: '', feature: f, items: f.docs }));
+      features.filter(f => featureFilter === 'all' || featureNextStep(f, fileCheckOf(initiative))).forEach(f => groups.set(f.key, { id: f.key, label: '', feature: f, items: f.docs }));
     }
     if (groupMode !== 'feature') docs.forEach(d => {
       let id = 'all'; let label = '';
