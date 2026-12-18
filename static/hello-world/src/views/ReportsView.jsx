@@ -52,6 +52,8 @@ export default function ReportsView({ ctx }) {
     addNotification,
     context,
     executiveReportBuild,
+    executiveReportShowBlockers,
+    setExecutiveReportShowBlockers,
     executiveReportContainerRef,
     executiveReportModalOpen,
     executiveReportNotes,
@@ -980,7 +982,7 @@ export default function ReportsView({ ctx }) {
       ? `${currentProjectName} (${currentProjectKey})`
       : currentProjectName;
 
-    const buildExecutiveReportData = (customSubject = '', customNotes = '', customBuild = null) => {
+    const buildExecutiveReportData = (customSubject = '', customNotes = '', customBuild = null, showPlanBlockers = Boolean(executiveReportShowBlockers)) => {
       const baseUrl = context?.siteUrl || '';
       const now = new Date();
       const dateFormatted = now.toLocaleDateString('es-ES', { 
@@ -1011,16 +1013,17 @@ export default function ReportsView({ ctx }) {
       };
       const escTxt = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       const semOverall = SEM_STYLE[sem.overall.key] || SEM_STYLE.none;
-      const semRowsHtml = sem.rows.length > 1 ? sem.rows.map(r => {
+      // v8.13.0: only the overall light (the per-cycle list was too much detail for an executive).
+      const semRowsHtml = false ? sem.rows.map(r => {
         const st = SEM_STYLE[r.key] || SEM_STYLE.none;
         return `<tr><td style="padding: 4px 8px; font-size: 12px; color: #172B4D;">${escTxt(r.name)}</td><td style="padding: 4px 8px; font-size: 12px; font-weight: 700; color: ${st.fg}; white-space: nowrap;">${st.dot} ${escTxt(r.label)}</td></tr>`;
       }).join('') : '';
       const semaforoHtml = sem.rows.length ? `
             <div class="tp-er-semaforo" style="background: ${semOverall.bg}; border: 1px solid ${semOverall.bd}; border-radius: 8px; padding: 12px 14px; margin-bottom: 18px;">
-              <div style="font-size: 11px; font-weight: 700; color: #626F86; text-transform: uppercase; margin-bottom: 4px;">Semáforo del ${sem.rows.length > 1 ? 'alcance' : 'ciclo'}</div>
+              <div style="font-size: 11px; font-weight: 700; color: #626F86; text-transform: uppercase; margin-bottom: 4px;">Semáforo${sem.rows.length > 1 ? ` · ${sem.rows.length} ciclos` : ' del ciclo'}</div>
               <div style="font-size: 18px; font-weight: 800; color: ${semOverall.fg};">${semOverall.dot} ${escTxt(sem.overall.text)}${sem.rows.length === 1 && sem.rows[0].label && sem.rows[0].key !== 'closed' ? ` <span style="font-size: 13px; font-weight: 600;">· ${escTxt(sem.rows[0].label.split(' · ')[1] || '')} de holgura</span>` : ''}</div>
               ${semRowsHtml ? `<table cellpadding="0" cellspacing="0" border="0" style="margin-top: 8px;">${semRowsHtml}</table>` : ''}
-              <div style="font-size: 11px; color: #626F86; margin-top: 6px;">Misma regla que Planeación: holgura (avance de ejecución menos tiempo hábil transcurrido, en días) y % de casos fallidos, con los umbrales de cada ciclo en Calendario y metas${sem.rows.length > 1 ? '; el alcance toma el ciclo abierto más atrasado' : ''}.</div>
+              <div style="font-size: 11px; color: #626F86; margin-top: 6px;">Misma regla que Planeación: holgura (avance de ejecución menos tiempo hábil transcurrido, en días) y % de casos fallidos, con los umbrales de cada ciclo en Calendario y metas${sem.rows.length > 1 ? '; con varios ciclos manda el abierto más atrasado' : ''}.</div>
             </div>` : '';
 
       let scopePlansText = 'Todos los planes';
@@ -1042,6 +1045,10 @@ export default function ReportsView({ ctx }) {
       let generalBlockerBugs = (planGeneralBugsList || []).filter(b => isBlockerBug(b) && !b.isDone);
       generalBlockerBugs.sort(sortBugsByCreatedDesc);
       const openGeneralBlockersCount = generalBlockerBugs.length;
+      // v8.13.0: the Evaluación / Próximos pasos / Resumen texts count the OPEN BLOCKERS OF THE
+      // DEFECTS LISTED IN THE REPORT (the cycle(s) in scope), with the same "Bloqueante" rule.
+      // They used to count the plan-wide relation, so the text could say 1 while the list showed more.
+      const openListedBlockersCount = (cycleAllBugsList || []).filter(b => isBlockerBug(b) && !b.isDone).length;
       const closedGeneralBlockersCount = (planGeneralBugsList || []).filter(b => isBlockerBug(b) && b.isDone).length;
 
       // Version extraction strictly from the selected cycles (or user specified)
@@ -1314,7 +1321,7 @@ export default function ReportsView({ ctx }) {
           const rateColorClass = Number(mRate) >= 80 ? 'tp-er-c-green' : 'tp-er-c-danger';
           modRows += `
             <tr class="${trClass}" style="background-color: ${isEven ? '#FFFFFF' : '#FAFBFC'};">
-              <td class="tp-er-td tp-er-fw-600 tp-er-c-dark" style="border: 1px solid #DFE1E6; padding: 6px 8px; font-weight: 600; color: #172B4D;">${fk}</td>
+              <td class="tp-er-td tp-er-fw-600 tp-er-c-dark" style="border: 1px solid #DFE1E6; padding: 6px 8px; font-weight: 600; color: #172B4D;" title="${escTxt(fk)}">${escTxt(String(fk).split(' > ').pop())}</td>
               <td class="tp-er-td tp-er-td-center tp-er-fw-700" style="border: 1px solid #DFE1E6; padding: 6px 6px; text-align: center; font-weight: 700;">${mod.total}</td>
               <td class="tp-er-td tp-er-td-center tp-er-fw-700 tp-er-c-green" style="border: 1px solid #DFE1E6; padding: 6px 6px; text-align: center; color: #006644; font-weight: 700;">${mod.passed}</td>
               <td class="tp-er-td tp-er-td-center tp-er-fw-700 tp-er-c-danger" style="border: 1px solid #DFE1E6; padding: 6px 6px; text-align: center; color: #DE350B; font-weight: 700;">${mod.failed}</td>
@@ -1351,10 +1358,10 @@ export default function ReportsView({ ctx }) {
       // Verdict Text
       let verdictText = '';
       const numSuccess = Number(successRate);
-      if (numSuccess >= 90 && openCycleBugs === 0 && openGeneralBlockersCount === 0) {
+      if (numSuccess >= 90 && openCycleBugs === 0 && openListedBlockersCount === 0) {
         verdictText = '🟢 <strong>Estado Favorable (Aprobado):</strong> La suite de pruebas presenta una alta tasa de éxito y no se registran defectos bloqueantes abiertos en el ciclo ni en el plan. El avance se encuentra en condiciones óptimas para pase a producción o liberación.';
-      } else if (openGeneralBlockersCount > 0) {
-        verdictText = `🔴 <strong>Estado Crítico (Defectos Bloqueantes Activos):</strong> Se detectaron <strong>${openGeneralBlockersCount} defecto(s) bloqueante(s) abiertos</strong> en el plan general que impiden la liberación segura. La tasa de éxito actual es del ${successRate}%.`;
+      } else if (openListedBlockersCount > 0) {
+        verdictText = `🔴 <strong>Estado Crítico (Defectos Bloqueantes Activos):</strong> Se detectaron <strong>${openListedBlockersCount} defecto(s) bloqueante(s) abiertos</strong> en el ciclo que impiden la liberación segura. La tasa de éxito actual es del ${successRate}%.`;
       } else if (numSuccess >= 75) {
         verdictText = `🟡 <strong>Estado con Observaciones (Riesgo Moderado):</strong> Se alcanzó una tasa de éxito del ${successRate}%, con ${openCycleBugs} defecto(s) abierto(s) en el ciclo que requieren seguimiento antes del cierre final.`;
       } else {
@@ -1501,7 +1508,7 @@ export default function ReportsView({ ctx }) {
                     <div class="tp-er-activity-col-title tp-er-c-danger" style="font-weight: 700; color: #DE350B; margin-bottom: 4px;">🐞 Estatus de Defectos</div>
                     <div class="tp-er-activity-col-text" style="color: #44546F; font-size: 11.5px;">
                       • <strong>${openCycleBugs}</strong> defecto(s) abiertos en el ciclo actual.<br/>
-                      • <strong>${openGeneralBlockersCount}</strong> defecto(s) bloqueante(s) abiertos en el plan general.<br/>
+                      • <strong>${openListedBlockersCount}</strong> defecto(s) bloqueante(s) abiertos en el ciclo.<br/>
                       • MTTR de resolución: <strong>${avgResolutionHours}h</strong> hábiles.
                     </div>
                   </td>
@@ -1509,7 +1516,7 @@ export default function ReportsView({ ctx }) {
                     <div class="tp-er-activity-col-title tp-er-c-blue" style="font-weight: 700; color: #0C66E4; margin-bottom: 4px;">🎯 Estabilidad & Cierre</div>
                     <div class="tp-er-activity-col-text" style="color: #44546F; font-size: 11.5px;">
                       ${notRun > 0 ? `• Restan <strong>${notRun}</strong> caso(s) por ejecutar.<br/>` : `• <strong>100% de los casos</strong> evaluados en el ciclo.<br/>`}
-                      ${openGeneralBlockersCount > 0 ? `• ⛔ <strong>${openGeneralBlockersCount} Bloqueante(s) Abierto(s) en Plan</strong> impiden liberación.` : (openCycleBugs === 0 ? `• 🟢 Sin defectos bloqueantes ni abiertos que impidan liberación.` : `• ⚠️ Requiere seguimiento de defectos antes de liberar.`)}
+                      ${openListedBlockersCount > 0 ? `• ⛔ <strong>${openListedBlockersCount} Bloqueante(s) Abierto(s)</strong> impiden liberación.` : (openCycleBugs === 0 ? `• 🟢 Sin defectos bloqueantes ni abiertos que impidan liberación.` : `• ⚠️ Requiere seguimiento de defectos antes de liberar.`)}
                     </div>
                   </td>
                 </tr>
@@ -1584,7 +1591,8 @@ export default function ReportsView({ ctx }) {
               </table>
             </div>
 
-            <!-- General Plan Blocker Defects Table (Only Bloqueantes Abiertos) -->
+            <!-- General Plan Blocker Defects Table: v8.13.0 hidden unless "Incluir bloqueantes del plan" is checked -->
+            ${showPlanBlockers ? `
             <div class="tp-er-section-block" style="margin-bottom: 22px;">
               <div class="tp-er-section-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                 <div class="tp-er-section-title-crimson" style="font-size: 13px; font-weight: 700; color: #BF2600; text-transform: uppercase; letter-spacing: 0.5px;">
@@ -1610,6 +1618,7 @@ export default function ReportsView({ ctx }) {
                 </tbody>
               </table>
             </div>
+            ` : ''}
 
             <!-- Status by Module (Functional Tests Only) -->
             ${moduleSectionHtml}
@@ -1623,7 +1632,7 @@ export default function ReportsView({ ctx }) {
                 ${verdictText}
               </p>
               <ul class="tp-er-verdict-ul" style="margin: 0; padding-left: 18px; font-size: 12px; color: #44546F; line-height: 1.6;">
-                ${openGeneralBlockersCount > 0 ? `<li>⛔ <strong>Prioridad Crítica:</strong> Resolver de inmediato los <strong>${openGeneralBlockersCount}</strong> defecto(s) bloqueante(s) abiertos en el plan general.</li>` : ''}
+                ${openListedBlockersCount > 0 ? `<li>⛔ <strong>Prioridad Crítica:</strong> Resolver de inmediato los <strong>${openListedBlockersCount}</strong> defecto(s) bloqueante(s) abiertos del listado de defectos.</li>` : ''}
                 <li>Priorizar la atención y resolución de los <strong>${openCycleBugs}</strong> defectos abiertos en el ciclo con el equipo de desarrollo.</li>
                 <li>Realizar re-test de casos fallidos tras el despliegue del siguiente build o corrección.</li>
                 ${notRun > 0 ? `<li>Completar la ejecución de los <strong>${notRun}</strong> casos pendientes para alcanzar la cobertura total.</li>` : '<li>Cierre formal y firma del ciclo de pruebas tras verificación de criterios de aceptación.</li>'}
@@ -1651,8 +1660,8 @@ export default function ReportsView({ ctx }) {
       const notesPlainText = (customNotes && typeof customNotes === 'string' && customNotes.trim().length > 0)
         ? `\n\nNOTAS Y OBSERVACIONES EJECUTIVAS:\n${customNotes.trim()}\n`
         : '';
-      const plainText = `TEST PULSE SUITE - REPORTE DE ESTATUS\nProyecto: ${projectDisplay}\nFecha: ${dateFormatted}\nVersión: ${scopeVersionsText || 'N/A'}\nCasos Totales: ${allTotal} | Éxito: ${successRate}% (${passed} Pasados)\nCobertura: ${coverageRate}% | Defectos del Ciclo: ${cycleBugsArray.length} (${openCycleBugs} abiertos, ${closedCycleBugs} cerrados) | Defectos Bloqueantes Abiertos en Plan: ${openGeneralBlockersCount} | MTTR Prom: ${avgResolutionHours}h\nAlcance: ${scopeCyclesText} / ${scopePlansText}${notesPlainText}`;
-      const defaultEmailSubject = `[Reporte de Estatus] ${currentProjectName} - ${scopeCyclesText} (${successRate}% Éxito - ${openCycleBugs} Defectos en Ciclo${openGeneralBlockersCount > 0 ? ` | ⛔ ${openGeneralBlockersCount} Bloqueantes Abiertos` : ''})`;
+      const plainText = `TEST PULSE SUITE - REPORTE DE ESTATUS\nProyecto: ${projectDisplay}\nFecha: ${dateFormatted}\nVersión: ${scopeVersionsText || 'N/A'}\nCasos Totales: ${allTotal} | Éxito: ${successRate}% (${passed} Pasados)\nCobertura: ${coverageRate}% | Defectos del Ciclo: ${cycleBugsArray.length} (${openCycleBugs} abiertos, ${closedCycleBugs} cerrados) | Defectos Bloqueantes Abiertos en Plan: ${openListedBlockersCount} | MTTR Prom: ${avgResolutionHours}h\nAlcance: ${scopeCyclesText} / ${scopePlansText}${notesPlainText}`;
+      const defaultEmailSubject = `[Reporte de Estatus] ${currentProjectName} - ${scopeCyclesText} (${successRate}% Éxito - ${openCycleBugs} Defectos en Ciclo${openListedBlockersCount > 0 ? ` | ⛔ ${openListedBlockersCount} Bloqueantes Abiertos` : ''})`;
       const emailSubject = (customSubject && typeof customSubject === 'string' && customSubject.trim().length > 0)
         ? customSubject.trim()
         : defaultEmailSubject;
@@ -2133,6 +2142,12 @@ export default function ReportsView({ ctx }) {
                     placeholder="Ej. E2E 3.72.12.15 o déjalo en blanco"
                   />
                 </div>
+
+                {/* v8.13.0: the plan-wide blockers table is hidden by default; shown only if checked. */}
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 600, color: '#44546F', marginBottom: '12px', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={Boolean(executiveReportShowBlockers)} onChange={e => setExecutiveReportShowBlockers(e.target.checked)} />
+                  Incluir la tabla de defectos bloqueantes de la relación general del plan
+                </label>
 
                 {/* Notas / Observaciones Textarea */}
                 <div>
