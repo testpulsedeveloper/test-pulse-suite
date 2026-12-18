@@ -4,6 +4,7 @@
  * v8.0.1: the classic 4.x screen that lived here was removed (docs/RETIRO_DISENO_ANTERIOR.md).
  */
 import { extractVersions, bugMatchesCycle } from '../utils/bugCycleMatch';
+import { scopeEnvironmentText } from '../utils/cycleEnvironment';
 import React from 'react';
 import { isDefectType, projectOfKey } from '../utils/bugLinks';
 import { router } from '@forge/bridge';
@@ -993,6 +994,11 @@ export default function ReportsView({ ctx }) {
         scopeCyclesText = `${reportSelectedCycles.length} Ciclos seleccionados (${filteredCycles.map(c => c.summary).slice(0, 3).join(', ')}${filteredCycles.length > 3 ? '...' : ''})`;
       }
 
+      // v8.11.2: environment(s) of the cycles in scope (Planeación › Calendario y metas › Ciclo).
+      // It used to be a fixed "QA". Escaped: environment names are typed by admins.
+      const scopeEnvText = scopeEnvironmentText(filteredCycles)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
       let scopePlansText = 'Todos los planes';
       if (reportSelectedPlans.length === 1) {
         const pl = testPlans.find(p => String(p.id) === String(reportSelectedPlans[0]));
@@ -1367,7 +1373,7 @@ export default function ReportsView({ ctx }) {
                   </td>
                   <td class="tp-er-meta-td" style="padding: 4px 8px; font-size: 13px; vertical-align: top;">
                     <strong class="tp-er-meta-label" style="color: #626F86; font-size: 11px; text-transform: uppercase;">Ambiente:</strong><br/>
-                    <span class="tp-er-meta-val-navy" style="font-weight: 700; color: #002D62; font-size: 14px;">🟢 QA</span>
+                    <span class="tp-er-meta-val-navy" style="font-weight: 700; color: #002D62; font-size: 14px;">🟢 ${scopeEnvText}</span>
                   </td>
                   <td class="tp-er-meta-td" style="padding: 4px 8px; font-size: 13px; vertical-align: top;">
                     <strong class="tp-er-meta-label" style="color: #626F86; font-size: 11px; text-transform: uppercase;">Plan(es):</strong><br/>
