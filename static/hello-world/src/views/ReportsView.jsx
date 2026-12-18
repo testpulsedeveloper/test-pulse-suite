@@ -1013,17 +1013,11 @@ export default function ReportsView({ ctx }) {
       };
       const escTxt = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       const semOverall = SEM_STYLE[sem.overall.key] || SEM_STYLE.none;
-      // v8.13.0: only the overall light (the per-cycle list was too much detail for an executive).
-      const semRowsHtml = false ? sem.rows.map(r => {
-        const st = SEM_STYLE[r.key] || SEM_STYLE.none;
-        return `<tr><td style="padding: 4px 8px; font-size: 12px; color: #172B4D;">${escTxt(r.name)}</td><td style="padding: 4px 8px; font-size: 12px; font-weight: 700; color: ${st.fg}; white-space: nowrap;">${st.dot} ${escTxt(r.label)}</td></tr>`;
-      }).join('') : '';
+      // v8.13.0: only the overall light, no per-cycle list and no explanatory notes (executive audience).
       const semaforoHtml = sem.rows.length ? `
             <div class="tp-er-semaforo" style="background: ${semOverall.bg}; border: 1px solid ${semOverall.bd}; border-radius: 8px; padding: 12px 14px; margin-bottom: 18px;">
-              <div style="font-size: 11px; font-weight: 700; color: #626F86; text-transform: uppercase; margin-bottom: 4px;">Semáforo${sem.rows.length > 1 ? ` · ${sem.rows.length} ciclos` : ' del ciclo'}</div>
+              <div style="font-size: 11px; font-weight: 700; color: #626F86; text-transform: uppercase; margin-bottom: 4px;">Semáforo</div>
               <div style="font-size: 18px; font-weight: 800; color: ${semOverall.fg};">${semOverall.dot} ${escTxt(sem.overall.text)}${sem.rows.length === 1 && sem.rows[0].label && sem.rows[0].key !== 'closed' ? ` <span style="font-size: 13px; font-weight: 600;">· ${escTxt(sem.rows[0].label.split(' · ')[1] || '')} de holgura</span>` : ''}</div>
-              ${semRowsHtml ? `<table cellpadding="0" cellspacing="0" border="0" style="margin-top: 8px;">${semRowsHtml}</table>` : ''}
-              <div style="font-size: 11px; color: #626F86; margin-top: 6px;">Misma regla que Planeación: holgura (avance de ejecución menos tiempo hábil transcurrido, en días) y % de casos fallidos, con los umbrales de cada ciclo en Calendario y metas${sem.rows.length > 1 ? '; con varios ciclos manda el abierto más atrasado' : ''}.</div>
             </div>` : '';
 
       let scopePlansText = 'Todos los planes';
@@ -1570,9 +1564,6 @@ export default function ReportsView({ ctx }) {
                 <div class="tp-er-section-title-navy" style="font-size: 13px; font-weight: 700; color: #002D62; text-transform: uppercase; letter-spacing: 0.5px;">
                   🐞 DEFECTOS DEL CICLO ACTUAL (${cycleBugsArray.length})
                 </div>
-                <span class="tp-er-pill-gray" style="font-size: 11px; font-weight: 600; color: #626F86; background: #EBECF0; padding: 2px 8px; border-radius: 12px;">
-                  Todos los defectos vinculados al ciclo
-                </span>
               </div>
               <table width="100%" cellpadding="6" cellspacing="0" border="0" class="tp-er-data-table" style="width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid #DFE1E6; border-radius: 6px; overflow: hidden; table-layout: fixed;">
                 <thead class="tp-er-thead-navy">
@@ -1598,9 +1589,6 @@ export default function ReportsView({ ctx }) {
                 <div class="tp-er-section-title-crimson" style="font-size: 13px; font-weight: 700; color: #BF2600; text-transform: uppercase; letter-spacing: 0.5px;">
                   ⛔ DEFECTOS BLOQUEANTES DE LA RELACIÓN GENERAL DEL PLAN (${generalBlockerBugs.length})
                 </div>
-                <span class="tp-er-pill-crimson" style="font-size: 11px; font-weight: 600; color: #BF2600; background: #FFEBE6; border: 1px solid #FFBDAD; padding: 2px 8px; border-radius: 12px;">
-                  Filtrado estricto: Solo Bloqueantes Abiertos
-                </span>
               </div>
               <table width="100%" cellpadding="6" cellspacing="0" border="0" class="tp-er-data-table" style="width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid #DFE1E6; border-radius: 6px; overflow: hidden; table-layout: fixed;">
                 <thead class="tp-er-thead-crimson">
