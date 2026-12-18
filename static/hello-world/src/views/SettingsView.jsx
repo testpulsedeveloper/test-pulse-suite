@@ -874,7 +874,7 @@ export default function SettingsView({ ctx }) {
           key: cycle.key || `CYC-${cycle.id}`,
           summary: cycleName,
           name: cycleName,
-          environment: cycle.environment || 'QA',
+          environment: cycle.schedule?.environment || cycle.environment || 'Sin definir', // v8.12.0: was a fixed 'QA' fallback
           version: cycle.version || cycle.build || '—',
           status: cycle.status || (cTotal > 0 && cExecuted === cTotal ? 'Completado' : cExecuted > 0 ? 'En Progreso' : 'Pendiente'),
           total: cTotal,

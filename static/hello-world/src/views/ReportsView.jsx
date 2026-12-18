@@ -5,6 +5,7 @@
  */
 import { extractVersions, bugMatchesCycle } from '../utils/bugCycleMatch';
 import { scopeEnvironmentText } from '../utils/cycleEnvironment';
+import { executiveSemaforo } from '../utils/executiveSemaforo';
 import React from 'react';
 import { isDefectType, projectOfKey } from '../utils/bugLinks';
 import { router } from '@forge/bridge';
@@ -999,6 +1000,29 @@ export default function ReportsView({ ctx }) {
       const scopeEnvText = scopeEnvironmentText(filteredCycles)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+      // v8.12.0: traffic light of the cycles in scope (same rule as Planeación › Salud del ciclo).
+      const sem = executiveSemaforo(filteredCycles);
+      const SEM_STYLE = {
+        ok: { bg: '#E8F8F0', bd: '#B7EBCE', fg: '#0E8A4C', dot: '🟢' },
+        risk: { bg: '#FFF7D6', bd: '#F8E6A0', fg: '#974F0C', dot: '🟡' },
+        late: { bg: '#FFF1F0', bd: '#FFCCC7', fg: '#BF2600', dot: '🔴' },
+        none: { bg: '#F8F9FA', bd: '#E2E8F0', fg: '#626F86', dot: '⚪' },
+        closed: { bg: '#F8F9FA', bd: '#E2E8F0', fg: '#626F86', dot: '⚪' }
+      };
+      const escTxt = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const semOverall = SEM_STYLE[sem.overall.key] || SEM_STYLE.none;
+      const semRowsHtml = sem.rows.length > 1 ? sem.rows.map(r => {
+        const st = SEM_STYLE[r.key] || SEM_STYLE.none;
+        return `<tr><td style="padding: 4px 8px; font-size: 12px; color: #172B4D;">${escTxt(r.name)}</td><td style="padding: 4px 8px; font-size: 12px; font-weight: 700; color: ${st.fg}; white-space: nowrap;">${st.dot} ${escTxt(r.label)}</td></tr>`;
+      }).join('') : '';
+      const semaforoHtml = sem.rows.length ? `
+            <div class="tp-er-semaforo" style="background: ${semOverall.bg}; border: 1px solid ${semOverall.bd}; border-radius: 8px; padding: 12px 14px; margin-bottom: 18px;">
+              <div style="font-size: 11px; font-weight: 700; color: #626F86; text-transform: uppercase; margin-bottom: 4px;">Semáforo del ${sem.rows.length > 1 ? 'alcance' : 'ciclo'}</div>
+              <div style="font-size: 18px; font-weight: 800; color: ${semOverall.fg};">${semOverall.dot} ${escTxt(sem.overall.text)}${sem.rows.length === 1 && sem.rows[0].label && sem.rows[0].key !== 'closed' ? ` <span style="font-size: 13px; font-weight: 600;">· ${escTxt(sem.rows[0].label.split(' · ')[1] || '')} de holgura</span>` : ''}</div>
+              ${semRowsHtml ? `<table cellpadding="0" cellspacing="0" border="0" style="margin-top: 8px;">${semRowsHtml}</table>` : ''}
+              <div style="font-size: 11px; color: #626F86; margin-top: 6px;">Misma regla que Planeación: holgura (avance de ejecución menos tiempo hábil transcurrido, en días) y % de casos fallidos, con los umbrales de cada ciclo en Calendario y metas${sem.rows.length > 1 ? '; el alcance toma el ciclo abierto más atrasado' : ''}.</div>
+            </div>` : '';
+
       let scopePlansText = 'Todos los planes';
       if (reportSelectedPlans.length === 1) {
         const pl = testPlans.find(p => String(p.id) === String(reportSelectedPlans[0]));
@@ -1390,6 +1414,9 @@ export default function ReportsView({ ctx }) {
                 </tr>
               </table>
             </div>
+
+            <!-- v8.12.0: traffic light (En tiempo / En riesgo / Retrasado) -->
+            ${semaforoHtml}
 
             <!-- Executive KPI Grid (Cards) -->
             <table width="100%" cellpadding="0" cellspacing="0" border="0" class="tp-er-kpi-table" style="margin-bottom: 22px;">

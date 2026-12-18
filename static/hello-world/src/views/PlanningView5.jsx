@@ -460,7 +460,7 @@ export default function PlanningView5({ ctx, d }) {
         <section className="tp5-card tp5-strip" aria-label="Calendario y ambiente">
           <div><span>Fechas</span><strong>{range(cycleScheduleForm.startDate, cycleScheduleForm.endDate, true)}</strong></div>
           <div><span>Días hábiles</span><strong>{cycleDays.businessDays} · {cycleScheduleForm.excludeWeekends !== false ? 'sin fines de semana' : 'con fines de semana'}</strong></div>
-          <div><span>Ambiente</span><strong>{cycleScheduleForm.environment || '—'}</strong></div>
+          <div><span>Ambiente</span><strong>{cycleScheduleForm.environment || 'Sin definir'}</strong></div>
           <div><span>Días festivos</span><strong>{cycleHolidays.length}{cycleHolidays.length ? ` · ${cycleHolidays.map(h => holidayLabel(h).split(' · ')[0]).join(', ')}` : ''}</strong></div>
           <div><span>Salud del ciclo</span><span className={`tp5-loz tp5-loz--${LIGHT_TONE[light.key]}`}>{light.label}</span></div>
           <button type="button" className="tp5-btn tp5-btn--secondary tp5-strip__btn" onClick={() => openCal('plan')}>Calendario y metas</button>
@@ -642,6 +642,12 @@ export default function PlanningView5({ ctx, d }) {
                   <div className="tp5-grid2">
                     <label className="tp5-field"><span>Ambiente</span>
                       <select value={cycleScheduleForm.environment || ''} onChange={e => setCycleScheduleForm(p => ({ ...p, environment: e.target.value }))}>
+                        {/* v8.12.0: "Sin definir" instead of silently showing the first environment, and a saved
+                            value that is no longer in the catalog (e.g. "UAT") stays visible until changed. */}
+                        <option value="">Sin definir</option>
+                        {cycleScheduleForm.environment && !availableEnvironments.some(env => env.name === cycleScheduleForm.environment) && (
+                          <option value={cycleScheduleForm.environment}>{cycleScheduleForm.environment} (fuera del catálogo)</option>
+                        )}
                         {availableEnvironments.map(env => <option key={env.id} value={env.name}>{env.name}</option>)}
                       </select>
                       {isAdmin && <button type="button" className="tp5-link" style={{ alignSelf: 'flex-start' }} onClick={() => { cancelCal(); setActiveTab('config'); }}>Editar catálogo de ambientes</button>}

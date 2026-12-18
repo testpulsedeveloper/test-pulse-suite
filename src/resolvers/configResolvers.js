@@ -1,4 +1,5 @@
 import api, { route } from '@forge/api';
+import { DEFAULT_EXECUTION_ENVIRONMENTS, upgradeEnvCatalog } from '../utils/envCatalog.js';
 import { caseIndexWrites } from '../caseIndexService.js';
 import { kvs as storage } from '@forge/kvs';
 import { summarizeJiraError } from '../utils/jiraErrors.js';
@@ -17,13 +18,8 @@ const REMOVED_DASHBOARD_WIDGET_TYPES = ['general_status', 'manual_vs_auto', 'cyc
 const GLOBAL_WIDGETS_KVS_KEY = 'testpulse_global_dashboard_widgets_v2';
 const GLOBAL_ENVIRONMENTS_KVS_KEY = 'testpulse_global_environments_v1';
 
-export const DEFAULT_EXECUTION_ENVIRONMENTS = [
-  { id: 'env-qa', name: 'QA', description: 'Ambiente de Aseguramiento de Calidad (Pruebas Funcionales)' },
-  { id: 'env-uat', name: 'UAT', description: 'Ambiente de Pruebas de Aceptación de Usuario (UAT)' },
-  { id: 'env-staging', name: 'Staging / Pre-Prod', description: 'Ambiente Pre-Productivo / Homologación' },
-  { id: 'env-int', name: 'Integración (SIT)', description: 'Ambiente de Pruebas de Integración de Sistemas' },
-  { id: 'env-prod', name: 'Producción', description: 'Ambiente Productivo (Smoke / Sanity Post-Release)' }
-];
+// v8.12.0: Sandbox, Dev, QA, PreProd, Prod (see utils/envCatalog.js). Re-exported for callers.
+export { DEFAULT_EXECUTION_ENVIRONMENTS };
 
 const sanitizeDashboardWidgetsList = (widgets) => {
   if (!Array.isArray(widgets)) return null;
@@ -145,7 +141,8 @@ export function registerConfigResolvers(resolver) {
         storage.get(GLOBAL_ENVIRONMENTS_KVS_KEY).catch(() => null)
       ]);
       globalWidgets = sanitizeDashboardWidgetsList(rawGlobal);
-      globalEnvironments = sanitizeEnvironmentsList(rawGlobalEnvs);
+      // v8.12.0: an untouched old default (QA, UAT, Staging, SIT, Producción) reads as the new one.
+      globalEnvironments = upgradeEnvCatalog(sanitizeEnvironmentsList(rawGlobalEnvs));
     } catch (e) {}
 
     const defaultConf = {
@@ -191,7 +188,8 @@ export function registerConfigResolvers(resolver) {
         const data = await response.json();
         const config = data?.value || {};
         const projectWidgets = sanitizeDashboardWidgetsList(config.dashboardWidgets);
-        const projectEnvs = sanitizeEnvironmentsList(config.environments);
+        // v8.12.0: same upgrade for the project's own copy, unless an admin edited it.
+        const projectEnvs = upgradeEnvCatalog(sanitizeEnvironmentsList(config.environments));
 
         // Project values win; the old global catalog is only the starting template.
         const effectiveWidgets = projectWidgets || globalWidgets;

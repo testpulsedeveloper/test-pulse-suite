@@ -36,7 +36,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.11.2'}`;
+const APP_VERSION = `v${packageJson.version || '8.12.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -561,12 +561,14 @@ function App() {
   const [loadError, setLoadError] = useState(null);
 
   // Catálogo configurable de Ambientes de Ejecución para Ciclos de Prueba
+  // v8.12.0: environments are WHERE a cycle runs (the cycle itself is the phase). Same list as
+  // src/utils/envCatalog.js; the server also upgrades an untouched old default to this one.
   const DEFAULT_EXECUTION_ENVIRONMENTS = useMemo(() => ([
-    { id: 'env-qa', name: 'QA', description: 'Ambiente de Aseguramiento de Calidad (QA)', active: true },
-    { id: 'env-uat', name: 'UAT', description: 'Pruebas de Aceptación de Usuario (UAT)', active: true },
-    { id: 'env-staging', name: 'Staging / Pre-Prod', description: 'Ambiente Pre-Productivo / Staging', active: true },
-    { id: 'env-sit', name: 'Integración (SIT)', description: 'Pruebas de Integración de Sistemas', active: true },
-    { id: 'env-prod', name: 'Producción', description: 'Validación Smoke / Post-Deploy en Producción', active: true }
+    { id: 'env-sandbox', name: 'Sandbox', description: 'Ambiente aislado para pruebas exploratorias y pre-ciclos', active: true },
+    { id: 'env-dev', name: 'Dev', description: 'Ambiente de desarrollo', active: true },
+    { id: 'env-qa', name: 'QA', description: 'Ambiente de aseguramiento de calidad', active: true },
+    { id: 'env-preprod', name: 'PreProd', description: 'Ambiente pre-productivo / homologación', active: true },
+    { id: 'env-prod', name: 'Prod', description: 'Ambiente productivo (smoke / sanity post-release)', active: true }
   ]), []);
 
   const availableEnvironments = useMemo(() => {
@@ -6452,7 +6454,7 @@ Then el sistema valida la identidad.
     startDate: '',
     endDate: '',
     sprint: '',
-    environment: 'QA',
+    environment: '', // v8.12.0: no environment until one is chosen (it was 'QA')
     planningStatus: 'EN CURSO',
     excludeWeekends: true,
     holidays: []
@@ -6480,12 +6482,12 @@ Then el sistema valida la identidad.
     const sched = cycleInList?.schedule || selectedCycle?.schedule || {};
     const parentPlan = testPlans.find(p => String(p.id) === String(cycleInList?.planId || selectedPlanId));
     const parentHolidays = Array.isArray(parentPlan?.schedule?.holidays) ? parentPlan.schedule.holidays : [];
-    const defaultEnvName = availableEnvironments[0]?.name || 'QA';
     setCycleScheduleForm({
       startDate: sched.startDate || '',
       endDate: sched.endDate || '',
       sprint: sched.sprint || '',
-      environment: sched.environment || cycleInList?.environment || selectedCycle?.environment || defaultEnvName,
+      // v8.12.0: no guessed default (it used to be the first environment of the catalog).
+      environment: sched.environment || cycleInList?.environment || selectedCycle?.environment || '',
       planningStatus: sched.planningStatus || 'EN CURSO',
       excludeWeekends: sched.excludeWeekends !== undefined ? sched.excludeWeekends !== false : (parentPlan?.schedule?.excludeWeekends !== false),
       holidays: Array.isArray(sched.holidays) && sched.holidays.length > 0 ? sched.holidays : parentHolidays,
@@ -6588,7 +6590,7 @@ Then el sistema valida la identidad.
       );
       const schedulePayload = {
         ...mergedForm,
-        environment: mergedForm.environment || availableEnvironments[0]?.name || 'QA',
+        environment: mergedForm.environment || '',
         naturalDays,
         businessDays
       };
@@ -6602,17 +6604,17 @@ Then el sistema valida la identidad.
       queryClient.invalidateQueries();
       const savedSchedule = res?.schedule || schedulePayload;
       const savedPlanId = res?.planId !== undefined ? res.planId : targetPlanId;
-      const savedEnv = savedSchedule.environment || schedulePayload.environment || 'QA';
+      const savedEnv = savedSchedule.environment || schedulePayload.environment || '';
       setTestCycles(prev => prev.map(c => String(c.id) === String(selectedCycle.id) ? { ...c, schedule: savedSchedule, environment: savedEnv, planId: savedPlanId || c.planId } : c));
       setSelectedCycle(prev => prev ? { ...prev, schedule: savedSchedule, environment: savedEnv, planId: savedPlanId || prev.planId } : prev);
       const isEnvOnlyUpdate = Boolean(overrideFields && Object.keys(overrideFields).length === 1 && overrideFields.environment !== undefined);
       addNotification({
         type: 'success',
-        title: isEnvOnlyUpdate ? `Ambiente del Ciclo guardado (${savedEnv})` : 'Propiedades del Ciclo guardadas',
+        title: isEnvOnlyUpdate ? `Ambiente del Ciclo guardado (${savedEnv || 'sin definir'})` : 'Propiedades del Ciclo guardadas',
         description: isEnvOnlyUpdate
           ? `Se actualizó el ambiente de ejecución a "${savedEnv}" en las propiedades del ciclo en Jira.`
           : (savedSchedule.startDate && savedSchedule.endDate
-            ? `${formatShortDateEs(savedSchedule.startDate)} → ${formatShortDateEs(savedSchedule.endDate)} (${savedSchedule.businessDays}d hábiles · Amb: ${savedEnv})`
+            ? `${formatShortDateEs(savedSchedule.startDate)} → ${formatShortDateEs(savedSchedule.endDate)} (${savedSchedule.businessDays}d hábiles · Amb: ${savedEnv || "sin definir"})`
             : `Metadatos del ciclo actualizados en Jira (Ambiente: ${savedEnv}).`)
       });
     } catch (e) {

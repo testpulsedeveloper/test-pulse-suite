@@ -657,7 +657,7 @@ export default function ExecutionView5({ ctx, d }) {
 
             <div className="tp5-statcards">
               <div className="tp5-card"><span>Ventana</span><strong>{cycleSched?.startDate ? `${short(cycleSched.startDate)} – ${short(cycleSched.endDate)}` : 'Sin fechas'}</strong></div>
-              <div className="tp5-card"><span>Ambiente</span><strong>{envName || '—'}{envDown.length ? ` · ${envDown.length} caído` : ''}</strong></div>
+              <div className="tp5-card"><span>Ambiente</span><strong>{envName || 'Sin definir'}{envDown.length ? ` · ${envDown.length} caído` : ''}</strong></div>
               <div className="tp5-card"><span>Días hábiles restantes</span><strong>{cycleRemainingDays}</strong></div>
               <div className="tp5-card"><span>Ejecutados</span><strong>{counts.executed} de {counts.total}</strong></div>
               <div className="tp5-card"><span>Composición</span><strong>{manualTotalCount} man. · {autoTotalCount} auto</strong></div>
