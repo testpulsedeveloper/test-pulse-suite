@@ -31,6 +31,7 @@ import GoNoGoCard from '../components/GoNoGoCard';
 import { summarizeInitiative } from '../utils/initiativeSummary';
 import { openArexChat, arexOpenNotice, arexPrompts } from '../utils/arex';
 import { backlogGate } from '../utils/arexGate';
+import FileTypeIcon5 from '../components/FileTypeIcon5';
 // v6.0.0: functionalities of phase 02 (same rules as the server) and the findings report workspace.
 import { groupFeatures, featureGate, featureNextStep, DEV_TYPES, DEV_TYPE_IDS, docTypeOf, docClosed } from '../utils/designFeatures';
 import ReportWorkspace5 from '../components/ReportWorkspace5';
@@ -649,19 +650,62 @@ const LifecycleView = ({ ctx }) => {
   const docRefOf = (initiative, d) => `TPDOC:${String(selectedProjectId)}:${initiative.id}:${d.id}`;
   // v5.13.0: upload the document file (text extracted in the browser; the file is not kept).
   const [uploadingDoc, setUploadingDoc] = useState('');
-  const uploadDocFile = async (initiative, d, file) => {
-    if (!file) return;
+  // v8.6.0: several files at once; each is ADDED to the document (same name = new version).
+  const uploadDocFile = async (initiative, d, fileList) => {
+    const files = [...(fileList && typeof fileList.length === 'number' ? fileList : [fileList])].filter(Boolean);
+    if (!files.length) return;
+    setUploadingDoc(d.id);
+    let loaded = 0;
+    try {
+      for (const file of files) {
+        try {
+          // v8.4.0: Excel (.xlsx / .csv) too, read row by row like the knowledge-base files.
+          const { text, truncated, filename } = await withTimeout(extractKbText(file), 90000, `Leer "${file?.name || 'archivo'}"`);
+          const res = await invoke('saveArexDocFile', { docRef: docRefOf(initiative, d), text, filename });
+          if (!res || res.error) throw new Error(res?.error || 'No se guardó el archivo.');
+          loaded += 1;
+          if (files.length === 1) addNotification({ type: 'success', title: `Archivo cargado: ${filename}`, description: `${text.length.toLocaleString('es-MX')} caracteres de texto${truncated ? ' (se tomaron los primeros 200 mil)' : ''}. AREX usará todos los archivos del documento.` });
+        } catch (err) {
+          addNotification({ type: 'error', title: `No se pudo cargar ${file?.name || 'el archivo'}`, description: err?.message || String(err) });
+        }
+      }
+      if (files.length > 1 && loaded) addNotification({ type: 'success', title: `${loaded} de ${files.length} archivos cargados`, description: 'AREX usará todos los archivos del documento.' });
+      if (loaded) setArexTick(t => t + 1);
+    } finally { setUploadingDoc(''); }
+  };
+  // v8.6.0: removes one loaded file (two clicks: ✕ → «¿Quitar?»).
+  const [confirmRemoveFile, setConfirmRemoveFile] = useState('');
+  const removeDocFile = async (initiative, d, f) => {
+    setConfirmRemoveFile('');
     setUploadingDoc(d.id);
     try {
-      // v8.4.0: Excel (.xlsx / .csv) too, read row by row like the knowledge-base files.
-      const { text, truncated, filename } = await withTimeout(extractKbText(file), 90000, `Leer "${file?.name || 'archivo'}"`);
-      const res = await invoke('saveArexDocFile', { docRef: docRefOf(initiative, d), text, filename });
-      if (!res || res.error) throw new Error(res?.error || 'No se guardó el archivo.');
-      addNotification({ type: 'success', title: `Documento cargado: ${filename}`, description: `${text.length.toLocaleString('es-MX')} caracteres de texto${truncated ? ' (se tomaron los primeros 200 mil)' : ''}. AREX lo usará en la siguiente ronda y verificará las evidencias contra él.` });
+      const res = await invoke('removeArexDocFile', { docRef: docRefOf(initiative, d), fileId: f.id });
+      if (!res || res.error) throw new Error(res?.error || 'No se quitó el archivo.');
+      addNotification({ type: 'success', title: `Archivo quitado: ${f.filename}` });
       setArexTick(t => t + 1);
     } catch (err) {
-      addNotification({ type: 'error', title: 'No se pudo cargar el documento', description: err?.message || String(err) });
+      addNotification({ type: 'error', title: 'No se pudo quitar el archivo', description: err?.message || String(err) });
     } finally { setUploadingDoc(''); }
+  };
+  /** v8.6.0: the loaded files of a document, each with its ✕. */
+  const fileChips = (initiative, d, r) => {
+    const list = Array.isArray(r?.files) ? r.files : (r?.file ? [{ id: '', ...r.file }] : []);
+    if (!list.length) return null;
+    return (
+      <span className="tp5-docfiles" aria-label="Archivos cargados">
+        {list.map(f => {
+          const k = `${d.id}:${f.id}`;
+          return (
+            <span key={k} className="tp5-evchip" title={`Cargado el ${String(f.uploadedAt || '').slice(0, 10)}`}>
+              <span className="tp5-evchip__open" style={{ cursor: 'default' }}><FileTypeIcon5 file={f.filename} size={22} /><span className="tp5-ellipsis">{f.filename}</span></span>
+              {confirmRemoveFile === k
+                ? <button type="button" className="tp5-evchip__del is-confirm" disabled={!!uploadingDoc} onClick={() => removeDocFile(initiative, d, f)}>¿Quitar?</button>
+                : <button type="button" className="tp5-evchip__del" aria-label={`Quitar ${f.filename}`} title="Quitar este archivo" disabled={!!uploadingDoc} onClick={() => setConfirmRemoveFile(k)}>✕</button>}
+            </span>
+          );
+        })}
+      </span>
+    );
   };
   // v5.16.0: the document is an ATTACHMENT of its Confluence page (Word / PDF / Excel). Its text is
   // taken from the attachment (as the user) and saved like an uploaded file.
@@ -722,15 +766,15 @@ const LifecycleView = ({ ctx }) => {
   /** "Cargar archivo" button (a hidden file input behind a normal button). */
   const uploadButton = (initiative, d, info) => (
     <label className="tp5-btn tp5-btn--sm tp5-aibtn" style={{ cursor: uploadingDoc ? 'wait' : 'pointer' }} title="Carga el .docx o .pdf del documento: se extrae su texto en tu navegador (el archivo no se guarda) y AREX lo analiza verificando las evidencias">
-      {uploadingDoc === d.id ? 'Leyendo archivo…' : info ? 'Cargar nueva versión' : 'Cargar archivo (Word, Excel o PDF)'}
-      <input type="file" accept={DOC_FILE_ACCEPT} hidden disabled={!!uploadingDoc} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; uploadDocFile(initiative, d, f); }} />
+      {uploadingDoc === d.id ? 'Leyendo archivo…' : info ? 'Agregar archivo' : 'Cargar archivo (Word, Excel o PDF)'}
+      <input type="file" accept={DOC_FILE_ACCEPT} multiple hidden disabled={!!uploadingDoc} onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; uploadDocFile(initiative, d, f); }} />
     </label>
   );
   /** v5.19.2: ONE "Cargar ▾" button for the two ways of giving AREX the document's text:
    *  uploading the file, or taking the attachment of its Confluence page. Without a Confluence
    *  page there is only one way, so it stays a plain "Cargar" button (no menu). */
   const loadControl = (initiative, d, info) => {
-    const label = info ? 'Cargar nueva versión' : 'Cargar documento';
+    const label = info ? 'Agregar archivo' : 'Cargar documento';
     // Choosing among several attachments of the page: the picker replaces the button meanwhile.
     if (attachPick && attachPick.docId === d.id) return attachmentControls(initiative, d);
     if (uploadingDoc === d.id) return <span className="tp5-btn tp5-btn--sm tp5-aibtn" aria-busy="true">Leyendo archivo…</span>;
@@ -748,7 +792,7 @@ const LifecycleView = ({ ctx }) => {
                 person picks a file would lose its "change" event. It closes once a file arrives. */}
             <label className="tp5-menu__item" role="menuitem" style={{ cursor: 'pointer' }}>
               Subir archivo (Word, Excel o PDF)
-              <input type="file" accept={DOC_FILE_ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; setDocMenu(''); uploadDocFile(initiative, d, f); }} />
+              <input type="file" accept={DOC_FILE_ACCEPT} multiple hidden onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; setDocMenu(''); uploadDocFile(initiative, d, f); }} />
             </label>
             <button type="button" className="tp5-menu__item" role="menuitem" onClick={() => { setDocMenu(''); loadAttachment(initiative, d, null); }}>Usar adjunto de la página de Confluence</button>
           </div>
@@ -2258,7 +2302,7 @@ const LifecycleView = ({ ctx }) => {
                   {d.docState === 'reviewed' && backlogControl(initiative, d)}
                   {moreMenu(initiative, phase.id, d, { openUrl: d.sourceUrl, openLabel: 'Abrir documento' })}
                   {/* v5.19.1: the file caption goes last, so the buttons stay together on one line. */}
-                  {r?.file && <span className="tp5-subtle tp5-small">Archivo: {r.file.filename} · {String(r.file.uploadedAt).slice(0, 10)}</span>}
+                  {fileChips(initiative, d, r)}
                 </div>
               </div>
             )}
@@ -2301,7 +2345,7 @@ const LifecycleView = ({ ctx }) => {
                       {/* Documents not in Confluence (Drive or no link): upload the file instead. */}
                       {/* Always available: for Drive, or when the Confluence page cannot be read (v5.13.1). */}
                       {loadControl(initiative, d, r?.file)}
-                      {r?.file && <span className="tp5-subtle tp5-small">Archivo: {r.file.filename}</span>}
+                      {fileChips(initiative, d, r)}
                       {!d.sourceUrl && !r?.file && <span className="tp5-subtle tp5-small">Liga el documento (Editar) o carga su archivo para analizarlo.</span>}
                     </span>
                   );

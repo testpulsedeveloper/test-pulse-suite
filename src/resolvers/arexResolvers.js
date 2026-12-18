@@ -45,6 +45,7 @@ import { lifecycleTeamsKey } from '../utils/lifecycleEditors.js';
 import { mergeReportStorage, refreshReportHeader } from '../utils/confluenceReportWriter.js';
 import { fillTemplate, DEFAULT_TEMPLATE, applyReportChanges } from '../utils/reportWorkspace.js';
 import { titleAdvice, TITLE_RULE_FOR_AGENT } from '../utils/titleRule.js';
+import { filesOfMeta, addFile, metaOfFiles, joinFileTexts } from '../utils/docFiles.js';
 import { groupFeatures, featureGate, featureKeyOf, docTypeOf, docClosed, DEV_TYPES, PROVIDER_LABEL, USER_JOURNEY_TYPES } from '../utils/designFeatures.js';
 
 // v5.8.0: what "generar casos desde una historia" means (sent with the story read).
@@ -588,12 +589,23 @@ async function reportTemplateBody(projectId) {
 const docTextMetaKey = (ref, ini, del) => `arexDocTextMeta_${ref}_${ini}_${del}`;
 const docTextChunkKey = (ref, ini, del, i) => `arexDocText_${ref}_${ini}_${del}_${i}`;
 const DOC_TEXT_CHUNK = 50000;
+// v8.6.0: a document can have several files (utils/docFiles.js). Chunks of a file added since 8.6
+// carry its id; the single file of before 8.6 (id '') keeps its old keys.
+const fileChunkKey = (doc, f, i) => (f.id ? `arexDocText_${doc.ref}_${doc.initiativeId}_${doc.deliverableId}_${f.id}_${i}` : docTextChunkKey(doc.ref, doc.initiativeId, doc.deliverableId, i));
+async function deleteFileChunks(doc, f) {
+  for (let i = 0; i < f.chunks; i++) await storage.delete(fileChunkKey(doc, f, i));
+}
 async function readDocFile(doc) {
   const meta = await storage.get(docTextMetaKey(doc.ref, doc.initiativeId, doc.deliverableId));
-  if (!meta?.chunks) return null;
+  const files = filesOfMeta(meta);
+  if (!files.length) return null;
   const parts = [];
-  for (let i = 0; i < meta.chunks; i++) parts.push((await storage.get(docTextChunkKey(doc.ref, doc.initiativeId, doc.deliverableId, i))) || '');
-  return { ...meta, text: parts.join('') };
+  for (const f of files) {
+    const chunks = [];
+    for (let i = 0; i < f.chunks; i++) chunks.push((await storage.get(fileChunkKey(doc, f, i))) || '');
+    parts.push({ filename: f.filename, text: chunks.join('') });
+  }
+  return { ...metaOfFiles(files), text: joinFileTexts(parts) };
 }
 /** Source text of a document for AREX: the Confluence page or, if not in Confluence, the uploaded file. */
 async function sourceTextOf(doc) {
@@ -1275,12 +1287,34 @@ export function registerArexResolvers(resolver) {
     const text = String(payload?.text || '').slice(0, 200000);
     if (text.trim().length < 50) return { error: 'El archivo no tiene suficiente texto para analizarlo.' };
     const filename = String(payload?.filename || 'documento').replace(/[^\w .()\-áéíóúñÁÉÍÓÚÑ]/g, '').slice(0, 120);
+    // v8.6.0: the file is ADDED to the document's files (same name = new version of that file).
+    const metaKey = docTextMetaKey(doc.ref, doc.initiativeId, doc.deliverableId);
     const chunks = Math.ceil(text.length / DOC_TEXT_CHUNK);
-    for (let i = 0; i < chunks; i++) await storage.set(docTextChunkKey(doc.ref, doc.initiativeId, doc.deliverableId, i), text.slice(i * DOC_TEXT_CHUNK, (i + 1) * DOC_TEXT_CHUNK));
-    const meta = { filename, chars: text.length, chunks, uploadedAt: new Date().toISOString(), by: context?.accountId || null };
-    await storage.set(docTextMetaKey(doc.ref, doc.initiativeId, doc.deliverableId), meta);
-    console.log(`[arex] doc file saved doc=${doc.deliverableId} chars=${text.length} chunks=${chunks} by=${context?.accountId || 'unknown'}`);
-    return { success: true, file: meta };
+    const file = { id: `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, filename, chars: text.length, chunks, uploadedAt: new Date().toISOString(), by: context?.accountId || null };
+    const added = addFile(filesOfMeta(await storage.get(metaKey)), file);
+    if (added.error) return { error: added.error };
+    for (let i = 0; i < chunks; i++) await storage.set(fileChunkKey(doc, file, i), text.slice(i * DOC_TEXT_CHUNK, (i + 1) * DOC_TEXT_CHUNK));
+    await storage.set(metaKey, metaOfFiles(added.files));
+    if (added.replaced) await deleteFileChunks(doc, added.replaced);
+    console.log(`[arex] doc file saved doc=${doc.deliverableId} chars=${text.length} chunks=${chunks} files=${added.files.length} replaced=${added.replaced ? 'yes' : 'no'} by=${context?.accountId || 'unknown'}`);
+    return { success: true, file, files: added.files.map(({ id, filename: n, uploadedAt }) => ({ id, filename: n, uploadedAt })) };
+  });
+
+  // v8.6.0 — removes ONE loaded file of a document (the others stay).
+  resolver.define('removeArexDocFile', async ({ payload, context }) => {
+    const doc = await documentOf(payload?.docRef, context);
+    if (doc.error) return { error: doc.error };
+    if (!(await canSetDocState(doc.ref, context))) return { error: 'Solo los editores de Ciclo de vida y los PO pueden quitar archivos del documento.' };
+    const metaKey = docTextMetaKey(doc.ref, doc.initiativeId, doc.deliverableId);
+    const files = filesOfMeta(await storage.get(metaKey));
+    const target = files.find(f => f.id === String(payload?.fileId ?? ''));
+    if (!target) return { error: 'Ese archivo ya no está cargado.' };
+    const rest = files.filter(f => f !== target);
+    const meta = metaOfFiles(rest);
+    if (meta) await storage.set(metaKey, meta); else await storage.delete(metaKey);
+    await deleteFileChunks(doc, target);
+    console.log(`[arex] doc file removed doc=${doc.deliverableId} left=${rest.length} by=${context?.accountId || 'unknown'}`);
+    return { success: true };
   });
 
   // Summary of every document in construction of an initiative (state, rounds, open findings).
@@ -1298,9 +1332,11 @@ export function registerArexResolvers(resolver) {
     for (const id of ids) {
       const r = await storage.get(docReviewKey(String(ref), initiativeId, id));
       const last = r?.rounds?.[r.rounds.length - 1];
-      const file = await storage.get(docTextMetaKey(String(ref), initiativeId, id));
+      const files = filesOfMeta(await storage.get(docTextMetaKey(String(ref), initiativeId, id)));
+      const file = metaOfFiles(files);
       const reportUrl = urlOf.get(id) || '';
-      if (last || file || reportUrl) out[id] = { ...(last ? { rounds: r.rounds.length, open: last.open, maturity: last.maturity, result: last.result, at: last.at } : {}), ...(file ? { file: { filename: file.filename, uploadedAt: file.uploadedAt } } : {}), ...(reportUrl ? { reportUrl } : {}) };
+      // v8.6.0: `files` lists each loaded file (to show and remove them); `file` stays for the checks.
+      if (last || file || reportUrl) out[id] = { ...(last ? { rounds: r.rounds.length, open: last.open, maturity: last.maturity, result: last.result, at: last.at } : {}), ...(file ? { file: { filename: file.filename, uploadedAt: file.uploadedAt }, files: files.map(f => ({ id: f.id, filename: f.filename, uploadedAt: f.uploadedAt })) } : {}), ...(reportUrl ? { reportUrl } : {}) };
     }
     return { byDeliverable: out };
   });
