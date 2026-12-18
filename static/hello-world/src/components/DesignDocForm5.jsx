@@ -18,7 +18,7 @@
  *   `_openReport` (true → open the workspace to create the report from the template).
  */
 import React, { useState } from 'react';
-import { extractDocText, DOC_FILE_ACCEPT } from '../utils/docTextExtract';
+import { extractKbText, DOC_FILE_ACCEPT } from '../utils/docTextExtract';
 
 const DOC_TYPES = ['BRD', 'ERF', 'ERT', 'Functional Spec', 'Historia de Usuario', 'Otro'];
 const TEAM_LABELS = { dev: 'Dev', qa: 'QA', uat: 'UAT', po: 'PO' };
@@ -45,7 +45,7 @@ export default function DesignDocForm5({ initial, prefillName = '', featureNames
   const readFile = async (file) => {
     if (!file) return;
     setDocFile({ reading: true, filename: file.name });
-    try { setDocFile(await extractDocText(file)); } catch (err) { setDocFile({ error: err?.message || String(err), filename: file.name }); }
+    try { setDocFile(await extractKbText(file)); } catch (err) { setDocFile({ error: err?.message || String(err), filename: file.name }); }
   };
   const save = () => {
     const kind = stage === 'building' ? 'construction' : 'findings';

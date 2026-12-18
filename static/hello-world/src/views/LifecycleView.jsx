@@ -35,7 +35,7 @@ import { backlogGate } from '../utils/arexGate';
 import { groupFeatures, featureGate, featureNextStep, DEV_TYPES, DEV_TYPE_IDS, docTypeOf, docClosed } from '../utils/designFeatures';
 import ReportWorkspace5 from '../components/ReportWorkspace5';
 import DesignDocForm5 from '../components/DesignDocForm5';
-import { extractDocText, extractKbText, DOC_FILE_ACCEPT, KB_FILE_ACCEPT } from '../utils/docTextExtract';
+import { extractKbText, DOC_FILE_ACCEPT, KB_FILE_ACCEPT } from '../utils/docTextExtract';
 import { listPageAttachments, downloadAttachment, pageIdOfUrl, withTimeout } from '../utils/confluenceAttachments';
 
 /** v5.19.1: paperclip icon ("adjunto") drawn with the text colour, used by "Refinar con 📎". */
@@ -440,12 +440,12 @@ const DeliverableForm = ({ phase, initial, onCancel, onSave, saving, defaultTeam
         </div>}
         {isFindings && (
           <div style={{ gridColumn: '1 / -1' }}>
-            <label style={styles.label}>Archivo del documento (.docx, .pdf, .txt) — para cuando AREX no puede leerlo de Google Drive</label>
+            <label style={styles.label}>Archivo del documento (Word, Excel o PDF) — para cuando AREX no puede leerlo de Google Drive</label>
             <input type="file" accept={DOC_FILE_ACCEPT} onChange={async (e) => {
               const f = e.target.files?.[0];
               if (!f) { setDocFile(null); return; }
               setDocFile({ reading: true, filename: f.name });
-              try { setDocFile(await extractDocText(f)); } catch (err) { setDocFile({ error: err?.message || String(err), filename: f.name }); }
+              try { setDocFile(await extractKbText(f)); } catch (err) { setDocFile({ error: err?.message || String(err), filename: f.name }); }
             }} />
             <div style={styles.muted}>
               {docFile?.reading ? 'Leyendo archivo…'
@@ -649,7 +649,8 @@ const LifecycleView = ({ ctx }) => {
     if (!file) return;
     setUploadingDoc(d.id);
     try {
-      const { text, truncated, filename } = await extractDocText(file);
+      // v8.4.0: Excel (.xlsx / .csv) too, read row by row like the knowledge-base files.
+      const { text, truncated, filename } = await withTimeout(extractKbText(file), 90000, `Leer "${file?.name || 'archivo'}"`);
       const res = await invoke('saveArexDocFile', { docRef: docRefOf(initiative, d), text, filename });
       if (!res || res.error) throw new Error(res?.error || 'No se guardó el archivo.');
       addNotification({ type: 'success', title: `Documento cargado: ${filename}`, description: `${text.length.toLocaleString('es-MX')} caracteres de texto${truncated ? ' (se tomaron los primeros 200 mil)' : ''}. AREX lo usará en la siguiente ronda y verificará las evidencias contra él.` });
@@ -717,7 +718,7 @@ const LifecycleView = ({ ctx }) => {
   /** "Cargar archivo" button (a hidden file input behind a normal button). */
   const uploadButton = (initiative, d, info) => (
     <label className="tp5-btn tp5-btn--sm tp5-aibtn" style={{ cursor: uploadingDoc ? 'wait' : 'pointer' }} title="Carga el .docx o .pdf del documento: se extrae su texto en tu navegador (el archivo no se guarda) y AREX lo analiza verificando las evidencias">
-      {uploadingDoc === d.id ? 'Leyendo archivo…' : info ? 'Cargar nueva versión' : 'Cargar archivo (.docx / .pdf)'}
+      {uploadingDoc === d.id ? 'Leyendo archivo…' : info ? 'Cargar nueva versión' : 'Cargar archivo (Word, Excel o PDF)'}
       <input type="file" accept={DOC_FILE_ACCEPT} hidden disabled={!!uploadingDoc} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; uploadDocFile(initiative, d, f); }} />
     </label>
   );
@@ -742,7 +743,7 @@ const LifecycleView = ({ ctx }) => {
             {/* The menu stays open while the file dialog is open: removing the <input> before the
                 person picks a file would lose its "change" event. It closes once a file arrives. */}
             <label className="tp5-menu__item" role="menuitem" style={{ cursor: 'pointer' }}>
-              Subir archivo (.docx / .pdf)
+              Subir archivo (Word, Excel o PDF)
               <input type="file" accept={DOC_FILE_ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; setDocMenu(''); uploadDocFile(initiative, d, f); }} />
             </label>
             <button type="button" className="tp5-menu__item" role="menuitem" onClick={() => { setDocMenu(''); loadAttachment(initiative, d, null); }}>Usar adjunto de la página de Confluence</button>

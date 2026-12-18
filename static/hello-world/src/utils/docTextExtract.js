@@ -8,7 +8,8 @@
  *   - .txt / .md → as is
  * Both libraries are loaded only when a file is chosen (they do not weigh on the app's start).
  */
-export const DOC_FILE_ACCEPT = '.docx,.pdf,.txt,.md';
+// v8.4.0: Excel too (read with extractKbText, which sends spreadsheets row by row).
+export const DOC_FILE_ACCEPT = '.docx,.pdf,.xlsx,.csv,.txt,.md';
 export const MAX_DOC_FILE_BYTES = 15 * 1024 * 1024;
 export const MAX_DOC_TEXT_CHARS = 200000;
 
@@ -38,7 +39,7 @@ export async function extractDocText(file) {
   } else if (name.endsWith('.txt') || name.endsWith('.md')) {
     text = await file.text();
   } else {
-    throw new Error('Formato no soportado: usa .docx, .pdf, .txt o .md (un .doc antiguo se guarda como .docx).');
+    throw new Error('Formato no soportado: usa Word (.docx), Excel (.xlsx o .csv), PDF o texto. Un .doc antiguo se guarda como .docx.');
   }
   text = text.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   if (!text) throw new Error('No se encontró texto en el archivo (si es un PDF escaneado, no tiene texto que leer).');
