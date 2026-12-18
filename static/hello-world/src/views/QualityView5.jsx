@@ -83,10 +83,10 @@ function LineChart({ height = 260, lines, xLabels, yTicks, todayX, endLabels, ar
 }
 
 export default function QualityView5({ ctx, d }) {
-  const { testPlans, reportSelectedPlans, setReportSelectedPlans, reportSelectedCycles, setReportSelectedCycles, reportSelectedVersions,
-    setReportSelectedVersions, dashboardSubView, setDashboardSubView, selectedProjectId, projectConfig, setProjectConfig, isAdmin,
-    findTc, folderPaths, setSelectedBug, addNotification, testCycles } = ctx;
-  const { scopeCycles, allPlanCycles, cycleBugs: cycleBugsAll, firstPassRuns, availableVersions, cachedBugBusinessHours,
+  const { testPlans, reportSelectedPlans, setReportSelectedPlans, reportSelectedCycles, setReportSelectedCycles,
+    dashboardSubView, setDashboardSubView, selectedProjectId, projectConfig, setProjectConfig, isAdmin,
+    findTc, folderPaths, setSelectedBug, addNotification, testCycles, isCycleInPlan } = ctx;
+  const { scopeCycles, allPlanCycles, cycleBugs: cycleBugsAll, firstPassRuns, cachedBugBusinessHours,
     handleOpenExecutiveReportModal, handleSaveSnapshot, handlePrintPdf, modals } = d;
 
   // v5.3.0 — environment incidents (Reportar bug › "Incidente de ambiente") of the cycles in scope.
@@ -131,6 +131,9 @@ export default function QualityView5({ ctx, d }) {
   const [scopeAll, setScopeAll] = useState(false); // "Todo el proyecto" (admins)
   const [cyclesOpen, setCyclesOpen] = useState(false);
   const [cycleQuery, setCycleQuery] = useState(''); // v5.5.5: search inside the cycle picker
+  // v8.11.0: the plan filter takes one or more plans, with the same kind of picker as the cycles.
+  const [plansOpen, setPlansOpen] = useState(false);
+  const [planQuery, setPlanQuery] = useState('');
   const [sevFilter, setSevFilter] = useState('ALL');
   const [groupFilter, setGroupFilter] = useState('ALL');
   const [downtime, setDowntime] = useState([]);
@@ -172,7 +175,23 @@ export default function QualityView5({ ctx, d }) {
   const toggleKpi = (id) => savePref('qualityKpis', visibleKpis.includes(id) ? visibleKpis.filter(x => x !== id) : [...visibleKpis, id]);
 
   // ── Shared figures ──
-  const plan = testPlans.find(p => String(p.id) === String(reportSelectedPlans?.[0])) || null;
+  // `plan` is the ONE selected plan (its dates drive the progress curve). With several plans,
+  // or none, there is no single plan: the window spans the selected cycles' own dates.
+  const selectedPlanIds = (reportSelectedPlans || []).map(String);
+  const plan = selectedPlanIds.length === 1 ? (testPlans.find(p => String(p.id) === selectedPlanIds[0]) || null) : null;
+  const planLabel = selectedPlanIds.length === 0 ? 'Todos los planes'
+    : plan ? plan.summary : `${selectedPlanIds.length} planes`;
+  // Which plan a cycle belongs to (for the label in the cycle picker when several plans show).
+  const planOfCycle = (c) => testPlans.find(p => (isCycleInPlan ? isCycleInPlan(c, p.id) : false) || String(p.id) === String(c.planId)) || null;
+  // Changing the plans keeps only the selected cycles that still belong to one of them.
+  const setPlans = (ids) => {
+    setReportSelectedPlans(ids);
+    if (!ids.length) return;
+    setReportSelectedCycles(prev => prev.filter(cid => {
+      const c = (testCycles || []).find(x => String(x.id) === String(cid));
+      return c && ids.some(pid => (isCycleInPlan ? isCycleInPlan(c, pid) : false) || String(pid) === String(c.planId));
+    }));
+  };
   // Without a plan (or plan dates), the window spans the selected cycles' own dates.
   const planSchedule = useMemo(() => {
     if (plan?.schedule?.startDate && plan?.schedule?.endDate) return plan.schedule;
@@ -226,7 +245,7 @@ export default function QualityView5({ ctx, d }) {
     [cycleBugs, sevFilter, MTTR_GROUPS]);
   const scopeLabel = reportSelectedCycles.length
     ? `${reportSelectedCycles.length} ciclo${reportSelectedCycles.length === 1 ? '' : 's'} seleccionado${reportSelectedCycles.length === 1 ? '' : 's'}`
-    : `${allPlanCycles.length} ciclos del plan`;
+    : `${allPlanCycles.length} ciclos${selectedPlanIds.length === 1 ? ' del plan' : ''}`;
   const defects = useMemo(() => defectMetrics({ bugs: bugsForTab, totalCases: execs.length, slaHoursOf, hoursOf: cachedBugBusinessHours }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [bugsForTab, execs.length]);
@@ -265,7 +284,7 @@ export default function QualityView5({ ctx, d }) {
   };
   const exportKpisPdf = () => {
     const esc = (v) => String(v ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-    const html = `<h1>KPIs de calidad · ${esc(plan?.summary || 'Todos los planes')}</h1><table border="1" cellpadding="6" cellspacing="0"><tr><th>KPI</th><th>Meta</th><th>Actual</th><th>Estado</th><th>Responsable</th><th>Frecuencia</th></tr>${kpiRows.map(k => `<tr><td>${esc(k.id)} ${esc(k.name)}</td><td>${esc(k.goal)}</td><td>${esc(kv[k.id].value)}</td><td>${esc(STATE[kv[k.id].s][0])}</td><td>${esc(k.owner)}</td><td>${esc(k.freq)}</td></tr>`).join('')}</table>`;
+    const html = `<h1>KPIs de calidad · ${esc(planLabel)}</h1><table border="1" cellpadding="6" cellspacing="0"><tr><th>KPI</th><th>Meta</th><th>Actual</th><th>Estado</th><th>Responsable</th><th>Frecuencia</th></tr>${kpiRows.map(k => `<tr><td>${esc(k.id)} ${esc(k.name)}</td><td>${esc(k.goal)}</td><td>${esc(kv[k.id].value)}</td><td>${esc(STATE[kv[k.id].s][0])}</td><td>${esc(k.owner)}</td><td>${esc(k.freq)}</td></tr>`).join('')}</table>`;
     handlePrintPdf(html, 'KPIs de calidad');
   };
 
@@ -277,7 +296,7 @@ export default function QualityView5({ ctx, d }) {
     <header className="tp5-qhead">
       <div className="tp5-qhead__row">
         <div>
-          <span className="tp5-eyebrow">Calidad · {plan ? plan.summary : 'Todos los planes'}</span>
+          <span className="tp5-eyebrow">Calidad · {planLabel}</span>
           <h1 className="tp5-pagehead__title">Tablero de calidad</h1>
         </div>
         <div className="tp5-pagehead__actions">
@@ -295,14 +314,38 @@ export default function QualityView5({ ctx, d }) {
           ))}
         </div>
         <div className="tp5-toolbar" style={{ marginLeft: 'auto' }}>
-          <select className="tp5-select" aria-label="Plan" value={reportSelectedPlans?.[0] || ''} onChange={e => { setReportSelectedPlans(e.target.value ? [e.target.value] : []); setReportSelectedCycles([]); }}>
-            <option value="">Todos los planes</option>
-            {testPlans.map(p => <option key={p.id} value={p.id}>{p.summary}</option>)}
-          </select>
+          {/* v8.11.0: one or more plans (checkboxes), like the cycle picker next to it. */}
+          <span className="tp5-menu">
+            <button type="button" className="tp5-select tp5-select--btn" aria-label="Planes" aria-expanded={plansOpen} onClick={() => { setPlansOpen(o => !o); setCyclesOpen(false); }}>
+              {planLabel} ▾
+            </button>
+            {plansOpen && (() => {
+              const q = planQuery.trim().toLowerCase();
+              const shown = testPlans.filter(p => !q || `${p.summary || ''} ${p.key || ''}`.toLowerCase().includes(q));
+              return (
+                <div className="tp5-menu__panel tp5-cfg tp5-cyclepick" onKeyDown={e => { if (e.key === 'Escape') setPlansOpen(false); }}>
+                  <input type="search" className="tp5-input" autoFocus placeholder="Buscar plan…" aria-label="Buscar plan" value={planQuery} onChange={e => setPlanQuery(e.target.value)} />
+                  <div className="tp5-cyclepick__actions">
+                    <button type="button" className="tp5-link" onClick={() => setPlans([])}>Todos los planes</button>
+                    <button type="button" className="tp5-link" onClick={() => setPlansOpen(false)}>Listo</button>
+                  </div>
+                  <div className="tp5-cyclepick__list">
+                    {shown.map(p => (
+                      <label key={p.id} className="tp5-radio tp5-cyclepick__item"><input type="checkbox" checked={selectedPlanIds.includes(String(p.id))}
+                        onChange={e => setPlans(e.target.checked ? [...selectedPlanIds, String(p.id)] : selectedPlanIds.filter(x => x !== String(p.id)))} />
+                        <span className="tp5-ellipsis" title={p.summary}>{p.summary || p.key}</span>
+                      </label>
+                    ))}
+                    {shown.length === 0 && <span className="tp5-subtle tp5-small">Ningún plan coincide.</span>}
+                  </div>
+                </div>
+              );
+            })()}
+          </span>
           {(tab === 'runs' || tab === 'bugs') && (
             <span className="tp5-menu">
-              <button type="button" className="tp5-select tp5-select--btn" aria-expanded={cyclesOpen} onClick={() => setCyclesOpen(o => !o)}>
-                {reportSelectedCycles.length ? `${reportSelectedCycles.length} ciclo${reportSelectedCycles.length === 1 ? '' : 's'}` : `${allPlanCycles.length} ciclos`} ▾
+              <button type="button" className="tp5-select tp5-select--btn" aria-expanded={cyclesOpen} onClick={() => { setCyclesOpen(o => !o); setPlansOpen(false); }}>
+                {reportSelectedCycles.length ? `${reportSelectedCycles.length} ciclo${reportSelectedCycles.length === 1 ? '' : 's'}` : `${allPlanCycles.length} ciclo${allPlanCycles.length === 1 ? '' : 's'}`} ▾
               </button>
               {/* v5.5.5: the picker scrolls (a project with many cycles used to push the older
                   ones, often the CLOSED ones, below the visible area), has a search box, and lists
@@ -319,6 +362,8 @@ export default function QualityView5({ ctx, d }) {
                     <label key={c.id} className="tp5-radio tp5-cyclepick__item"><input type="checkbox" checked={reportSelectedCycles.map(String).includes(String(c.id))}
                       onChange={e => setReportSelectedCycles(prev => (e.target.checked ? [...prev, c.id] : prev.filter(x => String(x) !== String(c.id))))} />
                       <span className="tp5-ellipsis" title={c.summary}>{c.summary || c.key}</span>
+                      {/* With several plans (or all) say which plan the cycle belongs to. */}
+                      {selectedPlanIds.length !== 1 && planOfCycle(c) && <span className="tp5-subtle tp5-small tp5-ellipsis" style={{ maxWidth: 110 }} title={planOfCycle(c).summary}>{planOfCycle(c).summary}</span>}
                       {r && <span className={`tp5-loz tp5-loz--${r.tone}`} title={r.label}>{r.short}</span>}
                     </label>
                   );
@@ -327,7 +372,7 @@ export default function QualityView5({ ctx, d }) {
                   <div className="tp5-menu__panel tp5-cfg tp5-cyclepick" onKeyDown={e => { if (e.key === 'Escape') setCyclesOpen(false); }}>
                     <input type="search" className="tp5-input" autoFocus placeholder="Buscar ciclo…" aria-label="Buscar ciclo" value={cycleQuery} onChange={e => setCycleQuery(e.target.value)} />
                     <div className="tp5-cyclepick__actions">
-                      <button type="button" className="tp5-link" onClick={() => setReportSelectedCycles([])}>Todos los ciclos del plan</button>
+                      <button type="button" className="tp5-link" onClick={() => setReportSelectedCycles([])}>{selectedPlanIds.length === 1 ? 'Todos los ciclos del plan' : 'Todos los ciclos'}</button>
                       <button type="button" className="tp5-link" onClick={() => setCyclesOpen(false)}>Listo</button>
                     </div>
                     <div className="tp5-cyclepick__list">
@@ -341,12 +386,7 @@ export default function QualityView5({ ctx, d }) {
               })()}
             </span>
           )}
-          {tab === 'runs' && (
-            <select className="tp5-select" aria-label="Versión" value={reportSelectedVersions?.[0] || ''} onChange={e => setReportSelectedVersions(e.target.value ? [e.target.value] : [])}>
-              <option value="">Todas las versiones</option>
-              {(availableVersions || []).map(v => <option key={v} value={v}>{v}</option>)}
-            </select>
-          )}
+          {/* v8.11.0: the Versión filter was removed (it did not filter reliably); plans and cycles define the scope. */}
           {tab === 'bugs' && (
             <select className="tp5-select" aria-label="Severidad" value={sevFilter} onChange={e => setSevFilter(e.target.value)}>
               <option value="ALL">Todas las severidades</option>
