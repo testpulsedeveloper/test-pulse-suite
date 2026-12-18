@@ -5,6 +5,7 @@
  */
 import { extractVersions, bugMatchesCycle } from '../utils/bugCycleMatch';
 import { scopeEnvironmentText } from '../utils/cycleEnvironment';
+import { hasUatUnderWay, reportVerdict } from '../utils/reportVerdict';
 import { planNamesText } from '../utils/planNames';
 import { executiveSemaforo } from '../utils/executiveSemaforo';
 import React from 'react';
@@ -1348,17 +1349,12 @@ export default function ReportsView({ ctx }) {
       }
 
       // Verdict Text
-      let verdictText = '';
-      const numSuccess = Number(successRate);
-      if (numSuccess >= 90 && openCycleBugs === 0 && openListedBlockersCount === 0) {
-        verdictText = '🟢 <strong>Estado Favorable (Aprobado):</strong> La suite de pruebas presenta una alta tasa de éxito y no se registran defectos bloqueantes abiertos en el ciclo ni en el plan. El avance se encuentra en condiciones óptimas para pase a producción o liberación.';
-      } else if (openListedBlockersCount > 0) {
-        verdictText = `🔴 <strong>Estado Crítico (Defectos Bloqueantes Activos):</strong> Se detectaron <strong>${openListedBlockersCount} defecto(s) bloqueante(s) abiertos</strong> en el ciclo que impiden la liberación segura. La tasa de éxito actual es del ${successRate}%.`;
-      } else if (numSuccess >= 75) {
-        verdictText = `🟡 <strong>Estado con Observaciones (Riesgo Moderado):</strong> Se alcanzó una tasa de éxito del ${successRate}%, con ${openCycleBugs} defecto(s) abierto(s) en el ciclo que requieren seguimiento antes del cierre final.`;
-      } else {
-        verdictText = `🔴 <strong>Estado Crítico (Riesgo Alto):</strong> La tasa de éxito actual es del ${successRate}% con ${openCycleBugs} defecto(s) abierto(s) y ${failed} caso(s) fallido(s). Se recomienda estabilizar las incidencias reportadas antes de autorizar la liberación.`;
-      }
+      // v8.15.0: a position about releasing only with a UAT cycle under way (utils/reportVerdict.js).
+      const uatUnderWay = hasUatUnderWay(filteredCycles);
+      const { verdict: verdictText, closing: closingText, finalStep: finalStepText } = reportVerdict({
+        uat: uatUnderWay, successRate, evaluated: evaluados, total: allTotal, failed, notRun,
+        openBugs: openCycleBugs, openBlockers: openListedBlockersCount
+      });
 
       const htmlTemplate = `
         <div class="tp-er-root" style="max-width: 780px; margin: 0 auto; background-color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #172B4D; border: 1px solid #E2E8F0; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0, 45, 98, 0.08);">
@@ -1505,10 +1501,10 @@ export default function ReportsView({ ctx }) {
                     </div>
                   </td>
                   <td width="34%" class="tp-er-activity-col-last" style="vertical-align: top; border-left: 1px solid #E2E8F0; padding-left: 12px;">
-                    <div class="tp-er-activity-col-title tp-er-c-blue" style="font-weight: 700; color: #0C66E4; margin-bottom: 4px;">🎯 Estabilidad & Cierre</div>
+                    <div class="tp-er-activity-col-title tp-er-c-blue" style="font-weight: 700; color: #0C66E4; margin-bottom: 4px;">🎯 ${uatUnderWay ? 'Estabilidad & Cierre' : 'Pendientes'}</div>
                     <div class="tp-er-activity-col-text" style="color: #44546F; font-size: 11.5px;">
                       ${notRun > 0 ? `• Restan <strong>${notRun}</strong> caso(s) por ejecutar.<br/>` : `• <strong>100% de los casos</strong> evaluados en el ciclo.<br/>`}
-                      ${openListedBlockersCount > 0 ? `• ⛔ <strong>${openListedBlockersCount} Bloqueante(s) Abierto(s)</strong> impiden liberación.` : (openCycleBugs === 0 ? `• 🟢 Sin defectos bloqueantes ni abiertos que impidan liberación.` : `• ⚠️ Requiere seguimiento de defectos antes de liberar.`)}
+                      ${closingText}
                     </div>
                   </td>
                 </tr>
@@ -1619,9 +1615,9 @@ export default function ReportsView({ ctx }) {
               </p>
               <ul class="tp-er-verdict-ul" style="margin: 0; padding-left: 18px; font-size: 12px; color: #44546F; line-height: 1.6;">
                 ${openListedBlockersCount > 0 ? `<li>⛔ <strong>Prioridad Crítica:</strong> Resolver de inmediato los <strong>${openListedBlockersCount}</strong> defecto(s) bloqueante(s) abiertos del listado de defectos.</li>` : ''}
-                <li>Priorizar la atención y resolución de los <strong>${openCycleBugs}</strong> defectos abiertos en el ciclo con el equipo de desarrollo.</li>
-                <li>Realizar re-test de casos fallidos tras el despliegue del siguiente build o corrección.</li>
-                ${notRun > 0 ? `<li>Completar la ejecución de los <strong>${notRun}</strong> casos pendientes para alcanzar la cobertura total.</li>` : '<li>Cierre formal y firma del ciclo de pruebas tras verificación de criterios de aceptación.</li>'}
+                ${openCycleBugs > 0 ? `<li>Priorizar la atención y resolución de los <strong>${openCycleBugs}</strong> defectos abiertos en el ciclo con el equipo de desarrollo.</li>` : ''}
+                ${failed > 0 ? '<li>Realizar re-test de casos fallidos tras el despliegue del siguiente build o corrección.</li>' : ''}
+                <li>${finalStepText}</li>
               </ul>
             </div>
 
@@ -2159,7 +2155,7 @@ export default function ReportsView({ ctx }) {
                       resize: 'vertical',
                       boxSizing: 'border-box'
                     }}
-                    placeholder="Ej. Se concluyeron las pruebas de regresión en QA con 95% de éxito. El bloqueo en pagos fue solventado y verificado en build #104. Listo para liberación."
+                    placeholder="Ej. Se concluyeron las pruebas de regresión en QA con 95% de éxito. El bloqueo en pagos fue solventado y verificado en build #104."
                   />
                 </div>
               </div>
