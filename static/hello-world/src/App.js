@@ -34,7 +34,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.6.0'}`;
+const APP_VERSION = `v${packageJson.version || '8.6.1'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -5960,7 +5960,7 @@ Then el sistema valida la identidad.
             addNotification({
               type: 'success',
               title: item.kind === 'cases' ? `AREX 5.0 propuso ${item.count || ''} casos para ${key}` : item.kind === 'bug' ? `AREX 5.0 preparó el borrador de bug de ${key}` : item.kind === 'backlog' ? 'AREX 5.0 propuso el backlog del documento' : item.kind === 'static' ? `AREX 5.0 terminó el análisis estático de ${key}` : item.kind === 'docreview' ? `AREX 5.0 terminó la ${String(item.summary || 'ronda').toLowerCase()}` : item.kind === 'stories' ? `AREX 5.0 propuso ${item.count || ''} historias para ${key}` : `AREX 5.0 dejó una sugerencia para ${key}`,
-              description: item.kind === 'cases' ? 'Ábrela con "Ver casos propuestos" para elegir cuáles crear y la carpeta.' : item.kind === 'backlog' ? 'Ábrela en Ciclo de vida › 02 Diseñar con "Ver backlog propuesto".' : item.kind === 'static' ? `${item.count || 0} hallazgo(s). Ábrelo con "Ver análisis estático" en Ciclo de vida › 03 Construir.` : item.kind === 'docreview' ? `${item.count || 0} hallazgo(s) abiertos. Ábrela con "Ver rondas" en Ciclo de vida › 02 Diseñar.` : item.kind === 'stories' ? 'Ábrela con "Ver historias propuestas" en Ciclo de vida › 03 Construir.' : 'Ábrela con "Revisar sugerencia" para decidir si se aplica.'
+              description: item.kind === 'cases' ? 'Ábrela con "Ver casos propuestos" para elegir cuáles crear y la carpeta.' : item.kind === 'backlog' ? 'Aún no está en Jira: ábrela en Ciclo de vida › 02 Diseñar con «Ver épica propuesta» (en su funcionalidad), elige qué crear y pulsa «Crear». Entonces aparece en 03 Construir.' : item.kind === 'static' ? `${item.count || 0} hallazgo(s). Ábrelo con "Ver análisis estático" en Ciclo de vida › 03 Construir.` : item.kind === 'docreview' ? `${item.count || 0} hallazgo(s) abiertos. Ábrela con "Ver rondas" en Ciclo de vida › 02 Diseñar.` : item.kind === 'stories' ? 'Ábrela con "Ver historias propuestas" en Ciclo de vida › 03 Construir.' : 'Ábrela con "Revisar sugerencia" para decidir si se aplica.'
             });
             return;
           }

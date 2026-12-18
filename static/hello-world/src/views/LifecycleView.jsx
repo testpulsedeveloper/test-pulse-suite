@@ -625,7 +625,9 @@ const LifecycleView = ({ ctx }) => {
       const rounds = {};
       for (const ini of initiatives) {
         const list = ini?.phases?.design?.deliverables || [];
-        const ids = list.filter(d => (d.kind === 'findings' && d.sourceUrl) || (d.kind === 'construction' && d.docState === 'reviewed')).map(d => d.id);
+        // v8.6.1: every reviewed document, also one with only a LOADED file (no link). Before, those
+        // were skipped, so the epic AREX proposed from them never showed "Ver épica propuesta".
+        const ids = list.filter(d => d.kind === 'findings' || (d.kind === 'construction' && d.docState === 'reviewed')).map(d => d.id);
         // Documents in construction AND existing reviewed documents with a source link (v5.11.1).
         // Documents in construction AND reviewed documents (rounds and/or an uploaded file, v5.13.0).
         const building = list.filter(d => d.kind === 'construction' || d.kind === 'findings').map(d => d.id);

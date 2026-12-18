@@ -835,7 +835,7 @@ export async function arexSaveBacklog(payload, context) {
   const count = check.proposal.type === 'epic' ? 1 + check.proposal.stories.length : 1;
   await addPending(projectId, { issueKey: `DOC-${String(doc.deliverableId).toUpperCase()}`, kind: 'backlog', docRef: String(payload.docRef).trim(), summary: `Backlog de "${doc.deliverable.name}"`, count, createdAt: value.createdAt });
   console.log(`[arex] backlog saved doc=${doc.deliverableId} type=${check.proposal.type} items=${count}`);
-  return { ok: true, message: `Propuesta guardada (${check.proposal.type === 'epic' ? `1 épica y ${check.proposal.stories.length} historias` : '1 historia'}). La persona la revisa y crea en Test Pulse › Ciclo de vida › 02 Diseñar ("Ver backlog propuesto"); se crea como borrador en el mismo proyecto.` };
+  return { ok: true, message: `Propuesta guardada (${check.proposal.type === 'epic' ? `1 épica y ${check.proposal.stories.length} historias` : '1 historia'}). Todavía no está en Jira: la persona la revisa y la crea en Test Pulse › Ciclo de vida › 02 Diseñar, con "Ver épica propuesta" en su funcionalidad (o "Ver backlog propuesto" en la fila del documento); se crea como borrador en el mismo proyecto y entonces aparece en 03 Construir.` };
 }
 
 // ───────────── v5.10.0: knowledge base + static review ─────────────
