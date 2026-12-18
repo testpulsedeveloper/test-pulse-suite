@@ -1,6 +1,7 @@
 import { evidenceErrors } from './utils/evidenceRule'; // v7.10.0: evidence required for a final result
 import React, { useEffect, useState, useRef, useMemo, useCallback, useDeferredValue, Suspense } from 'react';
 import { view, router, requestJira } from '@forge/bridge';
+import { bugShareUrl, bugLinkPath, parseDeepLink } from './utils/deepLink';
 import { CreateIssueModal } from '@forge/jira-bridge';
 import Spinner from '@atlaskit/spinner';
 import './index.css';
@@ -35,7 +36,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.9.0'}`;
+const APP_VERSION = `v${packageJson.version || '8.10.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -418,6 +419,7 @@ function App() {
     }
   }, [selectedBug?.key, selectedBug?.id]);
 
+
   // Traceability Item (Epic / Story) Details Modal State (Lazy Loading)
   const [selectedTraceabilityItem, setSelectedTraceabilityItem] = useState(null);
   const [selectedTraceabilityDetails, setSelectedTraceabilityDetails] = useState(null);
@@ -629,6 +631,69 @@ function App() {
 
   // Notifications
   const { addNotification } = useNotification();
+
+  // ── v8.10.0: links that open a defect INSIDE Test Pulse ─────────────────────────────────
+  // Forge gives this page its own address space ({site}/jira/apps/{app}/{env}/<path>), read
+  // and written with view.createHistory(). A defect link is /proyecto/{KEY}/defecto/{BUG-KEY}
+  // (utils/deepLink.js). On start we read it once; when the projects are known we switch to
+  // that project (global page), open Calidad and the defect's panel. While a defect panel is
+  // open its link is also in the browser's address bar, so it can be copied from there too.
+  const appHistoryRef = useRef(null);
+  const [pendingDeepLink, setPendingDeepLink] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const h = await view.createHistory();
+        if (!alive) return;
+        appHistoryRef.current = h;
+        const link = parseDeepLink(h.location?.pathname);
+        if (link) setPendingDeepLink(link);
+      } catch (e) { /* module without its own URL (e.g. a panel): links simply are not used */ }
+    })();
+    return () => { alive = false; };
+  }, []);
+  useEffect(() => {
+    if (!pendingDeepLink) return;
+    // Wait for the real project list (not the error / empty placeholders).
+    const realProjects = (projects || []).filter(p => p && p.key && p.id !== 'error' && p.id !== 'none');
+    if (!realProjects.length || !selectedProjectId) return;
+    const target = realProjects.find(p => String(p.key).toUpperCase() === pendingDeepLink.projectKey);
+    if (target && isGlobal && String(target.id) !== String(selectedProjectId)) {
+      switchProject(String(target.id)); // this effect runs again once the project changed
+      return;
+    }
+    setActiveTab('reports');
+    setSelectedBug({ key: pendingDeepLink.bugKey });
+    setPendingDeepLink(null);
+  }, [pendingDeepLink, projects, selectedProjectId, isGlobal]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Address bar follows the open defect: its link while open, back to the app's start when closed.
+  const selectedProjectKey = (projects || []).find(p => String(p.id) === String(selectedProjectId))?.key || '';
+  useEffect(() => {
+    const h = appHistoryRef.current;
+    if (!h || pendingDeepLink) return;
+    const path = selectedBug?.key ? bugLinkPath(selectedProjectKey, selectedBug.key) : null;
+    const current = h.location?.pathname || '/';
+    try {
+      if (path && current !== path) h.replace(path);
+      else if (!path && parseDeepLink(current)) h.replace('/');
+    } catch (e) { /* the address bar is a convenience; never block the panel */ }
+  }, [selectedBug?.key, selectedProjectKey, pendingDeepLink]);
+  /** Copies the Test Pulse link of a defect (always the global page, same for everyone). */
+  const copyBugLink = async (bugKey) => {
+    const url = bugShareUrl(context, selectedProjectKey, bugKey);
+    if (!url) {
+      addNotification({ type: 'error', title: 'No se pudo armar el enlace', description: 'Abre Test Pulse desde su página en Jira e inténtalo de nuevo.' });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      addNotification({ type: 'success', title: 'Enlace copiado', description: `Abre ${bugKey} dentro de Test Pulse.` });
+    } catch (e) {
+      // Some browsers block the clipboard inside Jira's frame: show the link so it can be copied by hand.
+      addNotification({ type: 'info', title: 'Copia este enlace', description: url });
+    }
+  };
 
   // Modal state (replaces alert/confirm/prompt)
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, title: '', message: '', onConfirm: null, danger: false, confirmLabel: 'Confirmar' });
@@ -961,6 +1026,19 @@ function App() {
       console.warn("fetchLinkedRequirements error:", e);
     }
   };
+
+  // Changes the project of the global page (the selector and, since v8.10.0, a defect link).
+  // A function declaration so the deep-link effect above can call it.
+  function switchProject(newPid) {
+    perCycleCacheRef.current = {};
+    perCycleDeletedRef.current = {};
+    setCycleTests([]);
+    setSelectedCycle(null);
+    setSelectedProjectId(newPid);
+    setTestCases([]);
+    setIsFetchingTests(true);
+    loadData(newPid);
+  }
 
   const loadData = async (currentProjectId = selectedProjectId) => {
     setLoading(true);
@@ -1898,17 +1976,7 @@ Then el sistema valida la identidad.
             <span style={{ color: 'var(--text-secondary)', fontSize: '1.1rem' }}>/</span>
             <select 
               value={selectedProjectId || ''} 
-              onChange={(e) => {
-                const newPid = e.target.value;
-                perCycleCacheRef.current = {};
-                perCycleDeletedRef.current = {};
-                setCycleTests([]);
-                setSelectedCycle(null);
-                setSelectedProjectId(newPid);
-                setTestCases([]);
-                setIsFetchingTests(true);
-                loadData(newPid);
-              }}
+              onChange={(e) => switchProject(e.target.value)}
               style={{
                 padding: '0.25rem 0.5rem', 
                 borderRadius: '4px', 
@@ -6722,7 +6790,7 @@ Then el sistema valida la identidad.
     if (!selectedBug) return null;
     return (
       <Suspense fallback={null}>
-        <BugSlidePanel ctx={{ addNotification, bugAddingVersion, bugAssigneeOpen, bugAssigneeQuery, bugAssigneeResults, bugAssigneeSearching, bugCommentFiles, bugCommentText, bugCustomVersionInput, bugEditingEnv, bugEnvDraft, bugSavingField, bugSubmittingComment, bugUploadingStandalone, formatFileSize, handlePreviewEvidence, inlineAttachmentUrls, selectedBug, selectedBugDetails, selectedBugLoading, selectedProjectId, setBugAddingVersion, setBugAssigneeOpen, setBugAssigneeQuery, setBugAssigneeResults, setBugAssigneeSearching, setBugCommentFiles, setBugCommentText, setBugCustomVersionInput, setBugEditingEnv, setBugEnvDraft, setBugSavingField, setBugSubmittingComment, setBugUploadingStandalone, setReportData, setSelectedBug, setSelectedBugDetails, setUnlinkedBugs }} />
+        <BugSlidePanel ctx={{ addNotification, copyBugLink, bugAddingVersion, bugAssigneeOpen, bugAssigneeQuery, bugAssigneeResults, bugAssigneeSearching, bugCommentFiles, bugCommentText, bugCustomVersionInput, bugEditingEnv, bugEnvDraft, bugSavingField, bugSubmittingComment, bugUploadingStandalone, formatFileSize, handlePreviewEvidence, inlineAttachmentUrls, selectedBug, selectedBugDetails, selectedBugLoading, selectedProjectId, setBugAddingVersion, setBugAssigneeOpen, setBugAssigneeQuery, setBugAssigneeResults, setBugAssigneeSearching, setBugCommentFiles, setBugCommentText, setBugCustomVersionInput, setBugEditingEnv, setBugEnvDraft, setBugSavingField, setBugSubmittingComment, setBugUploadingStandalone, setReportData, setSelectedBug, setSelectedBugDetails, setUnlinkedBugs }} />
       </Suspense>
     );
   };

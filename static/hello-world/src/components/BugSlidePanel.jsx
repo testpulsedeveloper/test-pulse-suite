@@ -1796,6 +1796,17 @@ export default function BugSlidePanel({ ctx }) {
               >
                 Cerrar
               </button>
+              {/* v8.10.0: link that opens this defect INSIDE Test Pulse (not the Jira issue). */}
+              {ctx.copyBugLink && (
+                <button
+                  className="btn-secondary"
+                  onClick={() => ctx.copyBugLink(bugKey)}
+                  title="Copia un enlace que abre este defecto dentro de Test Pulse"
+                  style={{ fontSize: '0.82rem', padding: '0.4rem 0.8rem' }}
+                >
+                  Copiar enlace
+                </button>
+              )}
               <button 
                 className="btn-primary"
                 onClick={() => router.open('/browse/' + bugKey)}
