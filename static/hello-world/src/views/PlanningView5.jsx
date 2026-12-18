@@ -267,9 +267,16 @@ export default function PlanningView5({ ctx, d }) {
     if (calSnapshot) { setPlanScheduleForm(calSnapshot.plan); setCycleScheduleForm(calSnapshot.cycle); }
     setCal(null);
   };
+  // v8.11.1: "Guardar" saves BOTH tabs (Plan and Ciclo) when they changed. Before, it saved only
+  // the tab on screen: choosing the cycle's environment in "2 · Ciclo" and pressing Guardar from
+  // "1 · Plan" lost it — Planeación kept showing it (unsaved form) while Ejecución read the saved
+  // value (QA). A tab that did not change is not written again (no extra Jira calls).
   const saveCal = async () => {
-    if (cal === 'plan') await handleSavePlanSchedule();
-    else await handleSaveCycleSchedule();
+    const changed = (a, b) => JSON.stringify(a || {}) !== JSON.stringify(b || {});
+    const planChanged = !calSnapshot || changed(calSnapshot.plan, planScheduleForm);
+    const cycleChanged = !calSnapshot || changed(calSnapshot.cycle, cycleScheduleForm);
+    if (currentPlan && (planChanged || (cal === 'plan' && !cycleChanged))) await handleSavePlanSchedule();
+    if (selectedCycle && (cycleChanged || (cal === 'cycle' && !planChanged))) await handleSaveCycleSchedule();
     setCal(null);
   };
 
