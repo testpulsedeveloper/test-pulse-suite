@@ -36,7 +36,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.13.1'}`;
+const APP_VERSION = `v${packageJson.version || '8.14.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -279,6 +279,11 @@ function App() {
   // v8.13.0: the "bloqueantes de la relación general del plan" table of the executive report is
   // hidden by default (only the defects list stays); a checkbox in the report shows it. Kept in
   // this browser.
+  // v8.14.0: same for "Cobertura Funcional por Módulo / Funcionalidad" (optional, off by default).
+  const [executiveReportShowCoverage, setExecutiveReportShowCoverage] = useState(() => {
+    try { return localStorage.getItem('tp_er_show_coverage') === '1'; } catch (e) { return false; }
+  });
+  useEffect(() => { try { localStorage.setItem('tp_er_show_coverage', executiveReportShowCoverage ? '1' : '0'); } catch (e) { /* private mode */ } }, [executiveReportShowCoverage]);
   const [executiveReportShowBlockers, setExecutiveReportShowBlockers] = useState(() => {
     try { return localStorage.getItem('tp_er_show_blockers') === '1'; } catch (e) { return false; }
   });
@@ -6827,7 +6832,7 @@ Then el sistema valida la identidad.
 
   const renderReportsTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando métricas y tableros de Reports..." />}>
-      <ReportsView ctx={{ isAdmin, setProjectConfig, addNotification, context, dashboardSubView, executiveReportShowBlockers, setExecutiveReportShowBlockers, executiveReportBuild, executiveReportContainerRef, executiveReportModalOpen, executiveReportNotes, executiveReportSubject, findTc, folderPaths, getExecVal, isCycleInPlan, isHydratingReport, loadReportData, perCycleCacheRef, projectConfig, projects, reportData, reportLoading, reportSelectedCycles, reportSelectedPlans, reportSelectedVersions, selectedProjectId, setDashboardSubView, setExecutiveReportBuild, setExecutiveReportModalOpen, setExecutiveReportNotes, setExecutiveReportSubject, setReportSelectedCycles, setReportSelectedPlans, setSelectedBug, testCases, testCycles, testPlans, unlinkedBugs }} />
+      <ReportsView ctx={{ isAdmin, setProjectConfig, addNotification, context, dashboardSubView, executiveReportShowBlockers, setExecutiveReportShowBlockers, executiveReportShowCoverage, setExecutiveReportShowCoverage, executiveReportBuild, executiveReportContainerRef, executiveReportModalOpen, executiveReportNotes, executiveReportSubject, findTc, folderPaths, getExecVal, isCycleInPlan, isHydratingReport, loadReportData, perCycleCacheRef, projectConfig, projects, reportData, reportLoading, reportSelectedCycles, reportSelectedPlans, reportSelectedVersions, selectedProjectId, setDashboardSubView, setExecutiveReportBuild, setExecutiveReportModalOpen, setExecutiveReportNotes, setExecutiveReportSubject, setReportSelectedCycles, setReportSelectedPlans, setSelectedBug, testCases, testCycles, testPlans, unlinkedBugs }} />
     </Suspense>
   );
 

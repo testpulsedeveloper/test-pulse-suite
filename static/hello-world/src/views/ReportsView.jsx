@@ -5,6 +5,7 @@
  */
 import { extractVersions, bugMatchesCycle } from '../utils/bugCycleMatch';
 import { scopeEnvironmentText } from '../utils/cycleEnvironment';
+import { planNamesText } from '../utils/planNames';
 import { executiveSemaforo } from '../utils/executiveSemaforo';
 import React from 'react';
 import { isDefectType, projectOfKey } from '../utils/bugLinks';
@@ -54,6 +55,8 @@ export default function ReportsView({ ctx }) {
     executiveReportBuild,
     executiveReportShowBlockers,
     setExecutiveReportShowBlockers,
+    executiveReportShowCoverage,
+    setExecutiveReportShowCoverage,
     executiveReportContainerRef,
     executiveReportModalOpen,
     executiveReportNotes,
@@ -1020,13 +1023,8 @@ export default function ReportsView({ ctx }) {
               <div style="font-size: 18px; font-weight: 800; color: ${semOverall.fg};">${semOverall.dot} ${escTxt(sem.overall.text)}${sem.rows.length === 1 && sem.rows[0].label && sem.rows[0].key !== 'closed' ? ` <span style="font-size: 13px; font-weight: 600;">· ${escTxt(sem.rows[0].label.split(' · ')[1] || '')} de holgura</span>` : ''}</div>
             </div>` : '';
 
-      let scopePlansText = 'Todos los planes';
-      if (reportSelectedPlans.length === 1) {
-        const pl = testPlans.find(p => String(p.id) === String(reportSelectedPlans[0]));
-        scopePlansText = pl?.summary || 'Plan seleccionado';
-      } else if (reportSelectedPlans.length > 1) {
-        scopePlansText = `${reportSelectedPlans.length} Planes seleccionados`;
-      }
+      // v8.14.0: the plans by name while they fit ("Plan A, Plan B y 3 más").
+      const scopePlansText = planNamesText(testPlans, reportSelectedPlans);
 
       // Cycle bugs array (Scoped strictly to active cycle runs, filtered by version if selected)
       let cycleBugsArray = (cycleAllBugsList || []).slice().sort(sortBugsByCreatedDesc);
@@ -1402,7 +1400,7 @@ export default function ReportsView({ ctx }) {
                   </td>
                   <td class="tp-er-meta-td" style="padding: 4px 8px; font-size: 13px; vertical-align: top;">
                     <strong class="tp-er-meta-label" style="color: #626F86; font-size: 11px; text-transform: uppercase;">Plan(es):</strong><br/>
-                    <span class="tp-er-meta-val-dark" style="font-weight: 600; color: #172B4D;">${scopePlansText}</span>
+                    <span class="tp-er-meta-val-dark" style="font-weight: 600; color: #172B4D;">${escTxt(scopePlansText)}</span>
                   </td>
                   <td class="tp-er-meta-td" style="padding: 4px 8px; font-size: 13px; vertical-align: top;">
                     <strong class="tp-er-meta-label" style="color: #626F86; font-size: 11px; text-transform: uppercase;">Ciclo(s):</strong><br/>
@@ -1609,7 +1607,7 @@ export default function ReportsView({ ctx }) {
             ` : ''}
 
             <!-- Status by Module (Functional Tests Only) -->
-            ${moduleSectionHtml}
+            ${executiveReportShowCoverage ? moduleSectionHtml : ''}
 
             <!-- QA Assessment & Next Steps Box -->
             <div class="tp-er-verdict-box" style="background-color: #FDF8FA; border-left: 4px solid #E1007A; border-radius: 0 8px 8px 0; padding: 14px 18px; margin-bottom: 20px;">
@@ -2135,6 +2133,11 @@ export default function ReportsView({ ctx }) {
                 <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 600, color: '#44546F', marginBottom: '12px', cursor: 'pointer' }}>
                   <input type="checkbox" checked={Boolean(executiveReportShowBlockers)} onChange={e => setExecutiveReportShowBlockers(e.target.checked)} />
                   Incluir la tabla de defectos bloqueantes de la relación general del plan
+                </label>
+                {/* v8.14.0: the coverage table is optional too. */}
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 600, color: '#44546F', marginBottom: '12px', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={Boolean(executiveReportShowCoverage)} onChange={e => setExecutiveReportShowCoverage(e.target.checked)} />
+                  Incluir la cobertura funcional por módulo / funcionalidad
                 </label>
 
                 {/* Notas / Observaciones Textarea */}
