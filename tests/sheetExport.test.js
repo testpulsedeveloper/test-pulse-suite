@@ -25,6 +25,6 @@ test('xlsx holds the header, text escaped and numbers as numbers', () => {
 test('export table follows the chosen columns and their order', () => {
   const rows = [{ key: 'DEMO-2', summary: 'Falla', environment: 'QA', ageDays: 3, reporter: 'Ana Prueba' }];
   const t = bugExportTable(rows, ['environment', 'age', 'reporter']);
-  assert.deepEqual(t.header, ['Clave', 'Resumen', 'Ambiente / Entorno', 'Días abierto', 'Informador']);
+  assert.deepEqual(t.header, ['Clave', 'Resumen', 'Ambiente / Entorno', 'Días hábiles abierto', 'Informador']);
   assert.deepEqual(t.rows, [['DEMO-2', 'Falla', 'QA', 3, 'Ana Prueba']]);
 });

@@ -123,6 +123,9 @@ const REJECTED_RX = /(duplica|no es (un )?bug|not a bug|won'?t|no se har|rechaz|
 const FIXED_RX = /(ready for qa|listo para (qa|probar|pruebas)|retest|corregid|fixed|resuelt|resolved|en verificaci)/i;
 
 /** Cards, arrivals vs. closures and the open-defects table. */
+/** Business hours in one business day (same as the bug panel and the SLA: 1 día = 10 h). */
+const BUSINESS_DAY_HOURS = 10;
+
 export const defectMetrics = ({ bugs, totalCases, slaHoursOf, hoursOf, now = new Date() }) => {
   const list = Array.isArray(bugs) ? bugs : [];
   const open = list.filter(b => !b.isDone);
@@ -150,20 +153,27 @@ export const defectMetrics = ({ bugs, totalCases, slaHoursOf, hoursOf, now = new
     series = { pts, max: Math.max(1, list.length), startLabel: shortDay(first), endLabel: shortDay(last), stabilizing: !gapGrowing };
   }
   const openRows = open.map(b => {
-    const ageDays = b.created ? Math.max(0, Math.floor((now - new Date(b.created)) / DAY)) : null;
     const sla = slaHoursOf ? slaHoursOf(b) : null;
     const h = hoursOf ? hoursOf(b) : null;
-    return { ...b, ageDays, slaState: sla == null || h == null ? 'none' : (h > sla ? 'late' : 'ok'), affected: b.affectedCount ?? (b.affectedCases ? b.affectedCases.size : 0) };
+    // v8.19.2: age in BUSINESS days (10 business hours = 1 day, holidays / weekends out), the
+    // same clock as the bug panel and the SLA; calendar days only when hours are not known.
+    const ageHours = Number.isFinite(h) && h >= 0 ? h : null;
+    const ageDays = ageHours != null ? Math.floor(ageHours / BUSINESS_DAY_HOURS)
+      : (b.created ? Math.max(0, Math.floor((now - new Date(b.created)) / DAY)) : null);
+    return { ...b, ageDays, ageHours, slaState: sla == null || h == null ? 'none' : (h > sla ? 'late' : 'ok'), affected: b.affectedCount ?? (b.affectedCases ? b.affectedCases.size : 0) };
   }).sort((a, b) => (Number(isCriticalOrHigh(b)) - Number(isCriticalOrHigh(a))) || ((b.ageDays || 0) - (a.ageDays || 0)));
   // v7.11.0: the FULL list of the selected cycle(s) / plan, whatever their status: open ones first
   // (as openRows), then closed ones, most recently resolved first. For a closed bug "ageDays" is
   // how long it stayed open (created → resolved).
   const closedRows = closed.map(b => {
     const end = b.resolutiondate ? new Date(b.resolutiondate) : null;
-    const ageDays = b.created && end && !Number.isNaN(end.getTime()) ? Math.max(0, Math.floor((end - new Date(b.created)) / DAY)) : null;
     const sla = slaHoursOf ? slaHoursOf(b) : null;
     const h = hoursOf ? hoursOf(b) : null;
-    return { ...b, ageDays, slaState: sla == null || h == null ? 'none' : (h > sla ? 'late' : 'ok'), affected: b.affectedCount ?? (b.affectedCases ? b.affectedCases.size : 0) };
+    // v8.19.2: business time it took to close (as the bug panel: rounded to whole days).
+    const ageHours = Number.isFinite(h) && h >= 0 ? h : null;
+    const ageDays = ageHours != null ? Math.round(ageHours / BUSINESS_DAY_HOURS)
+      : (b.created && end && !Number.isNaN(end.getTime()) ? Math.max(0, Math.floor((end - new Date(b.created)) / DAY)) : null);
+    return { ...b, ageDays, ageHours, slaState: sla == null || h == null ? 'none' : (h > sla ? 'late' : 'ok'), affected: b.affectedCount ?? (b.affectedCases ? b.affectedCases.size : 0) };
   }).sort((a, b) => String(b.resolutiondate || '').localeCompare(String(a.resolutiondate || '')));
   const allRows = [...openRows, ...closedRows];
   return {

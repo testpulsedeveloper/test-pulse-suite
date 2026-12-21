@@ -83,3 +83,16 @@ test('v7.11.0: defect list has ALL bugs — open first, then closed (latest reso
   assert.equal(d.allRows.find(b => b.key === 'X-1').ageDays, 2);
   assert.equal(d.openRows.length, 1);
 });
+
+test('v8.19.2: defect age is in business time when hours are known (as the bug panel)', () => {
+  const bugs = [
+    { key: 'Y-1', isDone: false, created: '2026-12-01', severity: 'Medium', h: 34 },
+    { key: 'Y-2', isDone: true, created: '2026-12-01', resolutiondate: '2026-12-20', severity: 'Medium', h: 25 },
+    { key: 'Y-3', isDone: false, created: '2026-12-14', severity: 'Medium', h: 4.5 }
+  ];
+  const d = defectMetrics({ bugs, totalCases: 10, hoursOf: (b) => b.h, now: new Date('2026-12-15T12:00:00Z') });
+  const by = Object.fromEntries(d.allRows.map(b => [b.key, b]));
+  assert.equal(by['Y-1'].ageDays, 3);   // 34 h → 3 business days (open: whole days gone by)
+  assert.equal(by['Y-2'].ageDays, 3);   // 25 h → 3 business days (closed: rounded, as the panel)
+  assert.equal(by['Y-3'].ageHours, 4.5);
+});

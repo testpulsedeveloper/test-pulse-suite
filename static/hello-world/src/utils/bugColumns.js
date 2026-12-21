@@ -26,6 +26,12 @@ export const cycleNamesOf = (b) => list(b?.cycles).map(String).filter(n => n && 
  */
 export const originCycleNamesOf = (b) => (b?.originCycle ? [String(b.originCycle)] : cycleNamesOf(b));
 
+/** "4.5 h hábiles" under 10 business hours, else "3 d hábiles"; calendar days when no hours. */
+export const ageText = (b) => {
+  if (b?.ageHours != null) return b.ageHours < 10 ? `${b.ageHours.toFixed(1)} h hábiles` : `${b.ageDays} d ${b.ageDays === 1 ? 'hábil' : 'hábiles'}`;
+  return b?.ageDays == null ? '' : `${b.ageDays} día${b.ageDays === 1 ? '' : 's'}`;
+};
+
 /**
  * Column definitions.
  * - `text(b, ctx)`: what the cell shows ('' = no data, drawn as "—").
@@ -36,7 +42,8 @@ export const originCycleNamesOf = (b) => (b?.originCycle ? [String(b.originCycle
 export const BUG_COLUMNS = [
   { id: 'severity', label: 'Severidad', defaultOn: true, text: (b, ctx) => (ctx?.sevLabel ? ctx.sevLabel(b.severity) : String(b.severity || '')), sort: (b, ctx) => (ctx?.sevRank ? ctx.sevRank(b.severity) : String(b.severity || '')) },
   { id: 'status', label: 'Estado', defaultOn: true, text: (b) => String(b.status || (b.isDone ? 'Cerrado' : 'Abierto')) },
-  { id: 'age', label: 'Días abierto', defaultOn: true, text: (b) => (b.ageDays == null ? '' : `${b.ageDays} día${b.ageDays === 1 ? '' : 's'}`), sort: (b) => (b.ageDays == null ? null : b.ageDays) },
+  // v8.19.2: business time (as the bug panel): under one business day in hours, else in days.
+  { id: 'age', label: 'Días hábiles abierto', defaultOn: true, text: (b) => ageText(b), sort: (b) => (b.ageHours != null ? b.ageHours : (b.ageDays == null ? null : b.ageDays * 10)) },
   { id: 'sla', label: 'SLA', defaultOn: true, text: (b) => (b.slaState === 'late' ? 'VENCIDO' : b.slaState === 'ok' ? 'EN SLA' : ''), sort: (b) => (b.slaState === 'late' ? 0 : b.slaState === 'ok' ? 1 : null) },
   { id: 'affected', label: 'Casos afectados', defaultOn: true, text: (b) => String(b.affected ?? b.affectedCount ?? 0), sort: (b) => Number(b.affected ?? b.affectedCount ?? 0) },
   { id: 'assignee', label: 'Asignado', defaultOn: true, text: (b) => (b.assignee && b.assignee !== 'Sin asignar' ? String(b.assignee) : '') },
@@ -122,7 +129,8 @@ export function bugExportTable(rows, columnIds, ctx) {
   const cols = (columnIds || []).map(id => BY_ID.get(id)).filter(Boolean);
   const header = ['Clave', 'Resumen', ...cols.map(c => c.label)];
   const body = (rows || []).map(b => [String(b.key || ''), String(b.summary || ''), ...cols.map(c => {
-    if (c.id === 'age') return b.ageDays == null ? '' : b.ageDays;
+    // Business days with one decimal (10 h = 1 day), so Excel can sum or sort them.
+    if (c.id === 'age') return b.ageHours != null ? Math.round(b.ageHours) / 10 : (b.ageDays == null ? '' : b.ageDays);
     if (c.id === 'affected') return Number(b.affected ?? b.affectedCount ?? 0);
     return c.text(b, ctx);
   })]);

@@ -225,7 +225,7 @@ export default function QualityView5({ ctx, d }) {
   const MTTR_GROUPS = useMemo(() => slaLevelsOf(projectConfig), [projectConfig?.slaLevels, projectConfig?.slaTargets]); // eslint-disable-line react-hooks/exhaustive-deps
   const mttr = useMemo(() => mttrBySeverity((cycleBugs || []).map(b => ({ severity: b.severity, isDone: Boolean(b.isDone), hours: b.created ? cachedBugBusinessHours(b) : null })), MTTR_GROUPS), [cycleBugs, cachedBugBusinessHours, MTTR_GROUPS]);
   const sla = slaCompliance(mttr);
-  const slaPct = sla && sla.measured ? Math.round(sla.pct) : null;
+  const slaPct = sla && sla.closed ? Math.round(sla.pct) : null;
   const fpy = firstPassYield(firstPassRuns || []);
   const fpyPct = fpy && fpy.pct != null ? Math.round(fpy.pct) : null;
   const counts = execs.reduce((a, e) => { a[e.st] = (a[e.st] || 0) + 1; return a; }, {});
@@ -629,7 +629,7 @@ export default function QualityView5({ ctx, d }) {
         <section className="tp5-tiles tp5-tiles--6">
           {[
             { label: 'Abiertos', value: defects.open, detail: `${defects.critOpen} bloqueantes/críticos · ${defects.highOpen} altos`, tone: defects.critOpen ? 'danger' : (defects.open ? 'warning' : 'success') },
-            { label: 'Cumplimiento de SLA', value: slaPlan && slaPlan.measured ? `${Math.round(slaPlan.pct)}%` : '—', detail: slaPlan && slaPlan.measured ? `${slaPlan.withinSla} de ${slaPlan.measured} en SLA · meta ≥ 90 %` : 'Sin defectos medibles', tone: !slaPlan?.measured ? 'neutral' : (slaPlan.pct >= 90 ? 'success' : 'warning') },
+            { label: 'Cumplimiento de SLA', value: slaPlan && slaPlan.closed ? `${Math.round(slaPlan.pct)}%` : '—', detail: `${slaPlan?.closed ? `${slaPlan.withinSla} de ${slaPlan.closed} cerrados · meta ≥ 90 %` : 'Sin defectos cerrados'}${slaPlan?.openOverdue ? ` · ${slaPlan.openOverdue} abierto${slaPlan.openOverdue === 1 ? '' : 's'} vencido${slaPlan.openOverdue === 1 ? '' : 's'}` : ''}`, tone: slaPlan?.openOverdue ? 'danger' : !slaPlan?.closed ? 'neutral' : (slaPlan.pct >= 90 ? 'success' : 'warning') },
             { label: 'Reapertura', value: defects.reopenPct == null ? '—' : `${defects.reopenPct}%`, detail: defects.reopenPct == null ? 'Sin defectos cerrados' : `${defects.reopened} de ${defects.closed} cerrados · meta ≤ 5 %`, tone: defects.reopenPct == null ? 'neutral' : (defects.reopenPct <= 5 ? 'success' : 'warning') },
             // v7.5.0: total of bugs generated in the selected cycle(s) (all of the plan's cycles when
             // none is picked), with the severity filter; replaces the "Rechazados" card.
@@ -673,16 +673,16 @@ export default function QualityView5({ ctx, d }) {
             <tbody>
               {mttrPlan.filter(g => g.targetHours !== null).map(g => (
                 <tr key={g.key}><td className="tp5-strong">{g.label}</td><td>{g.avgHours == null ? '—' : formatBusinessDuration(g.avgHours)}</td><td>{g.targetLabel}</td>
-                  <td>{g.compliancePct == null ? '—' : `${Math.round(g.compliancePct)} % (${g.withinSla}/${g.measured})`}</td>
+                  <td>{g.compliancePct == null ? '—' : `${Math.round(g.compliancePct)} % (${g.withinSla}/${g.closed})`}</td>
                   <td className={g.openOverdue ? 'tp5-tone-danger tp5-strong' : 'tp5-strong'}>{g.openOverdue} de {g.open}</td></tr>
               ))}
             </tbody>
           </table>
-          <p className="tp5-subtle tp5-small" style={{ margin: 0 }}>{slaPlan?.measured ? `Cumplimiento total: ${slaPlan.withinSla} de ${slaPlan.measured} en SLA (${Math.round(slaPlan.pct)} %) · meta ≥ 90 %.` : 'Aún no hay defectos para medir el SLA.'}</p>
+          <p className="tp5-subtle tp5-small" style={{ margin: 0 }}>{slaPlan?.closed ? `Cumplimiento total: ${slaPlan.withinSla} de ${slaPlan.closed} cerrados dentro de SLA (${Math.round(slaPlan.pct)} %) · meta ≥ 90 %${slaPlan.openOverdue ? ` · ${slaPlan.openOverdue} abierto${slaPlan.openOverdue === 1 ? '' : 's'} vencido${slaPlan.openOverdue === 1 ? '' : 's'}` : ''}.` : 'Aún no hay defectos cerrados para medir el SLA.'}</p>
         </section>
       )}
       {show('aging') && (() => {
-        const buckets = [['0–2 días', 0, 2], ['3–5 días', 3, 5], ['6–10 días', 6, 10], ['Más de 10', 11, 1e9]].map(([l, a, b]) => ({ l, n: defects.openRows.filter(r => r.ageDays != null && r.ageDays >= a && r.ageDays <= b).length }));
+        const buckets = [['0–2 días háb.', 0, 2], ['3–5 días háb.', 3, 5], ['6–10 días háb.', 6, 10], ['Más de 10 días háb.', 11, 1e9]].map(([l, a, b]) => ({ l, n: defects.openRows.filter(r => r.ageDays != null && r.ageDays >= a && r.ageDays <= b).length }));
         const max = Math.max(1, ...buckets.map(b => b.n));
         return (<section className="tp5-card tp5-qcard"><h2 className="tp5-h2">Antigüedad de abiertos</h2>{buckets.map(b => <div key={b.l} className="tp5-cyclebar"><strong>{b.l}</strong><span className="tp5-bar" style={{ height: 12 }}><span style={{ width: `${(b.n / max) * 100}%`, background: 'var(--tp5-danger)' }} /></span><strong>{b.n}</strong></div>)}</section>);
       })()}

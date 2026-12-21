@@ -48,3 +48,11 @@ test('cycle and plan columns show the origin cycle, not every matched cycle', ()
   assert.equal(bugColumnById('plan').text(b, ctx), 'Plan dos');
   assert.equal(bugColumnById('cycle').text({ ...b, originCycle: '' }), 'Ciclo uno, Ciclo dos');
 });
+
+test('age column shows business time', async () => {
+  const { ageText } = await import('../static/hello-world/src/utils/bugColumns.js');
+  assert.equal(ageText({ ageHours: 4.5, ageDays: 0 }), '4.5 h hábiles');
+  assert.equal(ageText({ ageHours: 12, ageDays: 1 }), '1 d hábil');
+  assert.equal(ageText({ ageHours: 34, ageDays: 3 }), '3 d hábiles');
+  assert.equal(ageText({ ageDays: 5 }), '5 días');
+});

@@ -209,12 +209,9 @@ export function mttrBySeverity(bugs, targets = null) {
   return GROUPS.map(group => {
     const b = acc[group.key];
     const avgHours = b.closed > 0 ? b.sumHours / b.closed : null;
-    // v8.19.0: compliance = closed within SLA ÷ (closed + open ones ALREADY past their SLA). An open
-    // bug past its SLA has already missed it, whenever it is closed; open ones still within their
-    // SLA are not decided yet and stay out. Before, only closed bugs counted, so a list full of
-    // overdue open bugs could still read 100 %.
-    const measured = b.closed + b.openOverdue;
-    const compliancePct = group.targetHours !== null && measured > 0 ? (b.withinSla / measured) * 100 : null;
+    // Standard SLA compliance: closed within SLA ÷ closed. Open bugs past their SLA are reported
+    // apart (openOverdue), never mixed into the percentage (v8.19.2, after trying it in 8.19.0).
+    const compliancePct = group.targetHours !== null && b.closed > 0 ? (b.withinSla / b.closed) * 100 : null;
     let level = 'empty';
     if (group.targetHours === null) level = 'neutral';
     else if (avgHours !== null) level = avgHours <= group.targetHours ? 'ok' : 'breach';
@@ -225,7 +222,6 @@ export function mttrBySeverity(bugs, targets = null) {
       closed: b.closed,
       avgHours,
       withinSla: b.withinSla,
-      measured,
       compliancePct,
       open: b.open,
       openOverdue: b.openOverdue,
@@ -257,9 +253,9 @@ export const SLA_COMPLIANCE_TARGET_PCT = 90;
  * built from the per-severity rows of mttrBySeverity (so both always agree).
  *
  * @param {Array<Object>} mttrGroups - Result of mttrBySeverity().
- * v8.19.0: pct = within SLA ÷ measured, where measured = closed + open already past their SLA
- * (same rule as each severity row).
- * @returns {{pct: (number|null), withinSla: number, closed: number, openOverdue: number, measured: number, level: 'empty'|'ok'|'breach'}}
+ * Standard definition: pct = closed within SLA ÷ closed. Open bugs already past their SLA are
+ * returned apart (openOverdue) to be shown next to it; they still turn the level to 'breach'.
+ * @returns {{pct: (number|null), withinSla: number, closed: number, openOverdue: number, level: 'empty'|'ok'|'breach'}}
  *   level 'breach' when below the target OR when an open defect is already past its SLA.
  */
 export function slaCompliance(mttrGroups) {
@@ -272,11 +268,10 @@ export function slaCompliance(mttrGroups) {
     closed += Number(group.closed) || 0;
     openOverdue += Number(group.openOverdue) || 0;
   });
-  const measured = closed + openOverdue;
-  if (measured === 0) return { pct: null, withinSla, closed, openOverdue, measured, level: 'empty' };
-  const pct = (withinSla / measured) * 100;
+  if (closed === 0) return { pct: null, withinSla, closed, openOverdue, level: openOverdue > 0 ? 'breach' : 'empty' };
+  const pct = (withinSla / closed) * 100;
   const level = pct >= SLA_COMPLIANCE_TARGET_PCT && openOverdue === 0 ? 'ok' : 'breach';
-  return { pct, withinSla, closed, openOverdue, measured, level };
+  return { pct, withinSla, closed, openOverdue, level };
 }
 
 /** CE-4 thresholds: at or above the target is healthy; below the warning floor is a breach. */
