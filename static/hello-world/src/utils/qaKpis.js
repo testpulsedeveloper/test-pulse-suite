@@ -188,8 +188,11 @@ export function mttrBySeverity(bugs, targets = null) {
     if (!bug) return;
     const group = GROUPS.find(g => g.key === groupKeyOf(bug.severity, GROUPS)) || GROUPS[GROUPS.length - 1];
     const bucket = acc[group.key];
-    const hours = Number(bug.hours);
-    const hasHours = Number.isFinite(hours) && hours > 0;
+    // v8.19.0: 0 hours is a real time (e.g. reported and closed outside business hours, so no
+    // business hour went by): it counts, inside the SLA. Only a missing time (null / undefined,
+    // e.g. no creation date) is left out. Before, a 0 left the bug out of "cerrados".
+    const hours = bug.hours === null || bug.hours === undefined || bug.hours === '' ? NaN : Number(bug.hours);
+    const hasHours = Number.isFinite(hours) && hours >= 0;
 
     if (bug.isDone) {
       // A closed bug without a measurable time (missing dates) cannot be averaged.
@@ -206,7 +209,12 @@ export function mttrBySeverity(bugs, targets = null) {
   return GROUPS.map(group => {
     const b = acc[group.key];
     const avgHours = b.closed > 0 ? b.sumHours / b.closed : null;
-    const compliancePct = group.targetHours !== null && b.closed > 0 ? (b.withinSla / b.closed) * 100 : null;
+    // v8.19.0: compliance = closed within SLA ÷ (closed + open ones ALREADY past their SLA). An open
+    // bug past its SLA has already missed it, whenever it is closed; open ones still within their
+    // SLA are not decided yet and stay out. Before, only closed bugs counted, so a list full of
+    // overdue open bugs could still read 100 %.
+    const measured = b.closed + b.openOverdue;
+    const compliancePct = group.targetHours !== null && measured > 0 ? (b.withinSla / measured) * 100 : null;
     let level = 'empty';
     if (group.targetHours === null) level = 'neutral';
     else if (avgHours !== null) level = avgHours <= group.targetHours ? 'ok' : 'breach';
@@ -217,6 +225,7 @@ export function mttrBySeverity(bugs, targets = null) {
       closed: b.closed,
       avgHours,
       withinSla: b.withinSla,
+      measured,
       compliancePct,
       open: b.open,
       openOverdue: b.openOverdue,
@@ -248,7 +257,9 @@ export const SLA_COMPLIANCE_TARGET_PCT = 90;
  * built from the per-severity rows of mttrBySeverity (so both always agree).
  *
  * @param {Array<Object>} mttrGroups - Result of mttrBySeverity().
- * @returns {{pct: (number|null), withinSla: number, closed: number, openOverdue: number, level: 'empty'|'ok'|'breach'}}
+ * v8.19.0: pct = within SLA ÷ measured, where measured = closed + open already past their SLA
+ * (same rule as each severity row).
+ * @returns {{pct: (number|null), withinSla: number, closed: number, openOverdue: number, measured: number, level: 'empty'|'ok'|'breach'}}
  *   level 'breach' when below the target OR when an open defect is already past its SLA.
  */
 export function slaCompliance(mttrGroups) {
@@ -261,10 +272,11 @@ export function slaCompliance(mttrGroups) {
     closed += Number(group.closed) || 0;
     openOverdue += Number(group.openOverdue) || 0;
   });
-  if (closed === 0) return { pct: null, withinSla, closed, openOverdue, level: openOverdue > 0 ? 'breach' : 'empty' };
-  const pct = (withinSla / closed) * 100;
+  const measured = closed + openOverdue;
+  if (measured === 0) return { pct: null, withinSla, closed, openOverdue, measured, level: 'empty' };
+  const pct = (withinSla / measured) * 100;
   const level = pct >= SLA_COMPLIANCE_TARGET_PCT && openOverdue === 0 ? 'ok' : 'breach';
-  return { pct, withinSla, closed, openOverdue, level };
+  return { pct, withinSla, closed, openOverdue, measured, level };
 }
 
 /** CE-4 thresholds: at or above the target is healthy; below the warning floor is a breach. */

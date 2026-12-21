@@ -223,9 +223,9 @@ export default function QualityView5({ ctx, d }) {
   const progress = useMemo(() => progressSeries(execs, planSchedule), [execs, planSchedule]);
   // v4.52.0: SLA levels of the project (custom severities, or the three default groups).
   const MTTR_GROUPS = useMemo(() => slaLevelsOf(projectConfig), [projectConfig?.slaLevels, projectConfig?.slaTargets]); // eslint-disable-line react-hooks/exhaustive-deps
-  const mttr = useMemo(() => mttrBySeverity((cycleBugs || []).map(b => ({ severity: b.severity, isDone: Boolean(b.isDone), hours: cachedBugBusinessHours(b) })), MTTR_GROUPS), [cycleBugs, cachedBugBusinessHours, MTTR_GROUPS]);
+  const mttr = useMemo(() => mttrBySeverity((cycleBugs || []).map(b => ({ severity: b.severity, isDone: Boolean(b.isDone), hours: b.created ? cachedBugBusinessHours(b) : null })), MTTR_GROUPS), [cycleBugs, cachedBugBusinessHours, MTTR_GROUPS]);
   const sla = slaCompliance(mttr);
-  const slaPct = sla && sla.closed ? Math.round(sla.pct) : null;
+  const slaPct = sla && sla.measured ? Math.round(sla.pct) : null;
   const fpy = firstPassYield(firstPassRuns || []);
   const fpyPct = fpy && fpy.pct != null ? Math.round(fpy.pct) : null;
   const counts = execs.reduce((a, e) => { a[e.st] = (a[e.st] || 0) + 1; return a; }, {});
@@ -262,7 +262,7 @@ export default function QualityView5({ ctx, d }) {
   const scopeLabel = reportSelectedCycles.length
     ? `${reportSelectedCycles.length} ciclo${reportSelectedCycles.length === 1 ? '' : 's'} seleccionado${reportSelectedCycles.length === 1 ? '' : 's'}`
     : `${allPlanCycles.length} ciclos${selectedPlanIds.length === 1 ? ' del plan' : ''}`;
-  const defects = useMemo(() => defectMetrics({ bugs: bugsForTab, totalCases: execs.length, slaHoursOf, hoursOf: cachedBugBusinessHours }),
+  const defects = useMemo(() => defectMetrics({ bugs: bugsForTab, totalCases: execs.length, slaHoursOf, hoursOf: (b) => (b.created ? cachedBugBusinessHours(b) : null) }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [bugsForTab, execs.length]);
   const gng = planGoNoGo({ execs, bugs: cycleBugs || [], priorityOf });
@@ -604,7 +604,7 @@ export default function QualityView5({ ctx, d }) {
   );
 
   // ── Defectos ──
-  const mttrPlan = useMemo(() => mttrBySeverity(bugsForTab.map(b => ({ severity: b.severity, isDone: Boolean(b.isDone), hours: cachedBugBusinessHours(b) })), MTTR_GROUPS), [bugsForTab, cachedBugBusinessHours, MTTR_GROUPS]);
+  const mttrPlan = useMemo(() => mttrBySeverity(bugsForTab.map(b => ({ severity: b.severity, isDone: Boolean(b.isDone), hours: b.created ? cachedBugBusinessHours(b) : null })), MTTR_GROUPS), [bugsForTab, cachedBugBusinessHours, MTTR_GROUPS]);
   const slaPlan = slaCompliance(mttrPlan);
   // Tone by the position of the severity's SLA level (1st = most severe); with custom levels the
   // lozenge shows the project's own severity name.
@@ -629,7 +629,7 @@ export default function QualityView5({ ctx, d }) {
         <section className="tp5-tiles tp5-tiles--6">
           {[
             { label: 'Abiertos', value: defects.open, detail: `${defects.critOpen} bloqueantes/críticos · ${defects.highOpen} altos`, tone: defects.critOpen ? 'danger' : (defects.open ? 'warning' : 'success') },
-            { label: 'Cumplimiento de SLA', value: slaPlan && slaPlan.closed ? `${Math.round(slaPlan.pct)}%` : '—', detail: slaPlan && slaPlan.closed ? `${slaPlan.withinSla} de ${slaPlan.closed} cerrados · meta ≥ 90 %` : 'Sin defectos cerrados', tone: !slaPlan?.closed ? 'neutral' : (slaPlan.pct >= 90 ? 'success' : 'warning') },
+            { label: 'Cumplimiento de SLA', value: slaPlan && slaPlan.measured ? `${Math.round(slaPlan.pct)}%` : '—', detail: slaPlan && slaPlan.measured ? `${slaPlan.withinSla} de ${slaPlan.measured} en SLA · meta ≥ 90 %` : 'Sin defectos medibles', tone: !slaPlan?.measured ? 'neutral' : (slaPlan.pct >= 90 ? 'success' : 'warning') },
             { label: 'Reapertura', value: defects.reopenPct == null ? '—' : `${defects.reopenPct}%`, detail: defects.reopenPct == null ? 'Sin defectos cerrados' : `${defects.reopened} de ${defects.closed} cerrados · meta ≤ 5 %`, tone: defects.reopenPct == null ? 'neutral' : (defects.reopenPct <= 5 ? 'success' : 'warning') },
             // v7.5.0: total of bugs generated in the selected cycle(s) (all of the plan's cycles when
             // none is picked), with the severity filter; replaces the "Rechazados" card.
@@ -673,12 +673,12 @@ export default function QualityView5({ ctx, d }) {
             <tbody>
               {mttrPlan.filter(g => g.targetHours !== null).map(g => (
                 <tr key={g.key}><td className="tp5-strong">{g.label}</td><td>{g.avgHours == null ? '—' : formatBusinessDuration(g.avgHours)}</td><td>{g.targetLabel}</td>
-                  <td>{g.compliancePct == null ? '—' : `${Math.round(g.compliancePct)} % (${g.withinSla}/${g.closed})`}</td>
+                  <td>{g.compliancePct == null ? '—' : `${Math.round(g.compliancePct)} % (${g.withinSla}/${g.measured})`}</td>
                   <td className={g.openOverdue ? 'tp5-tone-danger tp5-strong' : 'tp5-strong'}>{g.openOverdue} de {g.open}</td></tr>
               ))}
             </tbody>
           </table>
-          <p className="tp5-subtle tp5-small" style={{ margin: 0 }}>{slaPlan?.closed ? `Cumplimiento total: ${slaPlan.withinSla} de ${slaPlan.closed} cerrados dentro de SLA (${Math.round(slaPlan.pct)} %) · meta ≥ 90 %.` : 'Aún no hay defectos cerrados para medir el SLA.'}</p>
+          <p className="tp5-subtle tp5-small" style={{ margin: 0 }}>{slaPlan?.measured ? `Cumplimiento total: ${slaPlan.withinSla} de ${slaPlan.measured} en SLA (${Math.round(slaPlan.pct)} %) · meta ≥ 90 %.` : 'Aún no hay defectos para medir el SLA.'}</p>
         </section>
       )}
       {show('aging') && (() => {

@@ -49,7 +49,7 @@ test('mttrBySeverity averages closed bugs and measures SLA compliance', () => {
     { severity: 'Crítico', isDone: true, hours: 30 },   // outside 24 h
     { severity: 'Mayor', isDone: true, hours: 40 },     // inside 48 h
     { severity: 'Menor', isDone: true, hours: 60 },     // outside 5 business days (50 h)
-    { severity: 'Bloqueante', isDone: true, hours: 0 }, // no measurable time → ignored
+    { severity: 'Bloqueante', isDone: true, hours: null }, // no measurable time → ignored
     { severity: '', isDone: true, hours: 5 }
   ]);
   const byKey = Object.fromEntries(groups.map(g => [g.key, g]));
@@ -76,6 +76,24 @@ test('open bugs past their SLA mark the group as breached', () => {
   assert.equal(critical.level, 'breach');
   assert.equal(mttrBySeverity([])[0].level, 'empty');
   assert.equal(mttrBySeverity(null).length, 4);
+});
+
+test('v8.19.0: 0 hours counts inside the SLA and open overdue bugs count as missed', () => {
+  const groups = mttrBySeverity([
+    { severity: 'Crítico', isDone: true, hours: 0 },     // closed with no business hour gone by
+    { severity: 'Crítico', isDone: true, hours: 30 },    // closed late
+    { severity: 'Crítico', isDone: false, hours: 40 },   // open, already past 24 h
+    { severity: 'Crítico', isDone: false, hours: 2 }     // open, still in time: not decided yet
+  ]);
+  const c = groups[0];
+  assert.equal(c.closed, 2);
+  assert.equal(c.withinSla, 1);
+  assert.equal(c.measured, 3);
+  assert.equal(Math.round(c.compliancePct), 33);
+  const total = slaCompliance(groups);
+  assert.equal(total.measured, 3);
+  assert.equal(Math.round(total.pct), 33);
+  assert.equal(slaCompliance(mttrBySeverity([{ severity: 'Crítico', isDone: false, hours: 30 }])).pct, 0);
 });
 
 test('formatBusinessDuration switches to business days at 10 hours', () => {
