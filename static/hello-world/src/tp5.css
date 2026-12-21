@@ -1218,3 +1218,8 @@ html[data-color-mode='dark'] .tp5 .tp5-ws__status--success { color: #7EE2B8; }
 /* v6.3.8 — external evidence link form in the bug drawer. */
 .tp5 .tp5-buglink { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 .tp5 .tp5-buglink .tp5-input { flex: 1 1 200px; min-width: 0; height: 32px; }
+
+/* v8.17.0 — sortable table header (Calidad › Defectos): the header text is a plain button. */
+.tp5-thsort { all: unset; cursor: pointer; font: inherit; color: inherit; white-space: nowrap; }
+.tp5-thsort:hover { color: var(--tp5-primary); }
+.tp5-thsort:focus-visible { outline: 2px solid var(--tp5-primary); outline-offset: 2px; border-radius: 2px; }

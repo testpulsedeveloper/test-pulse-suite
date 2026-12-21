@@ -13,6 +13,8 @@ import { CLOSURE_REASONS, closureOf } from '../utils/cycleClosure';
 import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '../utils/queryClient';
 import { bugFilterOptions, filterBugRows } from '../utils/bugListFilters';
+import { BUG_COLUMNS, BUG_COLUMNS_STORAGE_KEY, DEFAULT_BUG_COLUMN_IDS, bugColumnById, readBugColumnChoice, toggleBugColumn, moveBugColumn, sortBugRows, nextBugSort, bugExportTable } from '../utils/bugColumns';
+import { buildCsv, buildXlsx, downloadFile } from '../utils/sheetExport';
 import { slaLevelsOf, groupKeyOf, mttrBySeverity, slaCompliance, firstPassYield, severityGroup, severityDisplay, formatBusinessDuration } from '../utils/qaKpis';
 import { flattenExecutions, progressSeries, riskCoverage, impediments, automation, perCycle, defectMetrics, KPI_CATALOG, KPI_DEFAULTS, kpiValues, planGoNoGo } from '../utils/qualityData';
 
@@ -85,7 +87,7 @@ function LineChart({ height = 260, lines, xLabels, yTicks, todayX, endLabels, ar
 export default function QualityView5({ ctx, d }) {
   const { testPlans, reportSelectedPlans, setReportSelectedPlans, reportSelectedCycles, setReportSelectedCycles,
     dashboardSubView, setDashboardSubView, selectedProjectId, projectConfig, setProjectConfig, isAdmin,
-    findTc, folderPaths, setSelectedBug, addNotification, testCycles, isCycleInPlan } = ctx;
+    findTc, folderPaths, setSelectedBug, addNotification, testCycles, isCycleInPlan, unlinkedBugs } = ctx;
   const { scopeCycles, allPlanCycles, cycleBugs: cycleBugsAll, firstPassRuns, cachedBugBusinessHours,
     handleOpenExecutiveReportModal, handleSaveSnapshot, handlePrintPdf, modals } = d;
 
@@ -110,6 +112,20 @@ export default function QualityView5({ ctx, d }) {
   const [bugFilter, setBugFilter] = useState('todos'); // v7.11.0: defects list Todos / Abiertos / Cerrados
   // v8.9.0: extra filters of the defects list ('' = any): assignee, severity, Jira status.
   const [bugExtra, setBugExtra] = useState({ assignee: '', severity: '', status: '' });
+  // v8.17.0: columns of the defects list chosen and ordered by each person (utils/bugColumns.js),
+  // remembered in this browser; the sort by a header is kept only while the screen is open.
+  const [bugColumnIds, setBugColumnIds] = useState(() => { try { return readBugColumnChoice(localStorage.getItem(BUG_COLUMNS_STORAGE_KEY)); } catch (_) { return DEFAULT_BUG_COLUMN_IDS; } });
+  useEffect(() => { try { localStorage.setItem(BUG_COLUMNS_STORAGE_KEY, JSON.stringify(bugColumnIds)); } catch (_) { /* private window: not remembered */ } }, [bugColumnIds]);
+  const [bugColumnsOpen, setBugColumnsOpen] = useState(false);
+  const [bugSort, setBugSort] = useState(null);
+  // The picker closes on a click outside it or with Escape (as Repositorio's).
+  useEffect(() => {
+    if (!bugColumnsOpen) return undefined;
+    const onDown = (e) => { if (!(e.target && e.target.closest && e.target.closest('.tp5-colpicker'))) setBugColumnsOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setBugColumnsOpen(false); };
+    document.addEventListener('mousedown', onDown); document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [bugColumnsOpen]);
   const reclassify = async (key) => {
     setReclassifying({ key, busy: true });
     try {
@@ -261,18 +277,40 @@ export default function QualityView5({ ctx, d }) {
   // current Todos / Abiertos / Cerrados choice; a chosen value that no longer exists there is
   // still offered (with 0) so the person sees why the list is empty and can clear it.
   const bugOptions = bugFilterOptions(scopeBugRows);
-  const bugRows = filterBugRows(scopeBugRows, bugExtra);
+  // v8.17.0: reporter / environment / priority come from the project's bug list (read once with
+  // the Calidad data) when the cycle's own copy of the bug lacks them. Maps are memoized so a
+  // re-render does not rebuild them.
+  const projectBugByKey = useMemo(() => new Map((unlinkedBugs || []).map(b => [b.key, b])), [unlinkedBugs]);
+  const planNameByCycleName = useMemo(() => {
+    const m = new Map();
+    [...(testCycles || []), ...(allPlanCycles || [])].forEach(c => {
+      const name = c.summary || c.key || String(c.id);
+      if (!m.has(name)) { const p = planOfCycle(c); if (p) m.set(name, p.summary || p.key || ''); }
+    });
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [testCycles, allPlanCycles, testPlans]);
+  const bugColumnCtx = {
+    // Written out here (not the sevLabel below): this runs earlier in the render.
+    sevLabel: (sv) => severityDisplay(sv).label.toUpperCase(), planOfCycleName: (n) => planNameByCycleName.get(n) || '',
+    sevRank: (s) => { const r = severityDisplay(s).rank; return r > 0 ? r : null; }
+  };
+  const bugRows = sortBugRows(filterBugRows(scopeBugRows, bugExtra).map(b => {
+    const pb = projectBugByKey.get(b.key);
+    return pb ? { ...b, reporter: b.reporter || pb.reporter, environment: b.environment || pb.environment, priority: b.priority || pb.priority } : b;
+  }), bugSort, bugColumnCtx);
+  const shownBugColumns = bugColumnIds.map(bugColumnById).filter(Boolean);
   const bugExtraOn = Boolean(bugExtra.assignee || bugExtra.severity || bugExtra.status);
 
   // ── Header actions per tab ──
   // v7.11.0: exports the rows the list shows (Todos / Abiertos / Cerrados and, since v8.9.0, the extra filters).
-  const exportBugsCsv = () => {
-    const rows = [['Clave', 'Resumen', 'Severidad', 'Estado', 'Abierto / Cerrado', 'Días abierto', 'SLA', 'Casos afectados', 'Asignado']]
-      .concat(bugRows.map(b => [b.key, b.summary, b.severity, b.status, b.isDone ? 'Cerrado' : 'Abierto', b.ageDays ?? '', b.slaState === 'late' ? 'Vencido' : (b.slaState === 'ok' ? 'En SLA' : ''), b.affected, b.assignee]));
-    const csv = rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    const url = URL.createObjectURL(new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a'); a.href = url; a.download = `defectos-${bugFilter}-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  // v8.17.0: with the columns the person chose, in their order and with the list's sort, as an
+  // Excel file (.xlsx) or a CSV.
+  const exportBugs = (format) => {
+    const { header, rows } = bugExportTable(bugRows, bugColumnIds, bugColumnCtx);
+    const base = `defectos-${bugFilter}-${new Date().toISOString().slice(0, 10)}`;
+    if (format === 'csv') downloadFile(buildCsv(header, rows), `${base}.csv`, 'text/csv;charset=utf-8');
+    else downloadFile(buildXlsx('Defectos', header, rows), `${base}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   };
   const kpiRows = KPI_CATALOG.filter(k => visibleKpis.includes(k.id));
   const exportKpisCsv = () => {
@@ -302,7 +340,10 @@ export default function QualityView5({ ctx, d }) {
         <div className="tp5-pagehead__actions">
           <button type="button" className="tp5-btn tp5-btn--secondary" onClick={() => { setCustomTab('widgets'); setCustomOpen(true); }}>Personalizar · {visibleCount} de {catalog.length}</button>
           {tab === 'runs' && <button type="button" className="tp5-btn tp5-btn--secondary" onClick={handleSaveSnapshot}>Guardar snapshot</button>}
-          {tab === 'bugs' && <button type="button" className="tp5-btn tp5-btn--secondary" onClick={exportBugsCsv}>Exportar lista de bugs</button>}
+          {tab === 'bugs' && <>
+            <button type="button" className="tp5-btn tp5-btn--secondary" onClick={() => exportBugs('xlsx')}>Exportar Excel</button>
+            <button type="button" className="tp5-btn tp5-btn--secondary" onClick={() => exportBugs('csv')}>Exportar CSV</button>
+          </>}
           {tab === 'kpis' && <><button type="button" className="tp5-btn tp5-btn--secondary" onClick={exportKpisPdf}>Exportar PDF</button><button type="button" className="tp5-btn tp5-btn--secondary" onClick={exportKpisCsv}>Exportar Excel</button></>}
           <button type="button" className="tp5-btn tp5-btn--primary" onClick={handleOpenExecutiveReportModal}>Enviar reporte ejecutivo</button>
         </div>
@@ -676,22 +717,63 @@ export default function QualityView5({ ctx, d }) {
               );
             })}
             {bugExtraOn && <button type="button" className="tp5-link" style={{ width: 'auto', fontSize: 13 }} onClick={() => setBugExtra({ assignee: '', severity: '', status: '' })}>Limpiar filtros</button>}
-            <span className="tp5-subtle tp5-small" style={{ marginLeft: 'auto' }}>Abiertos primero (severidad y antigüedad), luego cerrados · {scopeLabel} · clic para ver el detalle</span>
+            <span className="tp5-menu tp5-colpicker" style={{ marginLeft: 'auto' }}>
+              <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" aria-haspopup="dialog" aria-expanded={bugColumnsOpen} onClick={() => setBugColumnsOpen(o => !o)}>
+                Columnas · {shownBugColumns.length + 2}
+              </button>
+              {bugColumnsOpen && (
+                <div className="tp5-menu__panel tp5-colpicker__panel" role="dialog" aria-label="Columnas del listado de defectos" style={{ right: 0, left: 'auto', minWidth: 260 }}>
+                  {/* Shown columns first, in their order (with arrows to move them), then the rest. */}
+                  {[...shownBugColumns, ...BUG_COLUMNS.filter(c => !bugColumnIds.includes(c.id))].map(col => {
+                    const on = bugColumnIds.includes(col.id);
+                    const i = bugColumnIds.indexOf(col.id);
+                    return (
+                      <span key={col.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <label className="tp5-cfgcheck" style={{ flex: 1 }}>
+                          <input type="checkbox" checked={on} onChange={e => setBugColumnIds(ids => toggleBugColumn(ids, col.id, e.target.checked))} /> {col.label}
+                        </label>
+                        {on && <>
+                          <button type="button" className="tp5-chip tp5-chip--ghost" aria-label={`Mover ${col.label} a la izquierda`} disabled={i === 0} onClick={() => setBugColumnIds(ids => moveBugColumn(ids, col.id, -1))}>↑</button>
+                          <button type="button" className="tp5-chip tp5-chip--ghost" aria-label={`Mover ${col.label} a la derecha`} disabled={i === bugColumnIds.length - 1} onClick={() => setBugColumnIds(ids => moveBugColumn(ids, col.id, 1))}>↓</button>
+                        </>}
+                      </span>
+                    );
+                  })}
+                  <button type="button" className="tp5-link" style={{ alignSelf: 'flex-start', width: 'auto' }} onClick={() => setBugColumnIds(DEFAULT_BUG_COLUMN_IDS)}>Restablecer</button>
+                </div>
+              )}
+            </span>
           </div>
           <div className="tp5-table-wrap">
             <table className="tp5-table">
-              <thead><tr><th>Clave</th><th>Resumen</th><th>Severidad</th><th>Estado</th><th>Días abierto</th><th>SLA</th><th>Casos afectados</th><th>Asignado</th></tr></thead>
+              <thead><tr>
+                {/* v8.17.0: a click on a header sorts by it (ascending → descending → list order). */}
+                {[{ id: 'key', label: 'Clave' }, { id: 'summary', label: 'Resumen' }, ...shownBugColumns].map(col => {
+                  const on = bugSort?.id === col.id;
+                  return (
+                    <th key={col.id} aria-sort={on ? (bugSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                      <button type="button" className="tp5-thsort" onClick={() => setBugSort(sv => nextBugSort(sv, col.id))}>
+                        {col.label}{on ? (bugSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}
+                      </button>
+                    </th>
+                  );
+                })}
+              </tr></thead>
               <tbody>
                 {bugRows.map(b => (
                   <tr key={b.key} className="tp5-trow" onClick={() => setSelectedBug && setSelectedBug(b)} style={{ cursor: 'pointer' }}>
                     <td className="tp5-mono tp5-key">{b.key}</td><td>{b.summary}</td>
-                    <td><span className={`tp5-loz tp5-loz--${sevTone(b.severity)}`}>{sevLabel(b.severity)}</span></td>
-                    <td><span className={`tp5-loz tp5-loz--${b.isDone ? 'success' : 'neutral'}`}>{b.status || (b.isDone ? 'Cerrado' : 'Abierto')}</span></td><td className="tp5-nowrap">{b.ageDays == null ? '—' : `${b.ageDays} día${b.ageDays === 1 ? '' : 's'}`}</td>
-                    <td>{b.slaState === 'none' ? '—' : <span className={`tp5-loz tp5-loz--${b.slaState === 'late' ? 'danger' : 'success'}`}>{b.slaState === 'late' ? 'VENCIDO' : 'EN SLA'}</span>}</td>
-                    <td>{b.affected}</td><td className="tp5-subtle-2">{b.assignee}</td>
+                    {shownBugColumns.map(col => {
+                      // Severity, status and SLA keep their lozenges; the rest is plain text.
+                      if (col.id === 'severity') return <td key={col.id}><span className={`tp5-loz tp5-loz--${sevTone(b.severity)}`}>{sevLabel(b.severity)}</span></td>;
+                      if (col.id === 'status') return <td key={col.id}><span className={`tp5-loz tp5-loz--${b.isDone ? 'success' : 'neutral'}`}>{col.text(b)}</span></td>;
+                      if (col.id === 'sla') return <td key={col.id}>{b.slaState === 'none' || !b.slaState ? '—' : <span className={`tp5-loz tp5-loz--${b.slaState === 'late' ? 'danger' : 'success'}`}>{col.text(b)}</span>}</td>;
+                      const t = col.text(b, bugColumnCtx);
+                      return <td key={col.id} className={['age', 'created', 'resolved', 'duedate'].includes(col.id) ? 'tp5-nowrap' : col.id === 'assignee' || col.id === 'reporter' ? 'tp5-subtle-2' : undefined}>{t || '—'}</td>;
+                    })}
                   </tr>
                 ))}
-                {bugRows.length === 0 && <tr><td colSpan={8} className="tp5-subtle">{bugExtraOn ? 'Ningún defecto coincide con los filtros.' : bugFilter === 'abiertos' ? 'No hay defectos abiertos en la selección.' : bugFilter === 'cerrados' ? 'No hay defectos cerrados en la selección.' : 'No hay defectos en la selección.'}</td></tr>}
+                {bugRows.length === 0 && <tr><td colSpan={shownBugColumns.length + 2} className="tp5-subtle">{bugExtraOn ? 'Ningún defecto coincide con los filtros.' : bugFilter === 'abiertos' ? 'No hay defectos abiertos en la selección.' : bugFilter === 'cerrados' ? 'No hay defectos cerrados en la selección.' : 'No hay defectos en la selección.'}</td></tr>}
               </tbody>
             </table>
           </div>

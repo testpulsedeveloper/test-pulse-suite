@@ -95,6 +95,7 @@ import { summarizeJiraError } from './utils/jiraErrors.js';
 import { partitionOrphanEntries, indexRunsByRef, runRefOf } from './utils/cycleIndexOrphans.js';
 import { wikiPanelsToHtml, plainTextToAdfWithPanels } from './utils/wikiPanels.js';
 import { adfToAgentText } from './utils/arexTemplates.js';
+import { adfToPlainText } from './utils/testCaseText.js';
 
 // ── Enterprise Scalability Caches (Stage 3A+) ──
 // In-memory 10-minute TTL caches for `/rest/api/3/myself` and `/rest/api/3/mypermissions`
@@ -5198,7 +5199,8 @@ resolver.define('getProjectUnlinkedBugs', async ({ payload }) => {
 
   const jql = `${projectJql}${typeClause} ORDER BY created DESC`;
   console.log(`[getProjectUnlinkedBugs] Running JQL query: ${jql}`);
-  const fields = getBugJqlFields(config, ['reporter', 'project', 'issuelinks']);
+  // v8.17.0: + environment, for the "Ambiente / Entorno" column of Calidad › Defectos.
+  const fields = getBugJqlFields(config, ['reporter', 'project', 'issuelinks', 'environment']);
 
   let allIssues = [];
   let token = null;
@@ -5310,6 +5312,8 @@ resolver.define('getProjectUnlinkedBugs', async ({ payload }) => {
       severity: sev,
       resolution: issue.fields?.resolution?.name || null,
       reporter: issue.fields?.reporter?.displayName || null,
+      // v8.17.0: Jira's Environment field as plain text (ADF on Cloud, a string on old data).
+      environment: typeof issue.fields?.environment === 'string' ? issue.fields.environment.trim() : String(adfToPlainText(issue.fields?.environment).text || '').trim(),
       created: issue.fields?.created || null,
       resolutiondate: issue.fields?.resolutiondate || changelogMeta.lastTerminalAt || null,
       duedate: estResDate,
