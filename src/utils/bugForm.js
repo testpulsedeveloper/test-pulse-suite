@@ -59,22 +59,30 @@ export function missingRequiredFields(fields, requiredKeys) {
 }
 
 /**
+ * v8.18.0 — the "Contexto de la prueba (Test Pulse)" list Test Pulse writes at the end of a bug's
+ * description, as { label: value } (e.g. { Ambiente: 'QA', Ciclo: 'SIT 1' }). Only "Label: value"
+ * bullet items after that heading are read; {} for bugs not created by Test Pulse.
+ */
+export function testPulseContextOf(adf) {
+  const out = {};
+  const content = Array.isArray(adf?.content) ? adf.content : [];
+  const textOf = (node) => (node?.type === 'text' ? String(node.text || '') : (Array.isArray(node?.content) ? node.content.map(textOf).join('') : ''));
+  const at = content.findIndex(n => (n?.type === 'heading' || n?.type === 'paragraph') && /Contexto de la prueba \(Test Pulse\)/.test(textOf(n)));
+  if (at < 0) return out;
+  const listNode = content.slice(at + 1).find(n => n?.type === 'bulletList');
+  (listNode?.content || []).forEach(item => {
+    const m = textOf(item).match(/^\s*([^:]{1,60}):\s*(.{1,300})$/s);
+    if (m && !(m[1].trim() in out)) out[m[1].trim()] = m[2].trim();
+  });
+  return out;
+}
+
+/**
  * Environment written by Test Pulse in the bug description ("Contexto de la prueba (Test Pulse)"
  * › "Ambiente: QA"), for bugs created before v8.16.0 copied it to Jira's Environment field.
  */
 export function envFromTestPulseDescription(adf) {
-  let found = '';
-  const walk = (node) => {
-    if (found || !node || typeof node !== 'object') return;
-    if (Array.isArray(node)) { node.forEach(walk); return; }
-    if (node.type === 'listItem') {
-      const text = JSON.stringify(node).match(/"text":"Ambiente: ([^"]{1,120})"/);
-      if (text) { found = text[1].trim(); return; }
-    }
-    walk(node.content);
-  };
-  walk(adf);
-  return found;
+  return testPulseContextOf(adf).Ambiente || '';
 }
 
 export function formFieldsOf(metaFields, severityIds = [], requiredKeys = []) {

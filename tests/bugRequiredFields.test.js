@@ -39,3 +39,11 @@ test('environment of bugs created before v8.16 comes from their description', ()
   assert.equal(envFromTestPulseDescription(bugDescriptionAdf({ actual: 'x', context: [['Ambiente', '']] })), '');
   assert.equal(envFromTestPulseDescription(null), '');
 });
+
+test('Test Pulse context of the description gives environment and origin cycle', async () => {
+  const { testPulseContextOf } = await import('../src/utils/bugForm.js');
+  const adf = bugDescriptionAdf({ actual: 'x', context: [['Ambiente', 'QA'], ['Ciclo', 'SIT 1: regresión']] });
+  assert.deepEqual(testPulseContextOf(adf), { Ambiente: 'QA', Ciclo: 'SIT 1: regresión' });
+  assert.deepEqual(testPulseContextOf({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Ciclo: falso' }] }] }), {});
+  assert.deepEqual(testPulseContextOf(null), {});
+});

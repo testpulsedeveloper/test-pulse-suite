@@ -40,3 +40,11 @@ test('header clicks cycle asc → desc → none', () => {
   assert.deepEqual(nextBugSort({ id: 'created', dir: 'asc' }, 'created'), { id: 'created', dir: 'desc' });
   assert.equal(nextBugSort({ id: 'created', dir: 'desc' }, 'created'), null);
 });
+
+test('cycle and plan columns show the origin cycle, not every matched cycle', () => {
+  const ctx = { planOfCycleName: (n) => ({ 'Ciclo uno': 'Plan demo', 'Ciclo dos': 'Plan dos' }[n] || '') };
+  const b = { key: 'DEMO-5', cycles: new Set(['Ciclo uno', 'Ciclo dos']), originCycle: 'Ciclo dos' };
+  assert.equal(bugColumnById('cycle').text(b), 'Ciclo dos');
+  assert.equal(bugColumnById('plan').text(b, ctx), 'Plan dos');
+  assert.equal(bugColumnById('cycle').text({ ...b, originCycle: '' }), 'Ciclo uno, Ciclo dos');
+});

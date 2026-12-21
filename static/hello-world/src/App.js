@@ -36,7 +36,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.17.0'}`;
+const APP_VERSION = `v${packageJson.version || '8.18.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -5738,6 +5738,9 @@ Then el sistema valida la identidad.
       const currentProj = projects.find(p => String(p.id) === String(projId) || String(p.key) === String(projId));
       const targetProjectKey = currentProj?.key || (isNaN(projId) ? projId : null);
       invoke('getProjectUnlinkedBugs', {
+        // v8.18.0: "v" changes the cache key, so lists cached before the bugs carried their
+        // environment and origin cycle are read again from Jira.
+        v: 2,
         projectId: projId,
         projectKey: targetProjectKey,
         linkedBugKeys,
@@ -6155,6 +6158,7 @@ Then el sistema valida la identidad.
         const currentProj = projects.find(p => String(p.id) === String(projectId) || String(p.key) === String(projectId));
         const targetProjectKey = currentProj?.key || (isNaN(projectId) ? projectId : null);
         invoke('getProjectUnlinkedBugs', {
+          v: 2, // v8.18.0: new cache key (see the other call)
           projectId,
           projectKey: targetProjectKey,
           linkedBugKeys: [],

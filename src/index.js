@@ -96,6 +96,7 @@ import { partitionOrphanEntries, indexRunsByRef, runRefOf } from './utils/cycleI
 import { wikiPanelsToHtml, plainTextToAdfWithPanels } from './utils/wikiPanels.js';
 import { adfToAgentText } from './utils/arexTemplates.js';
 import { adfToPlainText } from './utils/testCaseText.js';
+import { testPulseContextOf } from './utils/bugForm.js';
 
 // ── Enterprise Scalability Caches (Stage 3A+) ──
 // In-memory 10-minute TTL caches for `/rest/api/3/myself` and `/rest/api/3/mypermissions`
@@ -5199,8 +5200,10 @@ resolver.define('getProjectUnlinkedBugs', async ({ payload }) => {
 
   const jql = `${projectJql}${typeClause} ORDER BY created DESC`;
   console.log(`[getProjectUnlinkedBugs] Running JQL query: ${jql}`);
-  // v8.17.0: + environment, for the "Ambiente / Entorno" column of Calidad › Defectos.
-  const fields = getBugJqlFields(config, ['reporter', 'project', 'issuelinks', 'environment']);
+  // v8.18.0: + environment and description (getBugJqlFields takes no extra fields, so they are
+  // added here). The description is read ONLY to take two short values from Test Pulse's context
+  // list (environment and origin cycle); it is never sent to the browser.
+  const fields = [...getBugJqlFields(config), 'environment', 'description'];
 
   let allIssues = [];
   let token = null;
@@ -5302,6 +5305,7 @@ resolver.define('getProjectUnlinkedBugs', async ({ payload }) => {
       }
     });
 
+    const tpContext = testPulseContextOf(issue.fields?.description);
     return {
       key: issue.key,
       summary: issue.fields?.summary || '',
@@ -5312,8 +5316,12 @@ resolver.define('getProjectUnlinkedBugs', async ({ payload }) => {
       severity: sev,
       resolution: issue.fields?.resolution?.name || null,
       reporter: issue.fields?.reporter?.displayName || null,
-      // v8.17.0: Jira's Environment field as plain text (ADF on Cloud, a string on old data).
-      environment: typeof issue.fields?.environment === 'string' ? issue.fields.environment.trim() : String(adfToPlainText(issue.fields?.environment).text || '').trim(),
+      // v8.17.0: Jira's Environment field as plain text (ADF on Cloud, a string on old data);
+      // v8.18.0: else the "Ambiente" Test Pulse wrote in the description (as the bug panel).
+      environment: (typeof issue.fields?.environment === 'string' ? issue.fields.environment.trim() : String(adfToPlainText(issue.fields?.environment).text || '').trim()) || tpContext.Ambiente || '',
+      // v8.18.0: the cycle the bug was reported in (Test Pulse's "Ciclo" line); for a bug made
+      // in Jira, the one cycle it is linked to directly. '' when neither is known.
+      originCycle: tpContext.Ciclo || (linkedTests.filter(t => t.kind === 'cycle').length === 1 ? linkedTests.find(t => t.kind === 'cycle').summary : ''),
       created: issue.fields?.created || null,
       resolutiondate: issue.fields?.resolutiondate || changelogMeta.lastTerminalAt || null,
       duedate: estResDate,

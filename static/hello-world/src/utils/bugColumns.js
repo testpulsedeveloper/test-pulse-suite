@@ -20,6 +20,11 @@ export const shortDate = (v) => { const m = String(v || '').match(/^(\d{4})-(\d{
 const list = (v) => (Array.isArray(v) ? v : v instanceof Set ? [...v] : v ? [v] : []);
 /** Names of the cycles a bug belongs to ("Sin vincular" is not a cycle). */
 export const cycleNamesOf = (b) => list(b?.cycles).map(String).filter(n => n && n !== 'Sin vincular');
+/**
+ * v8.18.0: the cycle the bug was REPORTED in (from the project's bug list: Test Pulse's "Ciclo"
+ * line, or the one cycle it is linked to). Only when that is unknown, the cycles it matched.
+ */
+export const originCycleNamesOf = (b) => (b?.originCycle ? [String(b.originCycle)] : cycleNamesOf(b));
 
 /**
  * Column definitions.
@@ -38,8 +43,8 @@ export const BUG_COLUMNS = [
   { id: 'environment', label: 'Ambiente / Entorno', text: (b) => String(b.environment || '').replace(/\s+/g, ' ').trim() },
   { id: 'created', label: 'Fecha de creación', text: (b) => shortDate(b.created), sort: (b) => String(b.created || '') || null },
   { id: 'reporter', label: 'Informador', text: (b) => String(b.reporter || '') },
-  { id: 'cycle', label: 'Ciclo', text: (b) => cycleNamesOf(b).join(', ') },
-  { id: 'plan', label: 'Plan', text: (b, ctx) => [...new Set(cycleNamesOf(b).map(n => (ctx?.planOfCycleName ? ctx.planOfCycleName(n) : '')).filter(Boolean))].join(', ') },
+  { id: 'cycle', label: 'Ciclo', text: (b) => originCycleNamesOf(b).join(', ') },
+  { id: 'plan', label: 'Plan', text: (b, ctx) => [...new Set(originCycleNamesOf(b).map(n => (ctx?.planOfCycleName ? ctx.planOfCycleName(n) : '')).filter(Boolean))].join(', ') },
   { id: 'priority', label: 'Prioridad', text: (b) => String(b.priority || '') },
   { id: 'version', label: 'Versión afectada', text: (b) => list(b.versions).join(', ') || (b.version && b.version !== 'Sin versión' ? String(b.version) : '') },
   { id: 'fixVersion', label: 'Versión de corrección', text: (b) => list(b.fixVersions).join(', ') },

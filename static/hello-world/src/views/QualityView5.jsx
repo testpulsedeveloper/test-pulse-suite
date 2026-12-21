@@ -297,7 +297,7 @@ export default function QualityView5({ ctx, d }) {
   };
   const bugRows = sortBugRows(filterBugRows(scopeBugRows, bugExtra).map(b => {
     const pb = projectBugByKey.get(b.key);
-    return pb ? { ...b, reporter: b.reporter || pb.reporter, environment: b.environment || pb.environment, priority: b.priority || pb.priority } : b;
+    return pb ? { ...b, reporter: b.reporter || pb.reporter, environment: b.environment || pb.environment, priority: b.priority || pb.priority, originCycle: b.originCycle || pb.originCycle } : b;
   }), bugSort, bugColumnCtx);
   const shownBugColumns = bugColumnIds.map(bugColumnById).filter(Boolean);
   const bugExtraOn = Boolean(bugExtra.assignee || bugExtra.severity || bugExtra.status);
