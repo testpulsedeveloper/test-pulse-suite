@@ -203,7 +203,10 @@ export default function BugReport5({ test: runArg, details, cycle, cycleTests = 
       const chosen = evidences.filter(e => evSel.has(String(e.id)));
       const res = await invoke('createBugFromTestPulse', {
         projectId, issueTypeId: typeId, summary: summary.trim(),
-        fields: fields.filter(f => f.supported).map(f => ({ fieldId: f.fieldId, shape: f.shape, rich: f.rich, value: values[f.fieldId] })),
+        // v8.16.0: role / name / hasOptions let the server check the fields the project made required.
+        fields: fields.filter(f => f.supported).map(f => ({ fieldId: f.fieldId, shape: f.shape, rich: f.rich, value: values[f.fieldId], role: f.role || '', name: f.name, hasOptions: f.hasOptions !== false })),
+        // v8.16.0: copied to the bug's Environment field (shown in the bug panel).
+        environment: kind === 'env' ? envName : cycleEnv,
         // v6.3.9: a run's link evidence goes to the bug as a link (it is not a file to copy).
         template: { ...tpl, evidence: [...chosen.filter(e => !e.isLink).map(e => e.filename || e.name || `evidencia ${e.id}`), ...extra.map(f => f.name)], links: [...links, ...chosen.filter(e => e.isLink && e.url).map(e => ({ url: e.url, title: e.filename || '' }))], context },
         // v5.3.0: environment incidents are recorded apart (Calidad › Impedimentos, not defects).

@@ -17,7 +17,7 @@
 import api, { route } from '@forge/api';
 import { resolveCustomFields, DEFAULT_CUSTOM_FIELDS } from '../utils/customFieldConfig.js';
 import { normalizeProjectRef } from '../utils/authz.js';
-import { formFieldsOf, jiraValueFor, bugDescriptionAdf, cleanEvidenceLinks } from '../utils/bugForm.js';
+import { formFieldsOf, jiraValueFor, bugDescriptionAdf, cleanEvidenceLinks, requiredKeysOf, missingRequiredFields, adfText } from '../utils/bugForm.js';
 import { kvs as storage } from '@forge/kvs';
 import { canAccessProject, AuthorizationError } from '../utils/authz.js';
 import { canReportEnvironment, ONLY_QA_MESSAGE } from '../utils/qaReporter.js';
@@ -79,7 +79,8 @@ export function registerBugCreateResolvers(resolver) {
       if (list.length === 0 || startAt >= Number(data.total ?? startAt)) break;
     }
     const cf = resolveCustomFields(config);
-    const fields = formFieldsOf(meta, [cf.bugSeverity, DEFAULT_CUSTOM_FIELDS.bugSeverity].filter(Boolean));
+    // v8.16.0: plus the fields the project made required in Test Pulse (Severidad by default).
+    const fields = formFieldsOf(meta, [cf.bugSeverity, DEFAULT_CUSTOM_FIELDS.bugSeverity].filter(Boolean), requiredKeysOf(config));
     return {
       issueType: { id: String(type.id), name: String(type.name) },
       issueTypes: types.map(t => ({ id: String(t.id), name: String(t.name) })),
@@ -99,6 +100,17 @@ export function registerBugCreateResolvers(resolver) {
     if (!/^\d+$/.test(issueTypeId)) return { error: 'Tipo de incidencia inválido.' };
     // v8.3.0: checked before creating anything, so a refused report leaves no bug behind.
     if (payload?.incident?.kind === 'env' && !(await canReportEnvironment(projectRef, context))) return { error: ONLY_QA_MESSAGE };
+
+    // v8.16.0: fields the project made required in Test Pulse are checked HERE too, against the
+    // project's saved configuration (read as the app: it is the admins' setting, not the user's).
+    // A refused report leaves no bug behind.
+    let savedConfig = {};
+    try {
+      const cr = await api.asApp().requestJira(route`/rest/api/3/project/${String(projectRef)}/properties/testops-config`, { headers: { Accept: 'application/json' } });
+      if (cr.ok) savedConfig = (await cr.json())?.value || {};
+    } catch (e) { /* no saved config: the default (Severidad) applies */ }
+    const missingTp = missingRequiredFields(payload?.fields, requiredKeysOf(savedConfig));
+    if (missingTp.length) return { error: `Faltan campos obligatorios: ${missingTp.join(', ')}.` };
 
     // Field values: only fields the form showed (sent back with their shape) are accepted.
     const extra = {};
@@ -120,6 +132,17 @@ export function registerBugCreateResolvers(resolver) {
     if (!res.ok) return { error: `Jira no creó el bug: ${await jiraError(res)}` };
     const created = await res.json();
     console.log(`[bugCreate] created ${created.key} project=${projectRef} fields=${Object.keys(extra).length} by=${context?.accountId || 'unknown'}`);
+    // v8.16.0: the environment where the problem happened (the cycle's, or the one chosen for an
+    // environment incident) goes to Jira's Environment field, which the bug panel shows. Set
+    // after creating because that field is often not on the create screen; if Jira refuses it,
+    // the bug stays as created (the environment is in the description too).
+    const environment = String(payload?.environment || '').trim().slice(0, 200);
+    if (environment) {
+      const er = await api.asUser().requestJira(route`/rest/api/3/issue/${created.key}`, {
+        method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ fields: { environment: adfText(environment) } })
+      }).catch(() => null);
+      if (!er || !er.ok) console.warn(`[bugCreate] environment not set on ${created.key}: HTTP ${er?.status || 'error'}`);
+    }
     // v6.3.8: external evidence links (Drive videos…) as the bug's web links, as the user. A link
     // that fails does not undo the bug: it is reported back and stays in the description anyway.
     const linkFailed = [];

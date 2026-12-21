@@ -33,16 +33,66 @@ export const isRichText = (field) => /textarea/.test(String(field?.schema?.custo
  * @param {Object} metaFields fieldId → createmeta field
  * @param {string[]} severityIds candidate ids of the severity field
  */
-export function formFieldsOf(metaFields, severityIds = []) {
+/**
+ * v8.16.0 — fields Test Pulse can make REQUIRED when reporting a bug, on top of the ones Jira
+ * already requires. Chosen in Configuración › Defectos y SLA (projectConfig.bugRequiredFields).
+ * Until a project chooses, Severidad is required.
+ */
+export const BUG_REQUIRED_KEYS = ['severity', 'priority', 'versions', 'components'];
+export function requiredKeysOf(config) {
+  const list = config?.bugRequiredFields;
+  return Array.isArray(list) ? list.map(String).filter(k => BUG_REQUIRED_KEYS.includes(k)) : ['severity'];
+}
+
+/**
+ * Names of the Test Pulse-required fields the form showed but left empty. `fields` are the ones
+ * the browser sent back ({ role, name, value, hasOptions }). A list Jira gave no options for
+ * cannot be filled, so it is not demanded. A field missing from the bug's create screen is not
+ * sent, so it cannot be demanded either.
+ */
+export function missingRequiredFields(fields, requiredKeys) {
+  const keys = new Set(requiredKeys || []);
+  const empty = (v) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
+  return (Array.isArray(fields) ? fields : [])
+    .filter(f => f && keys.has(String(f.role || '')) && f.hasOptions !== false && empty(f.value))
+    .map(f => String(f.name || f.role));
+}
+
+/**
+ * Environment written by Test Pulse in the bug description ("Contexto de la prueba (Test Pulse)"
+ * › "Ambiente: QA"), for bugs created before v8.16.0 copied it to Jira's Environment field.
+ */
+export function envFromTestPulseDescription(adf) {
+  let found = '';
+  const walk = (node) => {
+    if (found || !node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (node.type === 'listItem') {
+      const text = JSON.stringify(node).match(/"text":"Ambiente: ([^"]{1,120})"/);
+      if (text) { found = text[1].trim(); return; }
+    }
+    walk(node.content);
+  };
+  walk(adf);
+  return found;
+}
+
+export function formFieldsOf(metaFields, severityIds = [], requiredKeys = []) {
   const all = Object.values(metaFields || {}).filter(f => f && f.fieldId && !OWN_FIELDS.has(f.fieldId));
   const sev = all.find(f => severityIds.includes(f.fieldId)) || all.find(f => /sever/i.test(String(f.name || '')));
   const pick = (id) => all.find(f => f.fieldId === id);
   const preferred = [sev, pick('priority'), pick('versions'), pick('components')].filter(Boolean);
   const required = all.filter(f => f.required && !f.hasDefaultValue && !preferred.includes(f));
+  const roleOf = (f) => (f === sev ? 'severity' : ['priority', 'versions', 'components'].includes(f.fieldId) ? f.fieldId : '');
+  const listShape = (f) => /option|priority|version|component/.test(shapeOf(f));
+  const hasOptions = (f) => !listShape(f) || shapeOf(f) === 'priority' || (Array.isArray(f.allowedValues) && f.allowedValues.length > 0);
   return [...preferred, ...required].map(f => ({
     fieldId: f.fieldId,
     name: String(f.name || f.fieldId),
-    required: Boolean(f.required && !f.hasDefaultValue),
+    role: roleOf(f),
+    hasOptions: hasOptions(f),
+    // Jira's own rule, or Test Pulse's (only when the field can actually be filled).
+    required: Boolean(f.required && !f.hasDefaultValue) || (Boolean(roleOf(f)) && requiredKeys.includes(roleOf(f)) && hasOptions(f)),
     shape: shapeOf(f),
     rich: isRichText(f),
     supported: SUPPORTED.has(shapeOf(f)),

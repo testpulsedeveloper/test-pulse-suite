@@ -184,8 +184,23 @@ export default function SettingsView({ ctx }) {
       const t = projectConfig?.slaTargets || {};
       const fieldOpts = (tp5Fields || []).filter(f => f && f.id && (f.custom || String(f.id).startsWith('customfield_')));
       const missing = [projectConfig?.originPhaseFieldId, projectConfig?.detectedEnvFieldId].filter(v => !v).length;
+      // v8.16.0: fields required when reporting a bug from Test Pulse, besides Jira's own.
+      // Until the project chooses, Severidad is required (same default as the server).
+      const BUG_REQ = [['severity', 'Severidad'], ['priority', 'Prioridad'], ['versions', 'Versiones afectadas'], ['components', 'Componentes']];
+      const reqKeys = Array.isArray(projectConfig?.bugRequiredFields) ? projectConfig.bugRequiredFields : ['severity'];
+      const toggleReq = (k, on) => setProjectConfig(prev => ({ ...(prev || {}), bugRequiredFields: on ? [...new Set([...reqKeys, k])] : reqKeys.filter(x => x !== k) }));
       return (
         <>
+          <div className="tp5-card tp5-qcard">
+            <div className="tp5-section__head" style={{ marginBottom: 0 }}>
+              <h3 className="tp5-h2">Campos obligatorios al reportar un bug</h3>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 20px' }}>
+              {BUG_REQ.map(([k, label]) => (
+                <label key={k} className="tp5-radio"><input type="checkbox" checked={reqKeys.includes(k)} disabled={!isAdmin} onChange={e => toggleReq(k, e.target.checked)} /> {label}</label>
+              ))}
+            </div>
+          </div>
           {(() => {
             // v4.52.0 — editable SLA levels. Each project has its own severities (the options of
             // the severity field of its bug type), so the admin decides the levels: a name, the

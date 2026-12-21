@@ -10,6 +10,7 @@
  */
 
 import api, { route } from '@forge/api';
+import { envFromTestPulseDescription } from '../utils/bugForm.js';
 import { getBusinessMilliseconds, analyzeBugChangelog } from '../utils/slaHelpers.js';
 import { invalidateProjectReportCache } from '../utils/reportSnapshotCache.js';
 import { DEFAULT_CUSTOM_FIELDS, resolveCustomFields } from '../utils/customFieldConfig.js';
@@ -486,7 +487,9 @@ export function registerBugResolvers(resolver) {
       if (rf.environment) environmentText = rf.environment;
       else if (typeof f.environment === 'string') environmentText = f.environment;
       else if (f.environment && typeof f.environment === 'object') environmentText = f.environment;
-      const environmentPlainText = extractPlainTextFromEnv(f.environment, rf.environment);
+      // v8.16.0: bugs created by Test Pulse before the environment was copied to Jira's field
+      // still show it, read from their description ("Ambiente: QA").
+      const environmentPlainText = extractPlainTextFromEnv(f.environment, rf.environment) || envFromTestPulseDescription(f.description);
 
       // 6. Strict Fecha Estimada (custom field, NOT duedate) and *Severity (custom field, NOT priority)
       // Shown value comes ONLY from the chosen field, never from another candidate.
