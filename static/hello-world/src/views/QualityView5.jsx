@@ -13,7 +13,7 @@ import { CLOSURE_REASONS, closureOf } from '../utils/cycleClosure';
 import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '../utils/queryClient';
 import { bugFilterOptions, filterBugRows } from '../utils/bugListFilters';
-import { BUG_COLUMNS, BUG_COLUMNS_STORAGE_KEY, DEFAULT_BUG_COLUMN_IDS, bugColumnById, readBugColumnChoice, toggleBugColumn, moveBugColumn, sortBugRows, nextBugSort, bugExportTable } from '../utils/bugColumns';
+import { BUG_COLUMNS, BUG_COLUMNS_STORAGE_KEY, DEFAULT_BUG_COLUMN_IDS, bugColumnById, readBugColumnChoice, toggleBugColumn, moveBugColumn, moveBugColumnTo, sortBugRows, nextBugSort, bugExportTable } from '../utils/bugColumns';
 import { buildCsv, buildXlsx, downloadFile } from '../utils/sheetExport';
 import { SidePanelToggle, useSidePanelHidden } from '../components/SidePanel';
 import { slaLevelsOf, groupKeyOf, mttrBySeverity, slaCompliance, firstPassYield, severityGroup, severityDisplay, formatBusinessDuration } from '../utils/qaKpis';
@@ -120,6 +120,19 @@ export default function QualityView5({ ctx, d }) {
   const [bugColumnIds, setBugColumnIds] = useState(() => { try { return readBugColumnChoice(localStorage.getItem(BUG_COLUMNS_STORAGE_KEY)); } catch (_) { return DEFAULT_BUG_COLUMN_IDS; } });
   useEffect(() => { try { localStorage.setItem(BUG_COLUMNS_STORAGE_KEY, JSON.stringify(bugColumnIds)); } catch (_) { /* private window: not remembered */ } }, [bugColumnIds]);
   const [bugColumnsOpen, setBugColumnsOpen] = useState(false);
+  // v8.24.0: drag and drop to reorder the shown columns, in the "Columnas" panel and on the table
+  // headers. `dragCol` is the column being dragged, `dragOverCol` the one under the pointer.
+  const [dragCol, setDragCol] = useState('');
+  const [dragOverCol, setDragOverCol] = useState('');
+  const dragProps = (id) => ({
+    draggable: true,
+    onDragStart: (e) => { setDragCol(id); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', id); } catch (_) { /* old browsers */ } },
+    onDragOver: (e) => { if (!dragCol || dragCol === id) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (dragOverCol !== id) setDragOverCol(id); },
+    onDragLeave: () => { if (dragOverCol === id) setDragOverCol(''); },
+    onDrop: (e) => { e.preventDefault(); if (dragCol) setBugColumnIds(ids => moveBugColumnTo(ids, dragCol, id)); setDragCol(''); setDragOverCol(''); },
+    onDragEnd: () => { setDragCol(''); setDragOverCol(''); },
+  });
+  const dragClass = (id) => `${dragCol === id ? ' is-dragging' : ''}${dragOverCol === id ? ' is-dragover' : ''}`;
   const [bugSort, setBugSort] = useState(null);
   // The picker closes on a click outside it or with Escape (as Repositorio's).
   useEffect(() => {
@@ -718,7 +731,9 @@ export default function QualityView5({ ctx, d }) {
                     const on = bugColumnIds.includes(col.id);
                     const i = bugColumnIds.indexOf(col.id);
                     return (
-                      <span key={col.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span key={col.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                        className={on ? `tp5-dragitem${dragClass(col.id)}` : undefined} {...(on ? dragProps(col.id) : {})}>
+                        {on && <span className="tp5-draghandle" aria-hidden="true" title="Arrastra para mover">⋮⋮</span>}
                         <label className="tp5-cfgcheck" style={{ flex: 1 }}>
                           <input type="checkbox" checked={on} onChange={e => setBugColumnIds(ids => toggleBugColumn(ids, col.id, e.target.checked))} /> {col.label}
                         </label>
@@ -764,7 +779,9 @@ export default function QualityView5({ ctx, d }) {
                 {[{ id: 'key', label: 'Clave' }, { id: 'summary', label: 'Resumen' }, ...shownBugColumns].map(col => {
                   const on = bugSort?.id === col.id;
                   return (
-                    <th key={col.id} aria-sort={on ? (bugSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                    <th key={col.id} aria-sort={on ? (bugSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                      /* v8.24.0: optional columns can be dragged to another place (Clave and Resumen stay first). */
+                      {...(bugColumnIds.includes(col.id) ? { ...dragProps(col.id), className: `tp5-dragth${dragClass(col.id)}`, title: 'Arrastra para mover la columna' } : {})}>
                       <button type="button" className="tp5-thsort" onClick={() => setBugSort(sv => nextBugSort(sv, col.id))}>
                         {col.label}{on ? (bugSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}
                       </button>

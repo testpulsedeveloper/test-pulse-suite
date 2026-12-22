@@ -91,6 +91,20 @@ export function moveBugColumn(ids, id, delta) {
 }
 
 /**
+ * v8.24.0 — drag and drop: the column `fromId` takes the place of `toId` (the others shift).
+ * Unknown ids or the same id → the same order.
+ */
+export function moveBugColumnTo(ids, fromId, toId) {
+  const arr = [...(ids || [])];
+  const i = arr.indexOf(fromId);
+  const j = arr.indexOf(toId);
+  if (i < 0 || j < 0 || i === j) return arr;
+  arr.splice(i, 1);
+  arr.splice(j, 0, fromId);
+  return arr;
+}
+
+/**
  * Rows sorted by a column ({ id, dir: 'asc' | 'desc' }); no sort → the list's own order
  * (open first by severity and age, then closed). Rows with no value always go last, and equal
  * values keep their original order (stable sort). "key" / "summary" sort by the bug key / text.

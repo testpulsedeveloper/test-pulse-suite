@@ -1,7 +1,7 @@
 /** Columns of Calidad › Defectos: choice, order and sorting (made-up data). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readBugColumnChoice, DEFAULT_BUG_COLUMN_IDS, toggleBugColumn, moveBugColumn, sortBugRows, nextBugSort, bugColumnById } from '../static/hello-world/src/utils/bugColumns.js';
+import { readBugColumnChoice, DEFAULT_BUG_COLUMN_IDS, toggleBugColumn, moveBugColumn, moveBugColumnTo, sortBugRows, nextBugSort, bugColumnById } from '../static/hello-world/src/utils/bugColumns.js';
 
 test('stored choice keeps its order and drops unknown ids', () => {
   assert.deepEqual(readBugColumnChoice(null), DEFAULT_BUG_COLUMN_IDS);
@@ -55,4 +55,11 @@ test('age column shows business time', async () => {
   assert.equal(ageText({ ageHours: 12, ageDays: 1 }), '1 d hábil');
   assert.equal(ageText({ ageHours: 34, ageDays: 3 }), '3 d hábiles');
   assert.equal(ageText({ ageDays: 5 }), '5 días');
+});
+
+test('v8.24.0: drag and drop puts the dragged column in the place of the target', () => {
+  assert.deepEqual(moveBugColumnTo(['a', 'b', 'c', 'd'], 'd', 'b'), ['a', 'd', 'b', 'c']);
+  assert.deepEqual(moveBugColumnTo(['a', 'b', 'c', 'd'], 'a', 'c'), ['b', 'c', 'a', 'd']);
+  assert.deepEqual(moveBugColumnTo(['a', 'b'], 'a', 'a'), ['a', 'b']);
+  assert.deepEqual(moveBugColumnTo(['a', 'b'], 'x', 'a'), ['a', 'b']);
 });
