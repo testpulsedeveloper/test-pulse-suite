@@ -22,6 +22,7 @@ import FileTypeIcon5 from '../components/FileTypeIcon5';
 import EnvDowntimeBar from '../components/EnvDowntimeBar';
 import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResizeHandle, getDockOverlayStyle, getDockContainerStyle, DOCK_SPLIT_WIDTH } from '../components/PanelDockSwitcher';
 import { SidePanelToggle, useSidePanelHidden } from '../components/SidePanel';
+import { PageSizePager, savePageSize } from '../components/PageSize';
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const day = (v) => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
@@ -534,7 +535,7 @@ export default function ExecutionView5({ ctx, d }) {
     folderPaths, expandedExecutionTest, setExpandedExecutionTest, handleToggleExecutionTest, openAssignModal, availableEnvironments,
     addNotification, selectedProjectId, clearPersistentCache, queryClient, setRefreshTrigger, runningTests, findTc, setActiveTab,
     executionTestDetails, executionCurrentPage, setExecutionCurrentPage, myAccountId,
-    executionSearchQuery, setExecutionSearchQuery
+    executionSearchQuery, setExecutionSearchQuery, executionPageSize, setExecutionPageSize
   } = ctx;
   // v5.6.0: "Agrupar por carpeta" / "Sin agrupar" for the case list (remembered per browser),
   // and which folder groups are closed.
@@ -675,7 +676,9 @@ export default function ExecutionView5({ ctx, d }) {
                 </button>
               ))}
             </div>
-            <div className="tp5-toolbar" style={{ justifyContent: 'flex-end' }}>
+            {/* v8.22.0: one ordered row — search, tester and folder filters on the left, grouping
+                on the right (before, the grouping sat in the middle and the folder at the far end). */}
+            <div className="tp5-toolbar">
               {/* v7.1.0: search by case name or key; every word must appear ("venta oms"). */}
               <span className="tp5-search" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flex: '1 1 240px', maxWidth: 360 }}>
                 <input
@@ -697,15 +700,15 @@ export default function ExecutionView5({ ctx, d }) {
                 <option value="UNASSIGNED">Sin asignar</option>
                 {testerOptions.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
-              <span role="group" aria-label="Agrupar" className="tp5-seg" style={{ marginRight: 'auto' }}>
-                <button type="button" className={groupMode === 'folder' ? 'is-on' : undefined} aria-pressed={groupMode === 'folder'} onClick={() => changeGroupMode('folder')}>Agrupar por carpeta</button>
-                <button type="button" className={groupMode === 'none' ? 'is-on' : undefined} aria-pressed={groupMode === 'none'} onClick={() => changeGroupMode('none')}>Sin agrupar</button>
-              </span>
               <select className="tp5-select" aria-label="Carpeta" value={execFolderFilter} onChange={e => { setExecFolderFilter(e.target.value); setExecutionCurrentPage(1); }}>
                 <option value="">Todas las carpetas</option>
                 <option value="__ROOT__">Sin carpeta</option>
                 {folderPaths.map(f => <option key={f.id} value={f.id}>{f.path}</option>)}
               </select>
+              <span role="group" aria-label="Agrupar" className="tp5-seg" style={{ marginLeft: 'auto' }}>
+                <button type="button" className={groupMode === 'folder' ? 'is-on' : undefined} aria-pressed={groupMode === 'folder'} onClick={() => changeGroupMode('folder')}>Agrupar por carpeta</button>
+                <button type="button" className={groupMode === 'none' ? 'is-on' : undefined} aria-pressed={groupMode === 'none'} onClick={() => changeGroupMode('none')}>Sin agrupar</button>
+              </span>
             </div>
 
             <div className="tp5-card tp5-table-wrap">
@@ -764,15 +767,10 @@ export default function ExecutionView5({ ctx, d }) {
                 </tbody>
               </table>
             </div>
-            {totalPages > 1 && (
-              <div className="tp5-pager">
-                <span>Página {safeCurrentPage} de {totalPages} · {filteredTests.length} casos</span>
-                <span className="tp5-pager__btns">
-                  <button type="button" className="tp5-chip" disabled={safeCurrentPage <= 1} onClick={() => setExecutionCurrentPage(safeCurrentPage - 1)}>Anterior</button>
-                  <button type="button" className="tp5-chip" disabled={safeCurrentPage >= totalPages} onClick={() => setExecutionCurrentPage(safeCurrentPage + 1)}>Siguiente</button>
-                </span>
-              </div>
-            )}
+            {/* v8.22.0: rows per page (25 / 50 / 100 / Todos), shared with Planeación. */}
+            <PageSizePager total={filteredTests.length} page={safeCurrentPage} size={executionPageSize}
+              onPage={setExecutionCurrentPage}
+              onSize={(v) => { savePageSize(v); setExecutionPageSize(v); setExecutionCurrentPage(1); }} />
           </>
         )}
       </section>

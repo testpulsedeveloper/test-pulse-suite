@@ -29,6 +29,7 @@ import { uploadFileToIssue } from './utils/jiraAttachments';
 import { invoke, queryClient, clearPersistentCache, findFoldersBackup, discardFoldersBackup, dropFoldersFromCache, invalidateModuleCache } from './utils/queryClient';
 import { buildCaseExportRows, toCsv, toXlsx, downloadFile, casesInFolders } from './utils/caseExport';
 import { extractEpicAndRequirement } from './utils/traceabilityHelpers';
+import { readPageSize } from './components/PageSize';
 import { SidePanelToggle, useSidePanelHidden } from './components/SidePanel';
 import { REPO_COLUMNS_STORAGE_KEY, DEFAULT_COLUMN_IDS, readColumnChoice, REPO_COLUMNS, visibleColumns } from './utils/repoColumns';
 // v4.23.1: editing a Test Case directly in the side panel of Design.
@@ -37,7 +38,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.21.0'}`;
+const APP_VERSION = `v${packageJson.version || '8.22.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -301,7 +302,8 @@ function App() {
   const deferredExecutionSearch = useDeferredValue(executionSearchQuery);
   const [executionSortBy, setExecutionSortBy] = useState('none');
   const [executionCurrentPage, setExecutionCurrentPage] = useState(1);
-  const [executionPageSize, setExecutionPageSize] = useState(20);
+  // v8.22.0: rows per page of the Ejecución list (25 / 50 / 100 / Todos), remembered in this browser.
+  const [executionPageSize, setExecutionPageSize] = useState(() => readPageSize());
 
   // Tester / folder filters + folder grouping (Planning & Execution)
   const [execTesterFilter, setExecTesterFilter] = useState('ALL'); // 'ALL' | 'MINE' | 'UNASSIGNED' | accountId
@@ -6834,13 +6836,13 @@ Then el sistema valida la identidad.
 
   const renderPlanningTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando módulo de Planning..." />}>
-      <PlanningView ctx={{ folders, setProjectConfig, handleResyncCycle, resyncRunning, resyncProgress, resyncResult, resyncCycleId, snapshotFieldMap, activeCycleIdRef, addNotification, addingProgress, availableEnvironments, calcScheduleDays, cycleScheduleForm, cycleTests, deferredSearchQuery, deletedIdsRef, filteredTestCycles, findTc, folderPaths, getExecVal, handleCreateIssue, openRenameDialog, handleCycleSelect, handleLinkCycleToPlan, handleRemoveManyFromCycle, handleRemoveTestFromCycle, handleSaveCycleSchedule, handleSavePlanSchedule, handleUnlinkCycleFromPlan, handleDeleteCycle, canDeleteIssues, isAddingAll, isAdmin, isCycleInPlan, perCycleCacheRef, perCycleDeletedRef, planScheduleForm, planningExecutionType, planningFolder, planningPriority, projectConfig, safeSetCycleTests, selectedCycle, selectedPlanId, selectedProjectId, selectedTestsForCycle, setActiveTab, setAddingProgress, setCycleScheduleForm, setCycleTests, setIsAddingAll, setPlanScheduleForm, setPlanningExecutionType, setPlanningFolder, setPlanningPriority, setSelectedCycle, setSelectedPlanId, setSelectedTestsForCycle, setTestCycles, setTestPlans, showConfirm, testCases, testCycles, testPlans }} />
+      <PlanningView ctx={{ _uid, _uname, matchesTester, matchesFolder, myAccountId, folders, setProjectConfig, handleResyncCycle, resyncRunning, resyncProgress, resyncResult, resyncCycleId, snapshotFieldMap, activeCycleIdRef, addNotification, addingProgress, availableEnvironments, calcScheduleDays, cycleScheduleForm, cycleTests, deferredSearchQuery, deletedIdsRef, filteredTestCycles, findTc, folderPaths, getExecVal, handleCreateIssue, openRenameDialog, handleCycleSelect, handleLinkCycleToPlan, handleRemoveManyFromCycle, handleRemoveTestFromCycle, handleSaveCycleSchedule, handleSavePlanSchedule, handleUnlinkCycleFromPlan, handleDeleteCycle, canDeleteIssues, isAddingAll, isAdmin, isCycleInPlan, perCycleCacheRef, perCycleDeletedRef, planScheduleForm, planningExecutionType, planningFolder, planningPriority, projectConfig, safeSetCycleTests, selectedCycle, selectedPlanId, selectedProjectId, selectedTestsForCycle, setActiveTab, setAddingProgress, setCycleScheduleForm, setCycleTests, setIsAddingAll, setPlanScheduleForm, setPlanningExecutionType, setPlanningFolder, setPlanningPriority, setSelectedCycle, setSelectedPlanId, setSelectedTestsForCycle, setTestCycles, setTestPlans, showConfirm, testCases, testCycles, testPlans }} />
     </Suspense>
   );
 
   const renderExecutionTab = () => (
     <Suspense fallback={<TestPulseLoader size={64} text="Cargando módulo de Execution..." />}>
-      <ExecutionView ctx={{ selectedProjectId, handleSaveRunFields, handleCreateIssue, _uid, _uname, addNotification, availableEnvironments, calcScheduleDays, cycleScheduleForm, cycleTests, deferredExecutionSearch, doLinkBug, handleUnlinkBug, projectConfig, askArex, arexSignal, setArexReview, execFolderFilter, execTesterFilter, execTesterFilterSource, executionCurrentPage, executionPageSize, executionSearchQuery, executionSortBy, executionStatusFilter, executionTestDetails, expandedExecutionTest, filteredTestCycles, findTc, folderPaths, formatScenarioHtml, getExecVal, handleAddIteration, handleCaptureScreen, handleCreateBug, handleCreateIssue, handleCycleSelect, handleDeleteEvidence, handleAddEvidenceLink, handleDeleteIteration, handleIterationChange, handleOpenQrCapture, handlePreviewEvidence, handleRunTest, handleStopExecution, handleToggleExecutionTest, handleUpdateTestStatus, handleUploadEvidence, isCycleInPlan, isResizing, isTestMine, matchesFolder, matchesTester, mergeIterationsPreservingLocal, myAccountId, openAssignModal, runningTests, selectedCycle, selectedPlanId, setActiveTab, setExecFolderFilter, setExecTesterFilter, setExecTesterFilterSource, setExecutionCurrentPage, setExecutionSearchQuery, setExecutionStatusFilter, setExpandedExecutionTest, setRefreshTrigger, setSelectedBug, setSelectedPlanId, testCycles, testPlans }} />
+      <ExecutionView ctx={{ selectedProjectId, setExecutionPageSize, handleSaveRunFields, handleCreateIssue, _uid, _uname, addNotification, availableEnvironments, calcScheduleDays, cycleScheduleForm, cycleTests, deferredExecutionSearch, doLinkBug, handleUnlinkBug, projectConfig, askArex, arexSignal, setArexReview, execFolderFilter, execTesterFilter, execTesterFilterSource, executionCurrentPage, executionPageSize, executionSearchQuery, executionSortBy, executionStatusFilter, executionTestDetails, expandedExecutionTest, filteredTestCycles, findTc, folderPaths, formatScenarioHtml, getExecVal, handleAddIteration, handleCaptureScreen, handleCreateBug, handleCreateIssue, handleCycleSelect, handleDeleteEvidence, handleAddEvidenceLink, handleDeleteIteration, handleIterationChange, handleOpenQrCapture, handlePreviewEvidence, handleRunTest, handleStopExecution, handleToggleExecutionTest, handleUpdateTestStatus, handleUploadEvidence, isCycleInPlan, isResizing, isTestMine, matchesFolder, matchesTester, mergeIterationsPreservingLocal, myAccountId, openAssignModal, runningTests, selectedCycle, selectedPlanId, setActiveTab, setExecFolderFilter, setExecTesterFilter, setExecTesterFilterSource, setExecutionCurrentPage, setExecutionSearchQuery, setExecutionStatusFilter, setExpandedExecutionTest, setRefreshTrigger, setSelectedBug, setSelectedPlanId, testCycles, testPlans }} />
     </Suspense>
   );
 

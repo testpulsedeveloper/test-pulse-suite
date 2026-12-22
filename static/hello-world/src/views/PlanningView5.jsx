@@ -22,6 +22,7 @@ import CaseTreePicker5, { getDragCases, TP_CASES_DRAG_TYPE } from '../components
 import { matchesCaseSearch, searchTerms } from '../utils/caseSearch';
 import { CLOSURE_REASONS, closureOf, isCycleClosed, closureSuggestion, carryOverCases, pendingBreakdown, DEFAULT_CARRY } from '../utils/cycleClosure';
 import { SidePanelToggle, useSidePanelHidden } from '../components/SidePanel';
+import { PageSizePager, readPageSize, savePageSize, pageOf } from '../components/PageSize';
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const range = (a, b, withYear) => {
@@ -210,6 +211,13 @@ export default function PlanningView5({ ctx, d }) {
   const [calSnapshot, setCalSnapshot] = useState(null);
   const [availSearch, setAvailSearch] = useState('');
   const [cycleSearch, setCycleSearch] = useState('');
+  // v8.22.0: the same filters as Ejecución for "En el ciclo" — status, tester and folder — and
+  // rows per page (25 / 50 / 100 / Todos, shared with Ejecución).
+  const [cycStatus, setCycStatus] = useState('ALL');
+  const [cycTester, setCycTester] = useState('ALL');
+  const [cycFolder, setCycFolder] = useState('');
+  const [cycPage, setCycPage] = useState(1);
+  const [cycSize, setCycSize] = useState(() => readPageSize());
   const deferredAvailSearch = useDeferredValue(availSearch);
   const deferredCycleSearch = useDeferredValue(cycleSearch);
   // Another cycle starts without a search, so none of its cases is hidden by surprise.
@@ -294,12 +302,34 @@ export default function PlanningView5({ ctx, d }) {
   const cycleTerms = useMemo(() => searchTerms(deferredCycleSearch), [deferredCycleSearch]);
   // Only the key and name shown in the row: the key of the Test Run is not on screen here, and a
   // case found by it could be removed by surprise with "Quitar filtrados".
-  const shownCycleTests = cycleTerms.length
+  const searchedCycleTests = cycleTerms.length
     ? deduplicatedCycleTests.filter(t => {
       const tc = findTc(t.testCaseId || t.id) || {};
       return matchesCaseSearch({ key: t.testCaseKey || t.key || tc.key, summary: t.summary || tc.summary }, cycleTerms);
     })
     : deduplicatedCycleTests;
+  // Status, tester and folder use the same rules as Ejecución (ctx.matchesTester / matchesFolder).
+  const cycleFilterOn = Boolean(cycleTerms.length || cycStatus !== 'ALL' || cycTester !== 'ALL' || cycFolder);
+  const shownCycleTests = useMemo(() => searchedCycleTests.filter(t =>
+    (cycStatus === 'ALL' || normalizeUiStatus(t.status) === cycStatus)
+    && (!ctx.matchesTester || ctx.matchesTester(t, cycTester))
+    && (!ctx.matchesFolder || ctx.matchesFolder(t, cycFolder))
+  ), [searchedCycleTests, cycStatus, cycTester, cycFolder, ctx.matchesTester, ctx.matchesFolder]);
+  const cycCounts = useMemo(() => {
+    const c = { ALL: deduplicatedCycleTests.length, Passed: 0, Failed: 0, Blocked: 0, 'Not Run': 0 };
+    deduplicatedCycleTests.forEach(t => { const st = normalizeUiStatus(t.status); c[st] = (c[st] || 0) + 1; });
+    return c;
+  }, [deduplicatedCycleTests]);
+  const cycTesterOptions = useMemo(() => {
+    const m = new Map();
+    if (ctx._uid && ctx._uname) deduplicatedCycleTests.forEach(t => [t.assignee, t.executedBy].forEach(u => {
+      const id = ctx._uid(u); const name = ctx._uname(u);
+      if (id && name && !m.has(id)) m.set(id, name);
+    }));
+    return [...m.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  }, [deduplicatedCycleTests, ctx._uid, ctx._uname]);
+  const cycPaged = pageOf(shownCycleTests, cycPage, cycSize);
+  const setCycFilter = (fn) => (v) => { fn(v); setCycPage(1); };
   const selSet = new Set((selectedTestsForCycle || []).map(String));
   const folderName = (id) => (folderPaths.find(f => f.id === id)?.name || 'Sin carpeta');
   const priorities = useMemo(() => [...new Set((ctx.testCases || []).map(tc => tc.rawFields?.priority?.name).filter(Boolean))], [ctx.testCases]);
@@ -515,27 +545,48 @@ export default function PlanningView5({ ctx, d }) {
             }}>
             {dropOver && <div className="tp5-dropzone" aria-hidden="true">Suelta aquí para agregar al ciclo</div>}
             <div className="tp5-cases__head">
-              <h2 className="tp5-h2">En el ciclo · {cycleTerms.length ? `${shownCycleTests.length} de ` : ''}{deduplicatedCycleTests.length}</h2>
+              <h2 className="tp5-h2">En el ciclo · {cycleFilterOn ? `${shownCycleTests.length} de ` : ''}{deduplicatedCycleTests.length}</h2>
               {/* With a search, only the cases found are removed: never one that is not on screen. */}
               {shownCycleTests.length > 0 && (
                 <button type="button" className="tp5-chip tp5-chip--danger" disabled={cycleSearch !== deferredCycleSearch} onClick={() => {
                   const ids = shownCycleTests.map(t => t.id);
-                  if (cycleTerms.length) showConfirm('Quitar los casos filtrados', `¿Quitar del ciclo ${ids.length === 1 ? 'el caso que coincide' : `los ${ids.length} casos que coinciden`} con «${deferredCycleSearch.trim()}»?`, () => handleRemoveManyFromCycle(ids), { danger: true, confirmLabel: 'Quitar filtrados' });
+                  if (cycleFilterOn) showConfirm('Quitar los casos filtrados', `¿Quitar del ciclo ${ids.length === 1 ? 'el caso que coincide' : `los ${ids.length} casos que coinciden`} con los filtros?`, () => handleRemoveManyFromCycle(ids), { danger: true, confirmLabel: 'Quitar filtrados' });
                   else showConfirm('Quitar todos los casos', `¿Quitar los ${ids.length} casos del ciclo?`, () => handleRemoveManyFromCycle(ids), { danger: true, confirmLabel: 'Quitar todos' });
-                }}>{cycleTerms.length ? 'Quitar filtrados' : 'Quitar todos'}</button>
+                }}>{cycleFilterOn ? 'Quitar filtrados' : 'Quitar todos'}</button>
               )}
               <button type="button" className="tp5-btn tp5-btn--primary" aria-expanded={addOpen} onClick={() => setAddOpen(o => !o)}>+ Agregar casos</button>
             </div>
             {deduplicatedCycleTests.length > 0 && (
-              <div className="tp5-toolbar" style={{ padding: '0 16px 12px' }}>
-                <CaseSearchBox value={cycleSearch} onChange={setCycleSearch} label="Buscar caso en el ciclo por nombre o clave" />
-              </div>
+              <>
+                <div className="tp5-pills" role="group" aria-label="Filtrar por estado" style={{ padding: '0 16px 10px' }}>
+                  {[['ALL', 'Todos'], ['Passed', 'Passed'], ['Failed', 'Failed'], ['Blocked', 'Blocked'], ['Not Run', 'Sin ejecutar']].map(([id, label]) => (
+                    <button key={id} type="button" className={`tp5-pill--${id === 'ALL' ? 'all' : STATUS_TONE[id]}${cycStatus === id ? ' is-on' : ''}`} aria-pressed={cycStatus === id}
+                      onClick={() => setCycFilter(setCycStatus)(id)}>
+                      {id !== 'ALL' && <span className="tp5-pill__dot" aria-hidden="true" />}{label}<span className="tp5-pill__n">{cycCounts[id] || 0}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="tp5-toolbar" style={{ padding: '0 16px 12px' }}>
+                  <CaseSearchBox value={cycleSearch} onChange={setCycFilter(setCycleSearch)} label="Buscar caso en el ciclo por nombre o clave" />
+                  <select className="tp5-select" aria-label="Tester" value={cycTester} onChange={e => setCycFilter(setCycTester)(e.target.value)}>
+                    <option value="ALL">Todos los testers</option>
+                    {ctx.myAccountId && <option value="MINE">Mis asignaciones</option>}
+                    <option value="UNASSIGNED">Sin asignar</option>
+                    {cycTesterOptions.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                  <select className="tp5-select" aria-label="Carpeta" value={cycFolder} onChange={e => setCycFilter(setCycFolder)(e.target.value)}>
+                    <option value="">Todas las carpetas</option>
+                    <option value="__ROOT__">Sin carpeta</option>
+                    {folderPaths.map(f => <option key={f.id} value={f.id}>{f.path}</option>)}
+                  </select>
+                </div>
+              </>
             )}
             <div className="tp5-table-wrap">
               <table className="tp5-table" style={{ minWidth: 0 }}>
                 <thead><tr><th>Caso</th><th>Carpeta</th><th>Estado</th><th><span className="tp5-sr-only">Quitar</span></th></tr></thead>
                 <tbody>
-                  {shownCycleTests.map(t => {
+                  {cycPaged.rows.map(t => {
                     const tc = findTc(t.testCaseId || t.id) || {};
                     const st = normalizeUiStatus(t.status);
                     return (
@@ -548,10 +599,16 @@ export default function PlanningView5({ ctx, d }) {
                     );
                   })}
                   {deduplicatedCycleTests.length === 0 && <tr><td colSpan={4} className="tp5-subtle">El ciclo aún no tiene casos. Usa «Agregar casos».</td></tr>}
-                  {deduplicatedCycleTests.length > 0 && shownCycleTests.length === 0 && <tr><td colSpan={4} className="tp5-subtle">Ningún caso del ciclo coincide con la búsqueda.</td></tr>}
+                  {deduplicatedCycleTests.length > 0 && shownCycleTests.length === 0 && <tr><td colSpan={4} className="tp5-subtle">Ningún caso del ciclo coincide con los filtros.</td></tr>}
                 </tbody>
               </table>
             </div>
+            {shownCycleTests.length > 25 && (
+              <div style={{ padding: '10px 16px' }}>
+                <PageSizePager total={shownCycleTests.length} page={cycPaged.page} size={cycSize} onPage={setCycPage}
+                  onSize={(v) => { savePageSize(v); setCycSize(v); setCycPage(1); }} />
+              </div>
+            )}
           </section>
 
           {addOpen && (
