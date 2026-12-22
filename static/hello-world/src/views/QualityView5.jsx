@@ -707,25 +707,6 @@ export default function QualityView5({ ctx, d }) {
         <section className="tp5-card tp5-qcard">
           <div className="tp5-section__head">
             <h2 className="tp5-h2">Defectos · {bugRows.length}{bugFilter === 'todos' && !bugExtraOn ? ` (${defects.open} abiertos · ${defects.total - defects.open} cerrados)` : ''}{bugExtraOn ? ` de ${scopeBugRows.length}` : ''}</h2>
-            <span className="tp5-seg" role="group" aria-label="Abiertos o cerrados">
-              {[['todos', `Todos · ${defects.total}`], ['abiertos', `Abiertos · ${defects.open}`], ['cerrados', `Cerrados · ${defects.total - defects.open}`]].map(([id, label]) => (
-                <button key={id} type="button" className={bugFilter === id ? 'is-on' : ''} aria-pressed={bugFilter === id} onClick={() => setBugFilter(id)}>{label}</button>
-              ))}
-            </span>
-            {[['assignee', 'asignado', 'Todos los asignados'], ['severity', 'severidad', 'Todas las severidades'], ['status', 'estado de Jira', 'Todos los estados']].map(([k, label, any]) => {
-              const opts = bugOptions[k];
-              const chosen = bugExtra[k];
-              return (
-                <select key={k} className="tp5-select" aria-label={`Filtrar defectos por ${label}`} value={chosen}
-                  style={{ maxWidth: 220, ...(chosen ? { borderColor: 'var(--tp5-primary)', color: 'var(--tp5-info-text)', fontWeight: 600 } : {}) }}
-                  onChange={e => setBugExtra(f => ({ ...f, [k]: e.target.value }))}>
-                  <option value="">{any}</option>
-                  {chosen && !opts.some(o => o.value === chosen) && <option value={chosen}>{chosen} · 0</option>}
-                  {opts.map(o => <option key={o.value} value={o.value}>{o.value} · {o.count}</option>)}
-                </select>
-              );
-            })}
-            {bugExtraOn && <button type="button" className="tp5-link" style={{ width: 'auto', fontSize: 13 }} onClick={() => setBugExtra({ assignee: '', severity: '', status: '' })}>Limpiar filtros</button>}
             <span className="tp5-menu tp5-colpicker" style={{ marginLeft: 'auto' }}>
               <button type="button" className="tp5-btn tp5-btn--secondary tp5-btn--sm" aria-haspopup="dialog" aria-expanded={bugColumnsOpen} onClick={() => setBugColumnsOpen(o => !o)}>
                 Columnas · {shownBugColumns.length + 2}
@@ -752,6 +733,29 @@ export default function QualityView5({ ctx, d }) {
                 </div>
               )}
             </span>
+          </div>
+          {/* v8.23.1: filters on their own row under the title (before, "Columnas" wrapped alone
+              to a second line), in the same order as the other lists. */}
+          <div className="tp5-toolbar">
+              <span className="tp5-seg" role="group" aria-label="Abiertos o cerrados">
+                {[['todos', `Todos · ${defects.total}`], ['abiertos', `Abiertos · ${defects.open}`], ['cerrados', `Cerrados · ${defects.total - defects.open}`]].map(([id, label]) => (
+                  <button key={id} type="button" className={bugFilter === id ? 'is-on' : ''} aria-pressed={bugFilter === id} onClick={() => setBugFilter(id)}>{label}</button>
+                ))}
+              </span>
+              {[['assignee', 'asignado', 'Todos los asignados'], ['severity', 'severidad', 'Todas las severidades'], ['status', 'estado de Jira', 'Todos los estados']].map(([k, label, any]) => {
+                const opts = bugOptions[k];
+                const chosen = bugExtra[k];
+                return (
+                  <select key={k} className="tp5-select" aria-label={`Filtrar defectos por ${label}`} value={chosen}
+                    style={{ maxWidth: 220, ...(chosen ? { borderColor: 'var(--tp5-primary)', color: 'var(--tp5-info-text)', fontWeight: 600 } : {}) }}
+                    onChange={e => setBugExtra(f => ({ ...f, [k]: e.target.value }))}>
+                    <option value="">{any}</option>
+                    {chosen && !opts.some(o => o.value === chosen) && <option value={chosen}>{chosen} · 0</option>}
+                    {opts.map(o => <option key={o.value} value={o.value}>{o.value} · {o.count}</option>)}
+                  </select>
+                );
+              })}
+              {bugExtraOn && <button type="button" className="tp5-link" style={{ width: 'auto', fontSize: 13 }} onClick={() => setBugExtra({ assignee: '', severity: '', status: '' })}>Limpiar filtros</button>}
           </div>
           <div className="tp5-table-wrap">
             <table className="tp5-table">
