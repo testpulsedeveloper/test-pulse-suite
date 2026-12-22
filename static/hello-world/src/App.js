@@ -29,14 +29,14 @@ import { uploadFileToIssue } from './utils/jiraAttachments';
 import { invoke, queryClient, clearPersistentCache, findFoldersBackup, discardFoldersBackup, dropFoldersFromCache, invalidateModuleCache } from './utils/queryClient';
 import { buildCaseExportRows, toCsv, toXlsx, downloadFile, casesInFolders } from './utils/caseExport';
 import { extractEpicAndRequirement } from './utils/traceabilityHelpers';
-import { REPO_COLUMNS_STORAGE_KEY, DEFAULT_COLUMN_IDS, readColumnChoice, availableColumns, visibleColumns } from './utils/repoColumns';
+import { REPO_COLUMNS_STORAGE_KEY, DEFAULT_COLUMN_IDS, readColumnChoice, REPO_COLUMNS, visibleColumns } from './utils/repoColumns';
 // v4.23.1: editing a Test Case directly in the side panel of Design.
 import { useTestCaseInlineEdit, EditableCaseTitle, EditableCaseDetailRich, EditableCaseProperties } from './components/TestCaseInlineEdit';
 import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResizeHandle, getDockSplitCssWidth, getDockOverlayStyle, getDockContainerStyle, DOCK_SPLIT_WIDTH } from './components/PanelDockSwitcher';
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.20.0'}`;
+const APP_VERSION = `v${packageJson.version || '8.20.1'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -1527,6 +1527,9 @@ function App() {
   // data in the folder in view are offered; the choice is kept in this browser.
   const [repoColumnIds, setRepoColumnIds] = useState(() => { try { return readColumnChoice(localStorage.getItem(REPO_COLUMNS_STORAGE_KEY)); } catch (_) { return DEFAULT_COLUMN_IDS; } });
   const [repoColumnsOpen, setRepoColumnsOpen] = useState(false);
+  // v8.20.1: side the picker opens to. The button moves (right of the search box on wide screens,
+  // wrapped to the left on narrow ones), so the panel opens toward the side with room.
+  const [repoColumnsAlignStart, setRepoColumnsAlignStart] = useState(false);
   useEffect(() => { try { localStorage.setItem(REPO_COLUMNS_STORAGE_KEY, JSON.stringify(repoColumnIds)); } catch (_) { /* private mode: not remembered */ } }, [repoColumnIds]);
   useEffect(() => {
     if (!repoColumnsOpen) return undefined;
@@ -1545,7 +1548,9 @@ function App() {
       trace: (tc) => extractEpicAndRequirement(tc, projectConfig, requirementsMap)
     };
   }, [projectConfig, isAutomatedTest, reporterOfCase, folderPaths, requirementsMap]);
-  const repoAvailableColumns = useMemo(() => availableColumns(activeFolderScopedTestCases, repoColumnCtx), [activeFolderScopedTestCases, repoColumnCtx]);
+  // v8.20.1: every folder offers the SAME columns (a column with no data in this folder shows "—").
+  // Before, only columns with data in the folder were offered, so the count changed per folder.
+  const repoAvailableColumns = REPO_COLUMNS;
   const repoShownColumns = useMemo(() => visibleColumns(repoColumnIds, repoAvailableColumns), [repoColumnIds, repoAvailableColumns]);
   
   const filteredTestCycles = testCycles;
@@ -2639,12 +2644,11 @@ Then el sistema valida la identidad.
             value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }} />
           {/* v8.8.0: show / hide columns (only those with data in this folder are offered). */}
           <span className="tp5-menu tp5-colpicker">
-            <button type="button" className="tp5-btn tp5-btn--secondary" aria-haspopup="dialog" aria-expanded={repoColumnsOpen} onClick={() => setRepoColumnsOpen(o => !o)}>
+            <button type="button" className="tp5-btn tp5-btn--secondary" aria-haspopup="dialog" aria-expanded={repoColumnsOpen} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); const host = (e.currentTarget.closest('.tp5-toolbar') || document.body).getBoundingClientRect(); setRepoColumnsAlignStart(r.right - 290 < host.left); setRepoColumnsOpen(o => !o); }}>
               Columnas · {repoShownColumns.length + 2}
             </button>
             {repoColumnsOpen && (
-              <div className="tp5-menu__panel tp5-colpicker__panel" role="dialog" aria-label="Columnas visibles">
-                <span className="tp5-subtle tp5-small">Clave y Caso de prueba siempre se muestran. Solo aparecen las columnas con datos en esta carpeta.</span>
+              <div className={`tp5-menu__panel${repoColumnsAlignStart ? ' tp5-menu__panel--start' : ''} tp5-colpicker__panel`} role="dialog" aria-label="Columnas visibles">
                 {repoAvailableColumns.map(col => (
                   <label key={col.id} className="tp5-cfgcheck">
                     <input type="checkbox" checked={repoColumnIds.includes(col.id)}
