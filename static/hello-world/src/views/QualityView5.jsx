@@ -443,12 +443,7 @@ export default function QualityView5({ ctx, d }) {
             </span>
           )}
           {/* v8.11.0: the Versión filter was removed (it did not filter reliably); plans and cycles define the scope. */}
-          {tab === 'bugs' && (
-            <select className="tp5-select" aria-label="Severidad" value={sevFilter} onChange={e => setSevFilter(e.target.value)}>
-              <option value="ALL">Todas las severidades</option>
-              {MTTR_GROUPS.map(g => <option key={g.key} value={g.key}>{g.label}</option>)}
-            </select>
-          )}
+          {/* v8.22.1: no Severidad filter here — the defect list already has its own. */}
           {tab === 'kpis' && (
             <select className="tp5-select" aria-label="Clasificación" value={groupFilter} onChange={e => setGroupFilter(e.target.value)}>
               <option value="ALL">Todas las clasificaciones</option>

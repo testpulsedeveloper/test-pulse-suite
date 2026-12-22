@@ -1243,3 +1243,23 @@ html[data-color-mode='dark'] .tp5 .tp5-ws__status--success { color: #7EE2B8; }
 .tp5 .tp5-qaside .tp5-menu__panel { left: 0; right: auto; width: 100%; min-width: 0; box-sizing: border-box; }
 .tp5 .tp5-qaside .tp5-select { width: 100%; }
 .tp5 .tp5-sidetoggle.is-hidden .tp5-sidetoggle__btn { margin-left: 3px; }
+
+/* v8.22.2 — one size for every list, field and filter button (all views).
+   Rule: page actions (the buttons in a page header) are 36 px; everything that filters or acts
+   on a list — selects, search boxes, segmented buttons, chips, pills, pager and the small buttons
+   next to them — is 32 px high with 13 px text. Before, the same row mixed 28, 30, 32 and 36 px
+   and 12.5 / 13 / 13.5 / 14 px text, so the controls looked out of line. */
+.tp5 { --tp5-control-h: 32px; --tp5-control-font: 13px; }
+.tp5 .tp5-select, .tp5 .tp5-input:not(textarea), .tp5 .tp5-seg > button, .tp5 .tp5-chip, .tp5 .tp5-btn--sm {
+  height: var(--tp5-control-h); font-size: var(--tp5-control-font);
+}
+.tp5 .tp5-btn--sm { padding: 0 12px; }
+.tp5 .tp5-pills > button { font-size: var(--tp5-control-font); }
+.tp5 .tp5-toolbar .tp5-btn, .tp5 .tp5-section__head .tp5-btn, .tp5 .tp5-cases__head .tp5-btn,
+.tp5 .tp5-pager .tp5-btn, .tp5 .tp5-qaside .tp5-btn {
+  height: var(--tp5-control-h); font-size: var(--tp5-control-font); padding: 0 12px;
+}
+/* Same look for the "button that opens a list" (plans / cycles pickers) as for a select. */
+.tp5 .tp5-select--btn { height: var(--tp5-control-h); font-size: var(--tp5-control-font); }
+/* A danger-subtle button in a page header ("Reportar bug") matches the other page actions (36 px). */
+.tp5 .tp5-pagehead__actions .tp5-btn--danger-subtle { height: 36px; font-size: 14px; }
