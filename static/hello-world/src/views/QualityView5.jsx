@@ -15,6 +15,7 @@ import { invoke } from '../utils/queryClient';
 import { bugFilterOptions, filterBugRows } from '../utils/bugListFilters';
 import { BUG_COLUMNS, BUG_COLUMNS_STORAGE_KEY, DEFAULT_BUG_COLUMN_IDS, bugColumnById, readBugColumnChoice, toggleBugColumn, moveBugColumn, sortBugRows, nextBugSort, bugExportTable } from '../utils/bugColumns';
 import { buildCsv, buildXlsx, downloadFile } from '../utils/sheetExport';
+import { SidePanelToggle, useSidePanelHidden } from '../components/SidePanel';
 import { slaLevelsOf, groupKeyOf, mttrBySeverity, slaCompliance, firstPassYield, severityGroup, severityDisplay, formatBusinessDuration } from '../utils/qaKpis';
 import { flattenExecutions, progressSeries, riskCoverage, impediments, automation, perCycle, defectMetrics, KPI_CATALOG, KPI_DEFAULTS, kpiValues, planGoNoGo } from '../utils/qualityData';
 
@@ -94,6 +95,8 @@ export default function QualityView5({ ctx, d }) {
   // v5.3.0 — environment incidents (Reportar bug › "Incidente de ambiente") of the cycles in scope.
   // They are NOT product defects: they are listed apart under "Impedimentos" and removed from
   // every defect metric (count, MTTR, SLA, Go/No-Go), even when linked to a run.
+  // v8.21.0: left panel hidden or shown (one choice for every module).
+  const [sideHidden] = useSidePanelHidden();
   const [envIncidents, setEnvIncidents] = useState([]);
   const scopeCycleIds = (scopeCycles || []).map(c => String(c.id)).join(',');
   useEffect(() => {
@@ -348,13 +351,25 @@ export default function QualityView5({ ctx, d }) {
           <button type="button" className="tp5-btn tp5-btn--primary" onClick={handleOpenExecutiveReportModal}>Enviar reporte ejecutivo</button>
         </div>
       </div>
-      <div className="tp5-qhead__row tp5-qhead__row--tabs">
-        <div role="tablist" className="tp5-tabs" style={{ borderBottom: 0 }}>
-          {[['runs', 'Ejecuciones'], ['bugs', 'Defectos'], ['kpis', 'KPIs']].map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'is-on' : undefined} onClick={() => setDashboardSubView(id)}>{label}</button>
-          ))}
-        </div>
-        <div className="tp5-toolbar" style={{ marginLeft: 'auto' }}>
+    </header>
+  );
+
+  // ── Side panel (v8.21.0) ──
+  // Same layout as Planeación, Ejecución and Ciclo de vida: the sections (Ejecuciones, Defectos,
+  // KPIs) and the scope (plans, cycles and the section's filter) live in a left panel that can be
+  // hidden; the board uses the whole remaining width.
+  const aside = (
+    <aside className="tp5-plan__aside tp5-qaside" aria-label="Secciones y alcance" style={sideHidden ? { display: 'none' } : undefined}>
+      <div className="tp5-folders__head"><span className="tp5-eyebrow">Secciones</span></div>
+      <nav className="tp5-sidenav" role="tablist" aria-label="Secciones de calidad">
+        {[['runs', 'Ejecuciones'], ['bugs', 'Defectos'], ['kpis', 'KPIs']].map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tp5-cyclecard${tab === id ? ' is-on' : ''}`} onClick={() => setDashboardSubView(id)}>
+            <span className="tp5-strong">{label}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="tp5-folders__head"><span className="tp5-eyebrow">Alcance</span></div>
+      <div className="tp5-sidenav">
           {/* v8.11.0: one or more plans (checkboxes), like the cycle picker next to it. */}
           <span className="tp5-menu">
             <button type="button" className="tp5-select tp5-select--btn" aria-label="Planes" aria-expanded={plansOpen} onClick={() => { setPlansOpen(o => !o); setCyclesOpen(false); }}>
@@ -440,9 +455,8 @@ export default function QualityView5({ ctx, d }) {
               {[...new Set(KPI_CATALOG.map(k => k.group))].map(g => <option key={g} value={g}>{g}</option>)}
             </select>
           )}
-        </div>
       </div>
-    </header>
+    </aside>
   );
 
   // ── Ejecuciones ──
@@ -896,7 +910,10 @@ export default function QualityView5({ ctx, d }) {
   );
 
   return (
-    <div className="tp5-quality">
+    <div className="tp5-plan tp5-qlayout">
+      {aside}
+      <SidePanelToggle label="secciones y alcance" />
+      <div className="tp5-quality">
       {header}
       <main className="tp5-page tp5-qpage">
         {tab === 'runs' && runsTab}
@@ -906,6 +923,7 @@ export default function QualityView5({ ctx, d }) {
       </main>
       {drawer}
       {modals}
+      </div>
     </div>
   );
 }

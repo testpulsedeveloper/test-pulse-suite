@@ -21,6 +21,7 @@ import { computeCycleHealth, schedulePreview, parseDay, shortDay, DEFAULT_SEMAFO
 import CaseTreePicker5, { getDragCases, TP_CASES_DRAG_TYPE } from '../components/CaseTreePicker5';
 import { matchesCaseSearch, searchTerms } from '../utils/caseSearch';
 import { CLOSURE_REASONS, closureOf, isCycleClosed, closureSuggestion, carryOverCases, pendingBreakdown, DEFAULT_CARRY } from '../utils/cycleClosure';
+import { SidePanelToggle, useSidePanelHidden } from '../components/SidePanel';
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const range = (a, b, withYear) => {
@@ -180,6 +181,8 @@ const ClosureLoz = ({ cycle }) => {
 };
 
 export default function PlanningView5({ ctx, d }) {
+  // v8.21.0: left panel hidden or shown (one choice for every module).
+  const [sideHidden] = useSidePanelHidden();
   const {
     addNotification, availableEnvironments, calcScheduleDays, cycleScheduleForm, folderPaths, findTc,
     getExecVal, handleCreateIssue, openRenameDialog, handleCycleSelect, handleLinkCycleToPlan, handleUnlinkCycleFromPlan,
@@ -303,7 +306,8 @@ export default function PlanningView5({ ctx, d }) {
 
   // ── Left column ──
   const renderAside = () => (
-    <aside className="tp5-plan__aside" aria-label="Planes y ciclos">
+    <>
+    <aside className="tp5-plan__aside" aria-label="Planes y ciclos" style={sideHidden ? { display: 'none' } : undefined}>
       <div className="tp5-folders__head">
         <span className="tp5-eyebrow">Plan de pruebas</span>
         <button type="button" className="tp5-iconbtn" aria-label="Renombrar plan" disabled={!currentPlan} onClick={() => openRenameDialog('plan', currentPlan)}>✎</button>
@@ -339,6 +343,8 @@ export default function PlanningView5({ ctx, d }) {
         <button type="button" className="tp5-link tp5-center" onClick={() => setLinkOpen(true)}>Agregar un ciclo existente al plan</button>
       ))}
     </aside>
+    <SidePanelToggle label="planes y ciclos" />
+  </>
   );
 
   if (!selectedCycle) {

@@ -1,6 +1,6 @@
 {
   "name": "jira-project-page-custom-ui",
-  "version": "8.20.1",
+  "version": "8.21.0",
   "main": "index.js",
   "license": "MIT",
   "private": true,

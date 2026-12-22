@@ -38,6 +38,7 @@ import ReportWorkspace5 from '../components/ReportWorkspace5';
 import DesignDocForm5 from '../components/DesignDocForm5';
 import { extractKbText, DOC_FILE_ACCEPT, KB_FILE_ACCEPT } from '../utils/docTextExtract';
 import { listPageAttachments, downloadAttachment, pageIdOfUrl, withTimeout } from '../utils/confluenceAttachments';
+import { SidePanelToggle, useSidePanelHidden } from '../components/SidePanel';
 
 /** v5.19.1: paperclip icon ("adjunto") drawn with the text colour, used by "Refinar con 📎". */
 const PaperclipIcon = () => (
@@ -561,6 +562,8 @@ const DataAge = ({ readAt }) => {
 // ── Main view ───────────────────────────────────────────────────────────────────────────────
 
 const LifecycleView = ({ ctx }) => {
+  // v8.21.0: left panel hidden or shown (one choice for every module).
+  const [sideHidden] = useSidePanelHidden();
   const { selectedProjectId, isAdmin, addNotification, isActive = true, refreshSignal = null } = ctx;
 
   const [initiatives, setInitiatives] = useState([]);
@@ -2458,7 +2461,7 @@ const LifecycleView = ({ ctx }) => {
           </div>
         </header>
         <div className="tp5-plan" style={{ height: 'auto', flex: 1, minHeight: 0 }}>
-          <aside className="tp5-plan__aside" aria-label="Iniciativas">
+          <aside className="tp5-plan__aside" aria-label="Iniciativas" style={sideHidden ? { display: 'none' } : undefined}>
             <div className="tp5-folders__head">
               <span className="tp5-eyebrow">Iniciativas · {initiatives.length}</span>
               {canEdit && <button type="button" className="tp5-btn tp5-btn--primary tp5-btn--sm" style={{ marginLeft: 'auto' }} onClick={() => setInitiativeForm({ name: '', description: '' })}>+ Nueva</button>}
@@ -2480,6 +2483,7 @@ const LifecycleView = ({ ctx }) => {
             </div>
             <p className="tp5-folders__note" style={{ marginTop: 'auto' }}>Cada barra es una fase: verde completa, amarilla con pendientes, roja con hallazgo crítico abierto, azul en curso, gris sin iniciar.</p>
           </aside>
+          <SidePanelToggle label="iniciativas" />
           <section className="tp5-plan__main">
             {loadError && <div className="tp5-card" style={{ padding: 12, color: '#AE2A19' }}>No se pudo cargar el ciclo de vida: {loadError}</div>}
             {initiativeForm && renderInitiativeForm()}

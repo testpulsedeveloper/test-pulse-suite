@@ -21,6 +21,7 @@ import { CLOSURE_REASONS, closureOf } from '../utils/cycleClosure';
 import FileTypeIcon5 from '../components/FileTypeIcon5';
 import EnvDowntimeBar from '../components/EnvDowntimeBar';
 import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResizeHandle, getDockOverlayStyle, getDockContainerStyle, DOCK_SPLIT_WIDTH } from '../components/PanelDockSwitcher';
+import { SidePanelToggle, useSidePanelHidden } from '../components/SidePanel';
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const day = (v) => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
@@ -525,6 +526,8 @@ function ExecCasePanel5({ ctx, test, details, nav, onClose, downtimeForEnv }) {
 }
 
 export default function ExecutionView5({ ctx, d }) {
+  // v8.21.0: left panel hidden or shown (one choice for every module).
+  const [sideHidden] = useSidePanelHidden();
   const {
     selectedCycle, selectedPlanId, setSelectedPlanId, testPlans, handleCycleSelect, handleCreateIssue, executionStatusFilter,
     setExecutionStatusFilter, execTesterFilter, setExecTesterFilter, setExecTesterFilterSource, execFolderFilter, setExecFolderFilter,
@@ -584,7 +587,7 @@ export default function ExecutionView5({ ctx, d }) {
 
   return (
     <div className="tp5-plan">
-      <aside className="tp5-plan__aside" aria-label="Planes y ciclos">
+      <aside className="tp5-plan__aside" aria-label="Planes y ciclos" style={sideHidden ? { display: 'none' } : undefined}>
         <div className="tp5-folders__head">
           <span className="tp5-eyebrow">Planes y ciclos</span>
           <button type="button" className="tp5-iconbtn" aria-label="Nuevo ciclo" title="Nuevo ciclo" onClick={() => handleCreateIssue('cycle')}>+</button>
@@ -608,6 +611,7 @@ export default function ExecutionView5({ ctx, d }) {
           })}
         </div>
       </aside>
+      <SidePanelToggle label="planes y ciclos" />
 
       <section className="tp5-plan__main" aria-label="Ciclo en ejecución">
         {!selectedCycle ? (

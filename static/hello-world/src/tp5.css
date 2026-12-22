@@ -1223,3 +1223,23 @@ html[data-color-mode='dark'] .tp5 .tp5-ws__status--success { color: #7EE2B8; }
 .tp5-thsort { all: unset; cursor: pointer; font: inherit; color: inherit; white-space: nowrap; }
 .tp5-thsort:hover { color: var(--tp5-primary); }
 .tp5-thsort:focus-visible { outline: 2px solid var(--tp5-primary); outline-offset: 2px; border-radius: 2px; }
+
+/* v8.21.0 — hide / show the left side panel (components/SidePanel.jsx). A thin strip right after
+   the panel; its round button sits near the top and stays visible while the content scrolls. */
+.tp5 .tp5-sidetoggle { flex: 0 0 14px; width: 14px; position: relative; z-index: 5; margin-left: -7px; margin-right: -7px; }
+.tp5 .tp5-sidetoggle.is-hidden { margin-left: 0; margin-right: 0; flex-basis: 28px; width: 28px; background: var(--tp5-surface); border-right: 1px solid var(--tp5-border); }
+.tp5 .tp5-sidetoggle__btn { position: sticky; top: 14px; margin-top: 14px; width: 22px; height: 22px; margin-left: -4px; border-radius: 50%; border: 1px solid var(--tp5-border-bold); background: var(--tp5-surface); color: var(--tp5-text-subtle); font: 600 14px/1 var(--tp5-font); cursor: pointer; display: grid; place-items: center; padding: 0; box-shadow: 0 1px 3px rgba(9, 30, 66, .15); }
+.tp5 .tp5-sidetoggle__btn:hover { color: var(--tp5-primary); border-color: var(--tp5-primary); }
+.tp5 .tp5-sidetoggle__btn:focus-visible { outline: 2px solid var(--tp5-primary); outline-offset: 2px; }
+
+/* v8.21.0 — Calidad with a side panel like the other modules, content on the whole width. */
+.tp5 .tp5-qlayout { height: 100%; }
+.tp5 .tp5-qlayout > .tp5-quality { flex: 1; min-width: 0; }
+.tp5 .tp5-qlayout .tp5-qpage { max-width: none; margin: 0; }
+.tp5 .tp5-sidenav { display: flex; flex-direction: column; gap: 6px; }
+.tp5 .tp5-sidenav .tp5-cyclecard { flex-direction: row; align-items: center; justify-content: space-between; }
+.tp5 .tp5-qaside .tp5-menu { display: flex; width: 100%; }
+.tp5 .tp5-qaside .tp5-menu > .tp5-select--btn { width: 100%; }
+.tp5 .tp5-qaside .tp5-menu__panel { left: 0; right: auto; width: 100%; min-width: 0; box-sizing: border-box; }
+.tp5 .tp5-qaside .tp5-select { width: 100%; }
+.tp5 .tp5-sidetoggle.is-hidden .tp5-sidetoggle__btn { margin-left: 3px; }

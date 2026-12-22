@@ -29,6 +29,7 @@ import { uploadFileToIssue } from './utils/jiraAttachments';
 import { invoke, queryClient, clearPersistentCache, findFoldersBackup, discardFoldersBackup, dropFoldersFromCache, invalidateModuleCache } from './utils/queryClient';
 import { buildCaseExportRows, toCsv, toXlsx, downloadFile, casesInFolders } from './utils/caseExport';
 import { extractEpicAndRequirement } from './utils/traceabilityHelpers';
+import { SidePanelToggle, useSidePanelHidden } from './components/SidePanel';
 import { REPO_COLUMNS_STORAGE_KEY, DEFAULT_COLUMN_IDS, readColumnChoice, REPO_COLUMNS, visibleColumns } from './utils/repoColumns';
 // v4.23.1: editing a Test Case directly in the side panel of Design.
 import { useTestCaseInlineEdit, EditableCaseTitle, EditableCaseDetailRich, EditableCaseProperties } from './components/TestCaseInlineEdit';
@@ -36,7 +37,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.20.1'}`;
+const APP_VERSION = `v${packageJson.version || '8.21.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -1526,6 +1527,8 @@ function App() {
   // v8.8.0: columns of Repositorio chosen by the person (utils/repoColumns.js). Only columns with
   // data in the folder in view are offered; the choice is kept in this browser.
   const [repoColumnIds, setRepoColumnIds] = useState(() => { try { return readColumnChoice(localStorage.getItem(REPO_COLUMNS_STORAGE_KEY)); } catch (_) { return DEFAULT_COLUMN_IDS; } });
+  // v8.21.0: left panel (folders) hidden or shown — one choice for every module.
+  const [sideHidden] = useSidePanelHidden();
   const [repoColumnsOpen, setRepoColumnsOpen] = useState(false);
   // v8.20.1: side the picker opens to. The button moves (right of the search box on wide screens,
   // wrapped to the left on narrow ones), so the panel opens toward the side with room.
@@ -2856,7 +2859,7 @@ Then el sistema valida la identidad.
     const allOpen = folders.every(f => expandedFolders[f.id] !== false);
     const rootCount = loadingCounts ? '…' : testCases.filter(t => !t.folderId).length;
     return (
-      <aside className="tp5-folders" aria-label="Carpetas" style={{ width: sidebarWidth, flexBasis: sidebarWidth }}>
+      <aside className="tp5-folders" aria-label="Carpetas" style={{ width: sidebarWidth, flexBasis: sidebarWidth, ...(sideHidden ? { display: 'none' } : {}) }}>
         <div className="tp5-folders__head">
           <span className="tp5-eyebrow">Carpetas</span>
           {folders.some(f => f.parentId) && (
@@ -3057,7 +3060,7 @@ Then el sistema valida la identidad.
       {/* v5.5.2: divider of the folder panel. Drag it (or focus it and use ← →) to make the panel
           wider and read long folder names; double click goes back to the default width. The
           width is remembered in this browser (same preference as the classic view). */}
-      <div
+      {!sideHidden && <div
           className={`tp5-folders__resizer${isResizing ? ' is-active' : ''}`}
           role="separator"
           aria-orientation="vertical"
@@ -3084,7 +3087,10 @@ Then el sistema valida la identidad.
             setSidebarWidth(next);
             try { window.localStorage.setItem('tp_folder_sidebar_width', String(next)); } catch (_) {}
           }}
-        />
+        />}
+      {/* v8.21.0: hide / show the folder panel (after the resizer, which reads the panel as its
+          previous sibling). */}
+      <SidePanelToggle label="carpetas" />
       {/* Sidebar Navigation (Folders) */}
       <main className="main-content" style={{ padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', flex: 1, overflowY: 'auto' }}>
 
