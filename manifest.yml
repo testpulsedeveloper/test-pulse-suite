@@ -33,6 +33,7 @@ modules:
         - Genera los casos de prueba de la historia CUQ-45 (happy path, negativos y borde)
         - Haz el análisis estático de la historia CUQ-45
         - Genera las historias que le faltan a la épica CUQ-10
+        - Traduce al inglés el bug CUQ-321
       actions:
         - arex-get-issue
         - arex-get-template
@@ -44,6 +45,7 @@ modules:
         - arex-save-static-review
         - arex-save-doc-review
         - arex-save-story-batch
+        - arex-save-translation
   action:
     - key: arex-get-issue
       name: Leer incidencia para AREX
@@ -61,6 +63,28 @@ modules:
           type: integer
           required: false
           description: Parte del documento fuente a leer (1, 2, 3…) cuando la respuesta trae sourceDocument con varias partes.
+    # v8.26.0: English translation of a bug, shown in Test Pulse under the Spanish text.
+    - key: arex-save-translation
+      name: Guardar traducción de AREX
+      function: arexSaveTranslation
+      actionVerb: UPDATE
+      description: Guarda la traducción al inglés de un bug (título y descripción completa, fiel, sin resumir) para verla en Test Pulse bajo el español. No cambia el bug. Léelo antes con "Leer incidencia para AREX".
+      inputs:
+        issueKey:
+          title: Clave del bug
+          type: string
+          required: true
+          description: Clave de Jira del bug, por ejemplo CUQ-321.
+        summary:
+          title: Título en inglés
+          type: string
+          required: true
+          description: El título del bug traducido al inglés.
+        description:
+          title: Descripción en inglés
+          type: string
+          required: false
+          description: La descripción completa traducida al inglés, con los mismos saltos de línea y secciones (pasos, resultado esperado, resultado obtenido…).
     - key: arex-get-template
       name: Obtener plantilla de AREX
       function: arexGetTemplate
@@ -313,6 +337,8 @@ modules:
       handler: index.arexSaveDocReview
     - key: arexSaveStoryBatch
       handler: index.arexSaveStoryBatch
+    - key: arexSaveTranslation
+      handler: index.arexSaveTranslation
     - key: scheduledReportHandler
       handler: index.scheduledReportHandler
     - key: mobileUploadHandler

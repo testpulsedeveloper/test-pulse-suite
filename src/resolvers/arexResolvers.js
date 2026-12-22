@@ -45,6 +45,7 @@ import { lifecycleTeamsKey } from '../utils/lifecycleEditors.js';
 import { mergeReportStorage, refreshReportHeader } from '../utils/confluenceReportWriter.js';
 import { fillTemplate, DEFAULT_TEMPLATE, applyReportChanges, readReportWorkspace } from '../utils/reportWorkspace.js';
 import { titleAdvice, TITLE_RULE_FOR_AGENT } from '../utils/titleRule.js';
+import { TRANSLATION_PROP, translationSourceHash, validateTranslation } from '../utils/bugTranslation.js';
 import { filesOfMeta, addFile, metaOfFiles, joinFileTexts } from '../utils/docFiles.js';
 import { groupFeatures, featureGate, featureKeyOf, docTypeOf, docClosed, DEV_TYPES, PROVIDER_LABEL, USER_JOURNEY_TYPES } from '../utils/designFeatures.js';
 
@@ -247,6 +248,31 @@ export async function arexGetIssue(payload, context) {
   }
   console.log(`[arex] read ${issue.key} kind=${kind}`);
   return base;
+}
+
+/**
+ * v8.26.0 — Rovo action "Guardar traducción de AREX": stores AREX's English translation of a bug
+ * on the bug (issue property, written AS THE USER, so Jira itself checks they may edit it). The
+ * Spanish text is never changed. The fingerprint of the Spanish title + description it was made
+ * from is taken from the live bug, so an edit made later makes the translation stale.
+ */
+export async function arexSaveTranslation(payload, context) {
+  const issueKey = keyFromPayload(payload);
+  if (!KEY_RX.test(issueKey)) return { ok: false, errors: ['issueKey inválido (ejemplo: CUQ-123).'] };
+  const issue = await readIssueSafe(issueKey, ['summary', 'description', 'issuetype', 'project'], [RUN_PROP]);
+  if (!issue) return { ok: false, errors: [`No encontré ${issueKey} o no tienes permiso para verla.`] };
+  if (kindOf(issue) === 'run') return { ok: false, errors: ['Esa clave es un Test Run: traduce la clave del bug.'] };
+  const check = validateTranslation(payload || {});
+  if (!check.ok) return { ok: false, errors: check.errors, howToFix: 'Corrige estos puntos y vuelve a llamar a "Guardar traducción de AREX".' };
+  const value = {
+    ...check.value, agent: 'AREX 5.0', createdAt: new Date().toISOString(),
+    createdBy: context?.principal?.accountId || context?.accountId || null,
+    sourceHash: translationSourceHash(issue.fields?.summary, issue.fields?.description)
+  };
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${TRANSLATION_PROP}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(value) });
+  if (!res.ok) return { ok: false, errors: [res.status === 403 ? `No tienes permiso para editar ${issueKey}.` : `Jira no guardó la traducción (HTTP ${res.status}).`] };
+  console.log(`[arex] translation saved ${issueKey}`);
+  return { ok: true, message: `Traducción de ${issueKey} guardada. Ya se ve en el panel del bug en Test Pulse, debajo del texto en español.` };
 }
 
 export async function arexSaveSuggestion(payload, context) {

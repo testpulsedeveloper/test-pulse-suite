@@ -1271,3 +1271,9 @@ html[data-color-mode='dark'] .tp5 .tp5-ws__status--success { color: #7EE2B8; }
 .tp5 .is-dragging { opacity: .45; }
 .tp5 .tp5-dragitem.is-dragover { background: var(--tp5-primary-subtle); box-shadow: inset 0 2px 0 var(--tp5-primary); }
 .tp5 .tp5-dragth.is-dragover { box-shadow: inset 3px 0 0 var(--tp5-primary); background: var(--tp5-primary-subtle); }
+/* v8.26.0: English translation of a bug (AREX), under its Spanish description. */
+.tp5 .tp5-bugtr { margin-top: 10px; }
+.tp5 .tp5-bugtr[lang="en"] { padding: 12px 14px; border: 1px solid var(--tp5-border); border-left: 3px solid var(--tp5-primary); border-radius: 6px; background: var(--tp5-surface); }
+.tp5 .tp5-bugtr__head { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--tp5-text-subtle, #44546F); margin-bottom: 6px; }
+.tp5 .tp5-bugtr__summary { font-size: 14px; font-weight: 600; color: var(--tp5-text); margin-bottom: 6px; }
+.tp5 .tp5-bugtr__body { font-size: 13px; line-height: 1.6; color: var(--tp5-text); white-space: pre-wrap; overflow-wrap: anywhere; }

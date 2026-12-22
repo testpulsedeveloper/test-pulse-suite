@@ -28,6 +28,8 @@ export const arexPrompts = {
   // scenarios; existing cases that are wrong are flagged to refine (never rewritten here).
   completeCoverage: (key) => `Analiza la historia de usuario ${key} con sus RN y criterios de aceptación. Revisa su matriz de cobertura (coverageMatrix) y genera SOLO los casos que faltan para cubrir el 100% de las RN y escenarios (happy path, negativos y de borde / límite, cada uno como caso separado con la plantilla del proyecto), sin duplicar los existentes. Indica en cada caso qué RN y escenarios cubre. Si un caso existente está mal o incompleto, márcalo para refinar con su motivo. Guarda la propuesta.`,
   refineCaseBecause: (key, motivo) => `Refina el caso de prueba ${key}: léelo, conserva su contenido y formato, ajústalo a la plantilla del proyecto y corrige esto: ${motivo}. Guarda la sugerencia.`,
+  // v8.26.0: English translation shown under the Spanish text of the bug panel.
+  translateBug: (key) => `Traduce al inglés el bug ${key}: léelo, traduce fielmente el título y la descripción completa y guarda la traducción.`,
   bugFromRun: (key) => `Prepara el borrador de bug del Test Run fallido ${key} con la plantilla de bug del proyecto y guárdalo como sugerencia.`
 };
 

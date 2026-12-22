@@ -15,6 +15,7 @@ import { getBusinessMilliseconds, analyzeBugChangelog } from '../utils/slaHelper
 import { invalidateProjectReportCache } from '../utils/reportSnapshotCache.js';
 import { DEFAULT_CUSTOM_FIELDS, resolveCustomFields } from '../utils/customFieldConfig.js';
 import { jqlQuote } from '../utils/jqlHelpers.js';
+import { TRANSLATION_PROP, currentTranslation } from '../utils/bugTranslation.js';
 
 // ── Fecha Estimada de Solución helpers ──
 // Only DATE / DATETIME custom fields whose name clearly means "estimated solution date" may be
@@ -269,6 +270,20 @@ export function registerBugResolvers(resolver) {
     }
   });
 
+  /**
+   * v8.26.0 — Only AREX's English translation of a bug (light: one Jira read of two fields and one
+   * property, as the user). The bug panel calls it every few seconds ONLY after the person asked
+   * AREX for a translation, until it appears.
+   */
+  resolver.define('getBugTranslation', async ({ payload }) => {
+    const key = String(payload?.issueKey || '').trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) return { translation: null };
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=summary,description&properties=${TRANSLATION_PROP}`);
+    if (!res.ok) return { translation: null };
+    const data = await res.json();
+    return { translation: currentTranslation(data.properties?.[TRANSLATION_PROP], data.fields?.summary, data.fields?.description) };
+  });
+
   resolver.define('getBugFullDetails', async ({ payload }) => {
     try {
       const { issueIdOrKey } = payload;
@@ -277,7 +292,7 @@ export function registerBugResolvers(resolver) {
       // Fetch all relevant fields plus editmeta and transitions in parallel for fast in-app editing
       const [response, editMetaRes, transitionsRes, resolutionsRes] = await Promise.all([
         api.asUser().requestJira(
-          route`/rest/api/3/issue/${issueIdOrKey}?expand=renderedFields,changelog,names,schema`
+          route`/rest/api/3/issue/${issueIdOrKey}?expand=renderedFields,changelog,names,schema&properties=${TRANSLATION_PROP}`
         ),
         api.asUser().requestJira(
           route`/rest/api/3/issue/${issueIdOrKey}/editmeta`
@@ -508,6 +523,9 @@ export function registerBugResolvers(resolver) {
       return {
         id: data.id,
         key: data.key,
+        // v8.26.0: AREX's English translation, read in the same request (properties=…); null when
+        // there is none or the Spanish title/description changed after it was made.
+        translation: currentTranslation(data.properties?.[TRANSLATION_PROP], f.summary, f.description),
         projectId,
         projectKey,
         issueType: f.issuetype?.name || '',

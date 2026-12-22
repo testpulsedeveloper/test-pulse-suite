@@ -36,6 +36,7 @@ import {
 } from '../components/CommonComponents';
 import { invoke, queryClient, clearPersistentCache } from '../utils/queryClient';
 import { extractEpicAndRequirement } from '../utils/traceabilityHelpers';
+import BugTranslation from './BugTranslation';
 import PanelDockSwitcher, {
   usePanelDockPosition,
   usePanelDockWidth,
@@ -624,6 +625,16 @@ export default function BugSlidePanel({ ctx }) {
                   <div style={{ padding: '1.25rem', background: '#F8FAFD', border: '1px dashed #DCDFE4', borderRadius: '6px', fontSize: '12px', color: '#626F86', fontStyle: 'italic', textAlign: 'center' }}>
                     Este defecto no cuenta con descripción de texto registrada en Jira.
                   </div>
+                )}
+                {/* v8.26.0: English version made by AREX (Rovo), right under the Spanish text. */}
+                {!selectedBugLoading && (
+                  <BugTranslation
+                    key={bugKey}
+                    bugKey={bugKey}
+                    initial={selectedBugDetails?.translation || null}
+                    addNotification={addNotification}
+                    onFound={(t) => setSelectedBugDetails(prev => (prev && prev.key === bugKey ? { ...prev, translation: t } : prev))}
+                  />
                 )}
               </div>
 
