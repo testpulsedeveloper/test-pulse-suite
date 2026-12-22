@@ -31,6 +31,7 @@ import { buildCaseExportRows, toCsv, toXlsx, downloadFile, casesInFolders } from
 import { extractEpicAndRequirement } from './utils/traceabilityHelpers';
 import { readPageSize } from './components/PageSize';
 import { SidePanelToggle, useSidePanelHidden } from './components/SidePanel';
+import { moveBugColumnTo as moveColumnTo } from './utils/bugColumns';
 import { REPO_COLUMNS_STORAGE_KEY, DEFAULT_COLUMN_IDS, readColumnChoice, REPO_COLUMNS, visibleColumns } from './utils/repoColumns';
 // v4.23.1: editing a Test Case directly in the side panel of Design.
 import { useTestCaseInlineEdit, EditableCaseTitle, EditableCaseDetailRich, EditableCaseProperties } from './components/TestCaseInlineEdit';
@@ -38,7 +39,7 @@ import PanelDockSwitcher, { usePanelDockPosition, usePanelDockWidth, PanelResize
 
 export { normalizeUiStatus };
 
-const APP_VERSION = `v${packageJson.version || '8.24.0'}`;
+const APP_VERSION = `v${packageJson.version || '8.25.0'}`;
 
 // Stage 1B: Lazy-loaded Views & Slide Panels (Code-Splitting)
 const BugSlidePanel = React.lazy(() => import('./components/BugSlidePanel'));
@@ -1557,6 +1558,19 @@ function App() {
   // Before, only columns with data in the folder were offered, so the count changed per folder.
   const repoAvailableColumns = REPO_COLUMNS;
   const repoShownColumns = useMemo(() => visibleColumns(repoColumnIds, repoAvailableColumns), [repoColumnIds, repoAvailableColumns]);
+  // v8.25.0: drag and drop to reorder the shown columns, in the "Columnas" panel and on the table
+  // headers (same behaviour as the defect list). Clave and Caso de prueba always stay first.
+  const [repoDragCol, setRepoDragCol] = useState('');
+  const [repoDragOver, setRepoDragOver] = useState('');
+  const repoDragProps = (id) => ({
+    draggable: true,
+    onDragStart: (e) => { setRepoDragCol(id); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', id); } catch (_) { /* old browsers */ } },
+    onDragOver: (e) => { if (!repoDragCol || repoDragCol === id) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (repoDragOver !== id) setRepoDragOver(id); },
+    onDragLeave: () => { if (repoDragOver === id) setRepoDragOver(''); },
+    onDrop: (e) => { e.preventDefault(); if (repoDragCol) setRepoColumnIds(ids => moveColumnTo(ids, repoDragCol, id)); setRepoDragCol(''); setRepoDragOver(''); },
+    onDragEnd: () => { setRepoDragCol(''); setRepoDragOver(''); },
+  });
+  const repoDragClass = (id) => `${repoDragCol === id ? ' is-dragging' : ''}${repoDragOver === id ? ' is-dragover' : ''}`;
   
   const filteredTestCycles = testCycles;
 
@@ -2654,12 +2668,20 @@ Then el sistema valida la identidad.
             </button>
             {repoColumnsOpen && (
               <div className={`tp5-menu__panel${repoColumnsAlignStart ? ' tp5-menu__panel--start' : ''} tp5-colpicker__panel`} role="dialog" aria-label="Columnas visibles">
-                {repoAvailableColumns.map(col => (
-                  <label key={col.id} className="tp5-cfgcheck">
-                    <input type="checkbox" checked={repoColumnIds.includes(col.id)}
-                      onChange={(e) => setRepoColumnIds(ids => (e.target.checked ? [...ids, col.id] : ids.filter(x => x !== col.id)))} /> {col.label}
-                  </label>
-                ))}
+                {/* v8.25.0: shown columns first, in their order (drag ⋮⋮ to move them), then the rest. */}
+                {[...repoShownColumns, ...repoAvailableColumns.filter(c => !repoColumnIds.includes(c.id))].map(col => {
+                  const on = repoColumnIds.includes(col.id);
+                  return (
+                    <span key={col.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                      className={on ? `tp5-dragitem${repoDragClass(col.id)}` : undefined} {...(on ? repoDragProps(col.id) : {})}>
+                      {on && <span className="tp5-draghandle" aria-hidden="true" title="Arrastra para mover">⋮⋮</span>}
+                      <label className="tp5-cfgcheck" style={{ flex: 1 }}>
+                        <input type="checkbox" checked={on}
+                          onChange={(e) => setRepoColumnIds(ids => (e.target.checked ? [...ids, col.id] : ids.filter(x => x !== col.id)))} /> {col.label}
+                      </label>
+                    </span>
+                  );
+                })}
                 <button type="button" className="tp5-link" style={{ alignSelf: 'flex-start', width: 'auto' }} onClick={() => setRepoColumnIds(DEFAULT_COLUMN_IDS)}>Restablecer</button>
               </div>
             )}
@@ -2720,7 +2742,7 @@ Then el sistema valida la identidad.
                       }} />
                   </th>
                   <th>Clave</th><th>Caso de prueba</th>
-                  {repoShownColumns.map(col => <th key={col.id}>{col.label}</th>)}
+                  {repoShownColumns.map(col => <th key={col.id} {...repoDragProps(col.id)} className={`tp5-dragth${repoDragClass(col.id)}`} title="Arrastra para mover la columna">{col.label}</th>)}
                 </tr>
               </thead>
               <tbody>
