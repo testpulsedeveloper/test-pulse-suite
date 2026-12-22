@@ -17,7 +17,10 @@ import React, { useEffect, useState } from 'react';
 import { router } from '@forge/bridge';
 
 const TONE = { 'Crítico': 'danger', 'Alto': 'danger', 'Medio': 'warning', 'Bajo': 'neutral' };
-const STATUS = { nuevo: ['NUEVO', 'brand'], abierto: ['SIGUE', 'warning'], resuelto: ['RESUELTO', 'success'] };
+const STATUS = { nuevo: ['NUEVO', 'brand'], abierto: ['SIGUE', 'warning'], resuelto: ['RESUELTO', 'success'], atendido: ['ATENDIDO', 'success'] };
+// v8.20.0: closed by the team in section 9 of the report ("Estado de atención de hallazgos").
+const isOpen = (f) => f.status !== 'resuelto' && !f.attended;
+const statusOf = (f) => (f.status !== 'resuelto' && f.attended ? 'atendido' : f.status);
 const STATE = { building: ['EN CONSTRUCCIÓN', 'neutral'], ready: ['LISTO PARA REVISIÓN', 'brand'], reviewed: ['REVISADO', 'success'] };
 
 /** The same two tables the Confluence findings-report reader understands. */
@@ -29,7 +32,7 @@ function reportTables(findings) {
   const detail = [['ID', 'Tipo de hallazgo', 'Sección', 'Descripción', 'Impacto', 'Recomendación', 'Responsable'],
     ...list.map(f => [ax(f.id), f.tipo, f.seccion, `${f.descripcion}${f.evidencia && f.evidencia !== '(falta)' ? ` (Evidencia: "${f.evidencia}")` : ''}`, f.impacto, f.recomendacion, f.area])];
   const state = [['ID', 'Estado', 'Respuesta funcional', 'Ajuste requerido en documento'],
-    ...list.map(f => [ax(f.id), f.status === 'resuelto' ? 'Cerrado' : 'Abierto', '', f.status === 'resuelto' ? 'No' : 'Sí'])];
+    ...list.map(f => [ax(f.id), f.status === 'resuelto' ? 'Cerrado' : f.attended ? 'Aclarado' : 'Abierto', '', f.status === 'resuelto' ? 'No' : 'Sí'])];
   const html = (rows) => `<table><tbody>${rows.map((r, i) => `<tr>${r.map(c => (i === 0 ? `<th>${esc(c)}</th>` : `<td>${esc(c)}</td>`)).join('')}</tr>`).join('')}</tbody></table>`;
   const text = (rows) => rows.map((r, i) => `| ${r.map(c => String(c ?? '').replace(/\|/g, '/').replace(/\n/g, ' ')).join(' | ')} |${i === 0 ? `\n|${r.map(() => '---').join('|')}|` : ''}`).join('\n');
   return {
@@ -94,8 +97,8 @@ export default function ArexDocReview5({ docRef, invoke, addNotification, onClos
   const doc = data?.document;
   const rounds = data?.rounds || [];
   const last = rounds[rounds.length - 1];
-  const findings = (data?.findings || []).filter(f => (filter === 'all' || (filter === 'open' ? f.status !== 'resuelto' : f.status === 'resuelto')) && (!area || f.area === area));
-  const areas = [...new Set((data?.findings || []).filter(f => f.status !== 'resuelto').map(f => f.area))];
+  const findings = (data?.findings || []).filter(f => (filter === 'all' || (filter === 'open' ? isOpen(f) : !isOpen(f))) && (!area || f.area === area));
+  const areas = [...new Set((data?.findings || []).filter(isOpen).map(f => f.area))];
 
   return (
     <div className="tp5-modal-backdrop" style={{ zIndex: 3000 }} onClick={() => !busy && onClose()}>
@@ -131,12 +134,12 @@ export default function ArexDocReview5({ docRef, invoke, addNotification, onClos
                 <>
                   <div className="tp5-arexcases__bar">
                     <span role="group" aria-label="Filtro" className="tp5-seg">
-                      {[['open', 'Abiertos'], ['resolved', 'Resueltos'], ['all', 'Todos']].map(([k, l]) => <button key={k} type="button" className={filter === k ? 'is-on' : undefined} onClick={() => setFilter(k)}>{l}</button>)}
+                      {[['open', 'Abiertos'], ['resolved', 'Resueltos y atendidos'], ['all', 'Todos']].map(([k, l]) => <button key={k} type="button" className={filter === k ? 'is-on' : undefined} onClick={() => setFilter(k)}>{l}</button>)}
                     </span>
                     {areas.length > 0 && (
                       <select className="tp5-select" value={area} onChange={e => setArea(e.target.value)} aria-label="Área">
                         <option value="">Todas las áreas</option>
-                        {areas.map(a => <option key={a} value={a}>{a} · {(data.findings || []).filter(f => f.status !== 'resuelto' && f.area === a).length}</option>)}
+                        {areas.map(a => <option key={a} value={a}>{a} · {(data.findings || []).filter(f => isOpen(f) && f.area === a).length}</option>)}
                       </select>
                     )}
                   </div>
@@ -147,7 +150,7 @@ export default function ArexDocReview5({ docRef, invoke, addNotification, onClos
                         {findings.map(f => (
                           <tr key={f.id}>
                             <td className="tp5-mono">{f.id}</td>
-                            <td><span className={`tp5-loz tp5-loz--${STATUS[f.status]?.[1] || 'neutral'}`}>{STATUS[f.status]?.[0]}</span></td>
+                            <td><span className={`tp5-loz tp5-loz--${STATUS[statusOf(f)]?.[1] || 'neutral'}`}>{STATUS[statusOf(f)]?.[0]}</span></td>
                             <td><span className={`tp5-loz tp5-loz--${TONE[f.impacto] || 'neutral'}`}>{String(f.impacto).toUpperCase()}</span></td>
                             <td>{f.area}</td>
                             <td><strong>{f.tipo}</strong><br /><span className="tp5-subtle tp5-small">{f.seccion}</span></td>

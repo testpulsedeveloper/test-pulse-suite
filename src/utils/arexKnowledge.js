@@ -181,6 +181,40 @@ export function validateDocReview(raw, docText) {
 const findingKey = (f) => `${norm(f.tipo)}|${f.evidencia && f.evidencia !== '(falta)' ? norm(f.evidencia) : `falta:${norm(f.seccion)}`}`;
 
 /**
+ * v8.20.0 — open findings of a document: not resolved by AREX AND not attended by the team in the
+ * findings report (status "Aclarado", "Ajustado", "Cerrado"… in "Estado de atención de
+ * hallazgos"). Before, only AREX's own status counted, so findings the team closed in the report
+ * stayed "abiertos" in Ciclo de vida and in the rounds.
+ */
+export const openFindingsOf = (findings) => (Array.isArray(findings) ? findings : []).filter(f => f && f.status !== 'resuelto' && !f.attended);
+
+const reportIdKey = (id) => `ax${String(id || '').replace(/\D/g, '').padStart(2, '0')}`;
+/**
+ * v8.20.0 — copies the team's attention status from the findings report into the AREX findings.
+ *   reportFindings = [{ id, closed }] as read from the report (readReportWorkspace).
+ * An AREX finding (H-07 ↔ AX-07 in the report) listed there becomes attended when its status
+ * there is a closing one, and open again when the team reopens it; findings not in the report keep
+ * what they had. Returns { findings, changed }.
+ */
+export function applyTeamAttention(findings, reportFindings) {
+  const byId = new Map();
+  (Array.isArray(reportFindings) ? reportFindings : []).forEach(r => {
+    const m = String(r?.id || '').match(/^\s*AX[-\s]?(\d+)\s*$/i);
+    if (m) byId.set(`ax${m[1].padStart(2, '0')}`, Boolean(r.closed));
+  });
+  let changed = false;
+  const next = (Array.isArray(findings) ? findings : []).map(f => {
+    const k = reportIdKey(f.id);
+    if (!byId.has(k)) return f;
+    const attended = byId.get(k);
+    if (Boolean(f.attended) === attended) return f;
+    changed = true;
+    return { ...f, attended };
+  });
+  return { findings: next, changed };
+}
+
+/**
  * Merges a new round into the current list of findings.
  *   prev  = findings of the record ([{ id, status, ...}]); status: 'nuevo' | 'abierto' | 'resuelto'
  *   found = validated findings of this round
@@ -202,7 +236,9 @@ export function mergeRound(prev, found, round) {
   const resolved = before.filter(f => f.status !== 'resuelto' && !seen.has(findingKey(f))).map(f => ({ ...f, status: 'resuelto', resolvedRound: round }));
   const keptResolved = before.filter(f => f.status === 'resuelto');
   const findings = [...current, ...resolved, ...keptResolved];
-  const open = current;
+  // v8.20.0: a finding the team attended in the report keeps that (the flag travels with it from
+  // round to round) and does not count as open, nor against the maturity.
+  const open = current.filter(f => !f.attended);
   const count = (imp) => open.filter(f => f.impacto === imp).length;
   const maturity = Math.max(0, 100 - count('Crítico') * 25 - count('Alto') * 15 - count('Medio') * 5 - count('Bajo') * 2);
   const result = count('Crítico') + count('Alto') ? 'No apta' : open.length ? 'Apta con observaciones' : 'Apta';

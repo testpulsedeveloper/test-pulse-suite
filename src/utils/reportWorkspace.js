@@ -238,7 +238,9 @@ export function readReportWorkspace(storage) {
       let a = att.get(idKey(detailId));
       if (!a && attOrdered[index] && !detailKeys.has(idKey(attOrdered[index].id))) a = attOrdered[index];
       const id = a ? a.id : detailId;
-      const data = a || { status: get(r, 'status'), response: '', adjust: '' };
+      // v8.20.0: the attention status comes ONLY from section 9; a finding with no row there is
+      // pending (an "Estado" column of the detail table is not read).
+      const data = a || { status: '', response: '', adjust: '' };
       findings.push({
         id, detailId, type: get(r, 'type'), section: get(r, 'section'), description: get(r, 'description'),
         impact: get(r, 'impact'), recommendation: get(r, 'recommendation'), owner: get(r, 'owner'),

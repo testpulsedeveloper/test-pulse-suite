@@ -77,10 +77,10 @@ test('the real report structure is read into general data, findings and totals',
   assert.equal(report.findings[0].owner, 'Mario Gómez Torres (BA)');
 
   assert.deepEqual(report.totals.byImpact, { Alto: 2, Bajo: 1, Medio: 1, 'N/A': 1 });
-  // Without an "Estado" column, H05 ("Cerrado" in the type column) is the closed one.
-  assert.equal(report.totals.closed, 1);
-  assert.equal(report.totals.open, 4);
-  assert.deepEqual(report.totals.openByImpact, { Alto: 2, Bajo: 1, Medio: 1 });
+  // v8.20.0: without section 9 nothing is closed (not even "Cerrado" in the type column).
+  assert.equal(report.totals.closed, 0);
+  assert.equal(report.totals.open, 5);
+  assert.deepEqual(report.totals.openByImpact, { Alto: 2, Bajo: 1, Medio: 1, 'N/A': 1 });
 
   assert.equal(report.maturityPct, 85);
   assert.equal(report.maturitySource, 'document');
@@ -115,7 +115,7 @@ test('section 9 "Estado de atención de hallazgos" decides the status of each fi
   assert.equal(report.maturityPct, 25);
 });
 
-test('an "Estado" column decides what is closed, whatever the column order', () => {
+test('v8.20.0: an "Estado" column of the detail table does NOT decide what is closed', () => {
   const page = `<table><tbody>
     ${row(['Estado', 'Impacto', 'ID', 'Tipo de hallazgo'], 'th')}
     ${row(['Corregido', 'Alto', 'H01', 'Contradicción'])}
@@ -123,12 +123,11 @@ test('an "Estado" column decides what is closed, whatever the column order', () 
     ${row(['<ac:structured-macro ac:name="status"><ac:parameter ac:name="colour">Green</ac:parameter><ac:parameter ac:name="title">CERRADO</ac:parameter></ac:structured-macro>', 'medio', 'H03', 'Ambigüedad'])}
   </tbody></table>`;
   const report = parseFindingsReport(page);
-  assert.equal(report.hasStatusColumn, true);
+  assert.equal(report.hasStatusColumn, false);
   assert.equal(report.totals.total, 3);
-  assert.equal(report.totals.closed, 2);
-  assert.deepEqual(report.totals.openByImpact, { 'Crítico': 1 });
+  assert.equal(report.totals.closed, 0);
   // No maturity stated in the text → closed / total.
-  assert.equal(report.maturityPct, 67);
+  assert.equal(report.maturityPct, 0);
   assert.equal(report.maturitySource, 'calculated');
 });
 

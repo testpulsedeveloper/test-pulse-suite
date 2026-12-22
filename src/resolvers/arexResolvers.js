@@ -40,10 +40,10 @@ import {
   validateStoryBatch, AREX_STORIES_PROP
 } from '../utils/arexTemplates.js';
 import { canEditLifecycle, initiativeKey } from './lifecycleResolvers.js';
-import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC_RESULT_LABELS, validateDocReview, mergeRound, DOC_AREAS, splitParts } from '../utils/arexKnowledge.js';
+import { rankPassages, sanitizeKnowledge, pageIdOf, validateStaticReview, STATIC_RESULT_LABELS, validateDocReview, mergeRound, DOC_AREAS, splitParts, openFindingsOf, applyTeamAttention } from '../utils/arexKnowledge.js';
 import { lifecycleTeamsKey } from '../utils/lifecycleEditors.js';
 import { mergeReportStorage, refreshReportHeader } from '../utils/confluenceReportWriter.js';
-import { fillTemplate, DEFAULT_TEMPLATE, applyReportChanges } from '../utils/reportWorkspace.js';
+import { fillTemplate, DEFAULT_TEMPLATE, applyReportChanges, readReportWorkspace } from '../utils/reportWorkspace.js';
 import { titleAdvice, TITLE_RULE_FOR_AGENT } from '../utils/titleRule.js';
 import { filesOfMeta, addFile, metaOfFiles, joinFileTexts } from '../utils/docFiles.js';
 import { groupFeatures, featureGate, featureKeyOf, docTypeOf, docClosed, DEV_TYPES, PROVIDER_LABEL, USER_JOURNEY_TYPES } from '../utils/designFeatures.js';
@@ -488,7 +488,7 @@ export async function arexSaveDocReview(payload, context) {
   const record = (await storage.get(key)) || { rounds: [], findings: [] };
   const n = record.rounds.length + 1;
   const merged = mergeRound(record.findings, check.findings, n);
-  const round = { n, at: new Date().toISOString(), by: context?.accountId || null, version, verified: Boolean(src), maturity: merged.maturity, result: merged.result, counts: merged.counts, open: merged.findings.filter(f => f.status !== 'resuelto').length };
+  const round = { n, at: new Date().toISOString(), by: context?.accountId || null, version, verified: Boolean(src), maturity: merged.maturity, result: merged.result, counts: merged.counts, open: openFindingsOf(merged.findings).length };
   await storage.set(key, { rounds: [...record.rounds, round].slice(-30), findings: merged.findings.slice(0, 200) });
   const projectId = await projectIdOf(doc.ref);
   await addPending(projectId, { issueKey: `DOC-${String(doc.deliverableId).toUpperCase()}`, kind: 'docreview', docRef: String(payload.docRef).trim(), summary: `Ronda ${n} de "${d.name}"`, count: round.open, createdAt: round.at });
@@ -521,6 +521,8 @@ async function writeReportForDoc(doc, record) {
     const getRes = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${reportId}?body-format=storage`, { headers: { Accept: 'application/json' } });
     if (!getRes.ok) return { error: getRes.status === 404 ? 'La página del reporte no existe o no tienes permiso para verla.' : `Confluence no permitió leer el reporte (HTTP ${getRes.status}).` };
     const page = await getRes.json();
+    // v8.20.0: what the team closed in section 9 is kept in the AREX record first.
+    record = (await syncTeamAttention(doc, page?.body?.storage?.value || '', record)) || record;
     // v7.1.2: sections 4 (executive summary) and 7 (open questions by role) are recomputed from
     // the findings just written, with their status in section 9. Before, they kept what the
     // empty template said ("No se registraron hallazgos" / "todos están atendidos"). Only
@@ -686,6 +688,30 @@ async function readConfluenceText(url) {
 
 // v5.11.0 — rounds of a document in construction.
 const docReviewKey = (ref, initiativeId, deliverableId) => `arexDocReview_${ref}_${initiativeId}_${deliverableId}`;
+
+/**
+ * v8.20.0 — the team's attention status of each AREX finding, read ONLY from section 9 ("Estado de
+ * atención de hallazgos") of the findings report page, is copied into the document's AREX record,
+ * so Ciclo de vida, the rounds and the next AREX round treat findings the team closed as attended.
+ * `pageHtml` = the page body (storage format) already read by the caller (no extra Confluence
+ * call). The last round's "open" count is recomputed. Saves only when something changed.
+ * Returns the (possibly updated) record, or null when the document has no AREX rounds.
+ */
+export async function syncTeamAttention(doc, pageHtml, record = null) {
+  const key = docReviewKey(doc.ref, doc.initiativeId, doc.deliverableId);
+  const rec = record || (await storage.get(key));
+  if (!rec?.rounds?.length || !Array.isArray(rec.findings)) return rec || null;
+  const inSection9 = readReportWorkspace(String(pageHtml || '')).findings.filter(f => f.inAttention).map(f => ({ id: f.id, closed: f.closed }));
+  const { findings, changed } = applyTeamAttention(rec.findings, inSection9);
+  if (!changed) return rec;
+  const rounds = rec.rounds.slice();
+  const last = { ...rounds[rounds.length - 1], open: openFindingsOf(findings).length };
+  rounds[rounds.length - 1] = last;
+  const next = { ...rec, rounds, findings };
+  await storage.set(key, next);
+  console.log(`[arex] team attention synced doc=${doc.deliverableId} open=${last.open}`);
+  return next;
+}
 const DOC_REVIEW_RULES = [
   'Análisis estático (shift-left) de un documento EN CONSTRUCCIÓN: analiza lo que ya existe; no penalices secciones que el documento aún no pretende cubrir salvo que sean necesarias (márcalas como Incompleto con impacto acorde).',
   'Cada hallazgo: tipo, impacto, area responsable (PO, Técnico, Infra, UAT, Negocio, QA), seccion, evidencia (cita TEXTUAL o "(falta)"), descripcion, recomendacion y, si aplica, fuente de la base de conocimiento.',
@@ -762,7 +788,7 @@ export async function arexGetDocument(payload, context) {
       mode: 'review', document: deliverable.name, docType: deliverable.docType || '', initiative: initiative.name,
       state: deliverable.kind === 'construction' ? (deliverable.docState || 'building') : 'reviewing', areas: deliverable.areas || [], sourceUrl: deliverable.sourceUrl || '', sourceKind: kind,
       round: record.rounds.length + 1,
-      previousOpenFindings: record.findings.filter(f => f.status !== 'resuelto').map(f => ({ id: f.id, tipo: f.tipo, impacto: f.impacto, area: f.area, seccion: f.seccion, evidencia: f.evidencia })),
+      previousOpenFindings: openFindingsOf(record.findings).map(f => ({ id: f.id, tipo: f.tipo, impacto: f.impacto, area: f.area, seccion: f.seccion, evidencia: f.evidencia })),
       rules: [...DOC_REVIEW_RULES, ...reviewExtraRules(deliverable, feature)], allowedAreas: DOC_AREAS,
       // v6.0.0: the other documents of the same functionality, for the cross-document check.
       functionality: feature ? { name: feature.name, devType: feature.devType ? DEV_TYPES[feature.devType].label : 'sin definir' } : null,
@@ -1255,7 +1281,17 @@ export function registerArexResolvers(resolver) {
   resolver.define('getArexDocReview', async ({ payload, context }) => {
     const doc = await documentOf(payload?.docRef, context);
     if (doc.error) return { error: doc.error };
-    const record = (await storage.get(docReviewKey(doc.ref, doc.initiativeId, doc.deliverableId))) || { rounds: [], findings: [] };
+    let record = (await storage.get(docReviewKey(doc.ref, doc.initiativeId, doc.deliverableId))) || { rounds: [], findings: [] };
+    // v8.20.0: section 9 of the findings report is read when the rounds are opened (one page, as
+    // the user), so a status changed straight in Confluence shows here too. If the page cannot be
+    // read, the rounds show what was last synced.
+    const reportPageId = record.rounds.length ? pageIdOf(doc.deliverable.url || '') : null;
+    if (reportPageId) {
+      try {
+        const pr = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${reportPageId}?body-format=storage`, { headers: { Accept: 'application/json' } });
+        if (pr.ok) record = (await syncTeamAttention(doc, (await pr.json())?.body?.storage?.value || '', record)) || record;
+      } catch (e) { console.warn(`[arex] attention sync on open failed doc=${doc.deliverableId}: ${e?.message}`); }
+    }
     if (payload?.markSeen) await removePending(await projectIdOf(doc.ref), `DOC-${String(doc.deliverableId).toUpperCase()}`).catch(() => null);
     return {
       document: { name: doc.deliverable.name, sourceUrl: doc.deliverable.sourceUrl || '', state: doc.deliverable.kind === 'construction' ? (doc.deliverable.docState || 'building') : null, areas: doc.deliverable.areas || [], sourceKind: sourceKind(doc.deliverable.sourceUrl) },
@@ -1336,7 +1372,7 @@ export function registerArexResolvers(resolver) {
       const file = metaOfFiles(files);
       const reportUrl = urlOf.get(id) || '';
       // v8.6.0: `files` lists each loaded file (to show and remove them); `file` stays for the checks.
-      if (last || file || reportUrl) out[id] = { ...(last ? { rounds: r.rounds.length, open: last.open, maturity: last.maturity, result: last.result, at: last.at } : {}), ...(file ? { file: { filename: file.filename, uploadedAt: file.uploadedAt }, files: files.map(f => ({ id: f.id, filename: f.filename, uploadedAt: f.uploadedAt })) } : {}), ...(reportUrl ? { reportUrl } : {}) };
+      if (last || file || reportUrl) out[id] = { ...(last ? { rounds: r.rounds.length, open: openFindingsOf(r.findings).length, maturity: last.maturity, result: last.result, at: last.at } : {}), ...(file ? { file: { filename: file.filename, uploadedAt: file.uploadedAt }, files: files.map(f => ({ id: f.id, filename: f.filename, uploadedAt: f.uploadedAt })) } : {}), ...(reportUrl ? { reportUrl } : {}) };
     }
     return { byDeliverable: out };
   });
@@ -1353,7 +1389,8 @@ export function registerArexResolvers(resolver) {
       const record = await storage.get(docReviewKey(doc.ref, doc.initiativeId, doc.deliverableId));
       const last = record?.rounds?.[record.rounds.length - 1];
       if (!last) return { error: 'Haz al menos una ronda de análisis antes de marcarlo como Revisado.' };
-      if (last.open > 0) return { error: `La última ronda tiene ${last.open} hallazgo(s) abierto(s): deben resolverse antes de marcarlo como Revisado.` };
+      const openNow = openFindingsOf(record.findings).length;
+      if (openNow > 0) return { error: `Hay ${openNow} hallazgo(s) abierto(s): deben resolverse o atenderse antes de marcarlo como Revisado.` };
     } else if (!(await canSetDocState(doc.ref, context))) {
       return { error: 'Solo los editores de Ciclo de vida y los PO (Configuración › Equipos) pueden cambiar este estado.' };
     }

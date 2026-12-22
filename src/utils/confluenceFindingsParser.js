@@ -17,9 +17,10 @@
  *      order does not matter and extra columns are ignored.
  *   3. Document maturity: "madurez del 85%" anywhere in the text; otherwise closed / total.
  *
- * A finding counts as closed when its "Estado" column (recommended) says so. Reports written
- * before that column existed mark a closed finding in the "Tipo de hallazgo" column
- * ("Cerrado"), so that is used as a fallback.
+ * v8.20.0: a finding counts as closed ONLY by its status in section 9 ("Estado de atención de
+ * hallazgos"). No other part of the report decides it (not an "Estado" column of the detail
+ * table, not "Cerrado" in the "Tipo de hallazgo" column): without section 9, every finding is
+ * open.
  *
  * This module has no imports: it is plain text processing and is unit-tested in
  * tests/lifecycle.test.js.
@@ -256,10 +257,8 @@ export function parseFindingsReport(storageHtml) {
     if (!isFindingsTable) continue;
 
     recognized = true;
-    hasStatusColumn = attentionStatuses !== null || columns.status !== undefined;
-    statusSource = attentionStatuses !== null
-      ? 'attention-table'
-      : (columns.status !== undefined ? 'findings-table' : 'type-column');
+    hasStatusColumn = attentionStatuses !== null;
+    statusSource = attentionStatuses !== null ? 'attention-table' : null;
     const cell = (row, field) => (columns[field] === undefined ? '' : (row[columns[field]] || ''));
     const detailRows = rows.slice(1).filter(row => cell(row, 'id') || cell(row, 'description'));
     // IDs written in section 5, to know which section 9 rows already belong to a finding by ID.
@@ -284,12 +283,9 @@ export function parseFindingsReport(storageHtml) {
       .slice(0, MAX_FINDINGS)
       .map((row, index) => {
         const type = cell(row, 'type');
-        const status = attentionStatuses !== null
-          ? statusOfDetailRow(row, index)
-          : cell(row, 'status');
-        const closed = hasStatusColumn
-          ? CLOSED_PATTERN.test(normalize(status))
-          : CLOSED_PATTERN.test(normalize(type));
+        // v8.20.0: section 9 only (see the header of this file).
+        const status = attentionStatuses !== null ? statusOfDetailRow(row, index) : '';
+        const closed = CLOSED_PATTERN.test(normalize(status));
         return {
           id: cell(row, 'id').slice(0, 20),
           type: type.slice(0, 60),

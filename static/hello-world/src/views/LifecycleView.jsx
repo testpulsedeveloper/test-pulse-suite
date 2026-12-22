@@ -216,14 +216,9 @@ const FindingsSummary = ({ report }) => {
           ))}
         </div>
       )}
-      {report.statusSource === 'attention-table' && (
-        <div style={{ ...styles.muted, marginTop: '4px' }}>
-          Estados tomados de la sección "Estado de atención de hallazgos". Un hallazgo sin estado ahí cuenta como abierto.
-        </div>
-      )}
       {!report.hasStatusColumn && totals.total > 0 && (
         <div style={{ ...styles.muted, marginTop: '4px' }}>
-          El reporte no tiene la tabla "Estado de atención de hallazgos": los cerrados se toman de la columna "Tipo de hallazgo".
+          El reporte no tiene la sección "Estado de atención de hallazgos".
         </div>
       )}
       {report.error && <div style={{ ...styles.muted, color: '#AE2A19', marginTop: '4px' }}>{report.error}</div>}
@@ -279,8 +274,7 @@ const FindingsAttention5 = ({ report }) => {
       {(general.overallResult || general.version || general.analyst || general.analysisDate) && (
         <span className="tp5-subtle-2 tp5-small">{[general.overallResult && `Resultado: ${general.overallResult}`, general.version && `Versión: ${general.version}`, general.analyst && `Analista: ${general.analyst}`, general.analysisDate && `Análisis: ${general.analysisDate}`].filter(Boolean).join(' · ')}</span>
       )}
-      {report.statusSource === 'attention-table' && <span className="tp5-subtle tp5-small">Estados tomados de la sección «Estado de atención de hallazgos»; un hallazgo sin estado ahí cuenta como abierto.</span>}
-      {!report.hasStatusColumn && t.total > 0 && <span className="tp5-subtle tp5-small">El reporte no tiene la tabla «Estado de atención de hallazgos»: los cerrados se toman de la columna «Tipo de hallazgo».</span>}
+      {!report.hasStatusColumn && t.total > 0 && <span className="tp5-subtle tp5-small">El reporte no tiene la sección «Estado de atención de hallazgos».</span>}
       {report.error && <span className="tp5-tone-danger tp5-small">{report.error}</span>}
     </div>
   );

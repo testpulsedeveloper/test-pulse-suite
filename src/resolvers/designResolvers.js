@@ -25,7 +25,7 @@ import api, { route } from '@forge/api';
 import { kvs as storage } from '@forge/kvs';
 import { normalizeProjectRef, canAccessProject, AuthorizationError } from '../utils/authz.js';
 import { canEditLifecycle, initiativeKey, readFindingsReport } from './lifecycleResolvers.js';
-import { projectIdOf, documentOf, originKey, featureOfDoc, reportTemplateBody, JSON_HEADERS } from './arexResolvers.js';
+import { projectIdOf, documentOf, originKey, featureOfDoc, reportTemplateBody, JSON_HEADERS, syncTeamAttention } from './arexResolvers.js';
 import { pageIdOf } from '../utils/arexKnowledge.js';
 import { sourceKind } from '../utils/arexTemplates.js';
 import { applyReportAutoFields } from '../utils/lifecycleOps.js';
@@ -148,6 +148,8 @@ export function registerDesignResolvers(resolver) {
     const read = await readPage(pageId);
     if (read.error) return { ...base, url: d.url, error: read.error };
     const ws = readReportWorkspace(read.page?.body?.storage?.value || '');
+    // v8.20.0: statuses edited straight in Confluence (section 9) reach the AREX rounds too.
+    await syncTeamAttention(doc, read.page?.body?.storage?.value || '').catch(e => console.warn(`[design] attention sync failed: ${e?.message}`));
     console.log(`[design] workspace read doc=${doc.deliverableId} findings=${ws.findings.length}`);
     return {
       ...base, url: d.url, title: read.page.title, version: read.page?.version?.number || null,
@@ -167,12 +169,16 @@ export function registerDesignResolvers(resolver) {
     const add = cleanAdded(payload?.add);
     if (!rows.length && !add.length) return { error: 'No hay cambios que guardar.' };
     let added = [];
+    let written = '';
     const res = await updatePage(pageId, (value) => {
       const out = applyReportChanges(value, { rows, add, summaries: true });
       added = out.added;
+      written = out.value;
       return out.value;
     }, 'Test Pulse: estado de atención de hallazgos');
     if (res.error) return { error: res.error };
+    // v8.20.0: the findings just attended (section 9) stop counting as open in the AREX rounds.
+    await syncTeamAttention(doc, written).catch(e => console.warn(`[design] attention sync failed: ${e?.message}`));
     // "Merged": the page had been edited in Confluence after the person opened it.
     const merged = Boolean(payload?.baseVersion) && Number(res.before?.version?.number) !== Number(payload.baseVersion);
     await refreshTotals(doc, doc.deliverable.url);
