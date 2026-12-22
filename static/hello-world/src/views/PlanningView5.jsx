@@ -218,6 +218,11 @@ export default function PlanningView5({ ctx, d }) {
   const [cycFolder, setCycFolder] = useState('');
   const [cycPage, setCycPage] = useState(1);
   const [cycSize, setCycSize] = useState(() => readPageSize());
+  // v8.23.0: "Agrupar por carpeta" / "Sin agrupar", as in Ejecución. Same browser preference as
+  // Ejecución (one choice for both lists), and which folder groups are closed.
+  const [groupMode, setGroupMode] = useState(() => { try { return localStorage.getItem('tp5_exec_group') === 'none' ? 'none' : 'folder'; } catch (_) { return 'folder'; } });
+  const changeGroupMode = (m) => { setGroupMode(m); try { localStorage.setItem('tp5_exec_group', m); } catch (_) { /* private window */ } };
+  const [closedGroups, setClosedGroups] = useState({});
   const deferredAvailSearch = useDeferredValue(availSearch);
   const deferredCycleSearch = useDeferredValue(cycleSearch);
   // Another cycle starts without a search, so none of its cases is hidden by surprise.
@@ -579,6 +584,10 @@ export default function PlanningView5({ ctx, d }) {
                     <option value="__ROOT__">Sin carpeta</option>
                     {folderPaths.map(f => <option key={f.id} value={f.id}>{f.path}</option>)}
                   </select>
+                  <span role="group" aria-label="Agrupar" className="tp5-seg" style={{ marginLeft: 'auto' }}>
+                    <button type="button" className={groupMode === 'folder' ? 'is-on' : undefined} aria-pressed={groupMode === 'folder'} onClick={() => changeGroupMode('folder')}>Agrupar por carpeta</button>
+                    <button type="button" className={groupMode === 'none' ? 'is-on' : undefined} aria-pressed={groupMode === 'none'} onClick={() => changeGroupMode('none')}>Sin agrupar</button>
+                  </span>
                 </div>
               </>
             )}
@@ -586,7 +595,8 @@ export default function PlanningView5({ ctx, d }) {
               <table className="tp5-table" style={{ minWidth: 0 }}>
                 <thead><tr><th>Caso</th><th>Carpeta</th><th>Estado</th><th><span className="tp5-sr-only">Quitar</span></th></tr></thead>
                 <tbody>
-                  {cycPaged.rows.map(t => {
+                  {(() => {
+                    const row = (t) => {
                     const tc = findTc(t.testCaseId || t.id) || {};
                     const st = normalizeUiStatus(t.status);
                     return (
@@ -597,7 +607,38 @@ export default function PlanningView5({ ctx, d }) {
                         <td style={{ textAlign: 'right' }}><button type="button" className="tp5-xbtn" aria-label={`Quitar ${t.testCaseKey || t.key} del ciclo`} onClick={() => handleRemoveTestFromCycle(t.id)}>✕</button></td>
                       </tr>
                     );
-                  })}
+                    };
+                    if (groupMode !== 'folder') return cycPaged.rows.map(row);
+                    // Folder of a run: its own folderId, else the folder of its test case (as Ejecución).
+                    const pathOf = new Map(folderPaths.map(f => [String(f.id), f.path]));
+                    const groups = new Map();
+                    cycPaged.rows.forEach(t => {
+                      const tc = findTc(t.testCaseId || t.id) || {};
+                      const fid = String(t.folderId ?? tc.folderId ?? '');
+                      const id = fid && pathOf.has(fid) ? fid : '__ROOT__';
+                      if (!groups.has(id)) groups.set(id, { id, name: id === '__ROOT__' ? 'Sin carpeta' : pathOf.get(id), items: [] });
+                      groups.get(id).items.push(t);
+                    });
+                    const ordered = [...groups.values()].sort((x, y) => (x.id === '__ROOT__') - (y.id === '__ROOT__') || x.name.localeCompare(y.name, 'es'));
+                    return ordered.map(g => {
+                      const closed = Boolean(closedGroups[g.id]);
+                      const done = g.items.filter(t => ['Passed', 'Failed', 'Blocked'].includes(normalizeUiStatus(t.status))).length;
+                      return (
+                        <React.Fragment key={g.id}>
+                          <tr className="tp5-grouprow">
+                            <td colSpan={4}>
+                              <button type="button" aria-expanded={!closed} onClick={() => setClosedGroups(prev => ({ ...prev, [g.id]: !prev[g.id] }))}>
+                                <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style={{ transform: closed ? 'none' : 'rotate(90deg)' }}><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
+                                <span className="tp5-ellipsis" title={g.name}>{g.name}</span>
+                                <span className="tp5-subtle tp5-small" style={{ marginLeft: 'auto' }}>{g.items.length} caso{g.items.length === 1 ? '' : 's'} · {done} ejecutado{done === 1 ? '' : 's'}</span>
+                              </button>
+                            </td>
+                          </tr>
+                          {!closed && g.items.map(row)}
+                        </React.Fragment>
+                      );
+                    });
+                  })()}
                   {deduplicatedCycleTests.length === 0 && <tr><td colSpan={4} className="tp5-subtle">El ciclo aún no tiene casos. Usa «Agregar casos».</td></tr>}
                   {deduplicatedCycleTests.length > 0 && shownCycleTests.length === 0 && <tr><td colSpan={4} className="tp5-subtle">Ningún caso del ciclo coincide con los filtros.</td></tr>}
                 </tbody>
