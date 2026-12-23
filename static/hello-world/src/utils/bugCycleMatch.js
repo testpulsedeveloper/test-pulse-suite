@@ -108,7 +108,22 @@ export const bugMatchesCycle = (bug, cycle) => {
 
   // 1. If BOTH bug and cycle have semantic version numbers (e.g. Bug: 3.72.12.07 vs Cycle: 3.72.12.12)
   if (bugVer.semanticVersions.length > 0 && cycleVer.semanticVersions.length > 0) {
-    const hasMatchingSemVer = bugVer.semanticVersions.some(bv => cycleVer.semanticVersions.includes(bv));
+    // v8.26.1: the WHOLE native Jira version decides, not only its number. A bug whose version is
+    // "REG 3.72.12.16.03" belongs to the cycle "REG 3.72.12.16.03" and NOT to "UAT 3.72.12.16.03",
+    // although both share the number. So the words beside the number ("reg") must also be in the
+    // cycle name. A version that is only a number ("3.72.12") still matches any cycle with it.
+    const cycleName = String(cycle.summary || cycle.name || '').toLowerCase();
+    const cycleWords = new Set(cycleName.split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+    const hasMatchingSemVer = bugVer.versions.some(name => {
+      const nums = name.match(/\b\d+(\.\d+)+\b/g) || [];
+      if (!nums.some(n => cycleVer.semanticVersions.includes(n))) return false;
+      const labelWords = name.replace(/\b\d+(\.\d+)+\b/g, ' ').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+      return labelWords.every(w => cycleWords.has(w));
+    }) || (
+      // A number that came from no version name (defensive: every semver comes from a name today).
+      bugVer.semanticVersions.some(bv => cycleVer.semanticVersions.includes(bv) &&
+        !bugVer.versions.some(name => name.includes(bv)))
+    );
     if (hasMatchingSemVer) return true;
     // HARD CONFLICT: Bug is explicitly for a different version than this cycle!
     // Never include in this cycle even if a test case has historical links.

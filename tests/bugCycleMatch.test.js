@@ -28,3 +28,17 @@ test('versions decide when both have one', () => {
   assert.equal(bugMatchesCycle({ key: 'PRJ-1', versions: [{ name: '3.80.1' }] }, versioned), false);
   assert.deepEqual(extractVersions(versioned).semanticVersions, ['3.72.12']);
 });
+
+test('v8.26.1: the whole native version decides — "REG 1.2.3.4" is not the "UAT 1.2.3.4" cycle', () => {
+  const reg = { ...cycle, key: 'PRJ-501', id: '501', summary: 'REG 1.2.3.4' };
+  const uat = { ...cycle, key: 'PRJ-502', id: '502', summary: 'UAT 1.2.3.4' };
+  // Linked in Jira to a case that runs in BOTH cycles; the version still picks only REG.
+  const bug = { key: 'PRJ-5', versions: [{ name: 'REG 1.2.3.4' }], fixVersions: [{ name: 'REG 1.2.3.4' }], linkedTests: [{ key: 'PRJ-10', kind: 'case' }] };
+  assert.equal(bugMatchesCycle(bug, reg), true);
+  assert.equal(bugMatchesCycle(bug, uat), false);
+  // A version that is only the number still matches both.
+  assert.equal(bugMatchesCycle({ key: 'PRJ-6', versions: [{ name: '1.2.3.4' }] }, uat), true);
+  // Versions in both cycles → both.
+  const both = { key: 'PRJ-7', versions: [{ name: 'REG 1.2.3.4' }, { name: 'UAT 1.2.3.4' }] };
+  assert.equal(bugMatchesCycle(both, reg) && bugMatchesCycle(both, uat), true);
+});
