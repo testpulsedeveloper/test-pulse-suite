@@ -52,7 +52,9 @@ test('defects: open, reopen, rejected, density, retests and arrivals', () => {
   assert.equal(d.open, 2);
   assert.equal(d.critOpen, 1);
   assert.equal(d.highOpen, 1);
-  assert.equal(d.reopenPct, 50);
+  // v8.27.0: over the bugs fixed at least once (B-2 waits for QA, B-3 and B-4 closed): 1 of 3.
+  assert.equal(d.reopenPct, 33);
+  assert.equal(d.fixedBase, 3);
   assert.equal(d.rejected, 1);
   assert.equal(d.density, 10);
   assert.equal(d.retests, 1);
@@ -95,4 +97,17 @@ test('v8.19.2: defect age is in business time when hours are known (as the bug p
   assert.equal(by['Y-1'].ageDays, 3);   // 34 h → 3 business days (open: whole days gone by)
   assert.equal(by['Y-2'].ageDays, 3);   // 25 h → 3 business days (closed: rounded, as the panel)
   assert.equal(by['Y-3'].ageHours, 4.5);
+});
+
+test('v8.27.0: a bug reopened NOW (still open) counts in the reopening KPI', () => {
+  const bugs = [
+    { key: 'B-5', isDone: false, status: 'Reabierta', created: '2026-11-20T10:00:00' },
+    { key: 'B-6', isDone: false, status: 'En curso', reopenCount: 1, created: '2026-11-20T10:00:00' },
+    { key: 'B-7', isDone: true, status: 'Cerrada', created: '2026-11-20T10:00:00', resolutiondate: '2026-11-21T10:00:00' },
+    { key: 'B-8', isDone: false, status: 'Nuevo', created: '2026-11-20T10:00:00' }
+  ];
+  const d = defectMetrics({ bugs, now });
+  assert.equal(d.reopened, 2);
+  assert.equal(d.fixedBase, 3); // B-8 was never fixed: not in the base
+  assert.equal(d.reopenPct, 67);
 });

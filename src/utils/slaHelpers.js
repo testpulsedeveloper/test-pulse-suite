@@ -148,6 +148,15 @@ export function isOnHoldStatus(statusStr) {
 }
 
 /**
+ * v8.27.0: statuses meaning "the developer says it is fixed, QA has to check it" (Resuelta, Ready
+ * for QA, En validación, Retest…). Leaving one of them back to work = the fix did not work.
+ */
+export function isFixedStatus(statusStr) {
+  const s = String(statusStr || '').toLowerCase();
+  return /(resuelt|resolved|fixed|corregid|ready for qa|listo para (qa|probar|pruebas)|en validaci|en verificaci|retest)/.test(s);
+}
+
+/**
  * Inspects a Jira issue's changelog to compute accurate lifecycle metrics:
  * 1. Detects whether a bug was previously closed and later reopened (`isReopened`, `reopenedAt`, `reopenCount`).
  * 2. Detects whether the bug is currently in an ON HOLD status (`isOnHold`, `onHoldSince`) and pauses its clock.
@@ -220,7 +229,11 @@ export function analyzeBugChangelog(issue) {
 
     // A reopen occurs when transitioning out of a terminal status into a non-terminal status,
     // or when transitioning explicitly into a "Reopened / Reabierto" status.
-    if ((fromTerm && !toTerm) || (!toTerm && (toLower.includes('reabiert') || toLower.includes('reopen')))) {
+    // v8.27.0: also when a FIX DID NOT WORK: the bug leaves a "fixed" status (Resuelta, Ready for
+    // QA, En validación…) back to a work status (Nuevo, En curso, Análisis…), without passing
+    // through Cerrada. Moving on to Cerrada, to another "fixed" status or to On Hold is not one.
+    const fixFailed = isFixedStatus(ch.from) && !toTerm && !isFixedStatus(ch.to) && !isOnHoldStatus(ch.to);
+    if ((fromTerm && !toTerm) || fixFailed || (!toTerm && (toLower.includes('reabiert') || toLower.includes('reopen')))) {
       isReopened = true;
       reopenedAt = ch.atIso;
       reopenCount++;

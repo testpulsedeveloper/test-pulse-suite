@@ -133,7 +133,13 @@ export const defectMetrics = ({ bugs, totalCases, slaHoursOf, hoursOf, now = new
   const critOpen = open.filter(b => /(crít|critic|blocker|bloque|highest)/i.test(String(b.severity))).length;
   const highOpen = open.filter(b => isCriticalOrHigh(b)).length - critOpen;
   const rejected = list.filter(b => REJECTED_RX.test(String(b.resolution || '')));
-  const reopened = closed.filter(b => b.isReopened || (b.reopenCount || 0) > 0).length;
+  // v8.27.0: reopening counts ALL the bugs that came back after a fix, whatever their status now
+  // (before, only the ones that were closed again, so a bug in "Reabierta" was never counted). A
+  // fix that did not work (Resuelta → En curso) is a reopening too (utils/slaHelpers.js).
+  // Over the bugs that were FIXED at least once: closed, reopened, or waiting for QA to check.
+  const wasReopened = (b) => Boolean(b.isReopened) || (b.reopenCount || 0) > 0 || /(reabiert|reopen)/i.test(String(b.status || ''));
+  const reopened = list.filter(wasReopened).length;
+  const fixedBase = list.filter(b => b.isDone || wasReopened(b) || FIXED_RX.test(String(b.status || ''))).length;
   const retests = open.filter(b => FIXED_RX.test(String(b.status || ''))).length;
   // Arrivals vs closures: cumulative created and resolved per day.
   const dates = list.map(b => b.created).filter(Boolean).map(d => new Date(d)).filter(d => !Number.isNaN(d.getTime())).sort((a, b) => a - b);
@@ -178,7 +184,7 @@ export const defectMetrics = ({ bugs, totalCases, slaHoursOf, hoursOf, now = new
   const allRows = [...openRows, ...closedRows];
   return {
     open: open.length, critOpen, highOpen: Math.max(0, highOpen), total: list.length, closed: closed.length,
-    reopenPct: pct(reopened, closed.length), reopened,
+    reopenPct: pct(reopened, fixedBase), reopened, fixedBase,
     rejectedPct: pct(rejected.length, list.length), rejected: rejected.length,
     density: totalCases ? Math.round((list.length / totalCases) * 1000) / 10 : null,
     retests, series, openRows, allRows
@@ -224,13 +230,13 @@ export const kpiValues = ({ fpy, slaPct, blockedPct, progress, defects, autoPct,
     'CE-6': autoPct == null ? none('Sin casos') : { value: `${autoPct} %`, s: st(autoPct >= 40, autoPct >= 20) },
     'CU-1': !progress?.hasDates ? none('El plan no tiene fechas') : { value: `${progress.donePct} % (ideal ${progress.idealPct} %)`, s: st(progress.slackDays >= 0, progress.slackDays >= -2) },
     'CU-2': { value: `${blockedPct} %`, s: st(blockedPct < 5, blockedPct < 10) },
-    'CU-3': slaPct == null ? none('Sin defectos cerrados') : { value: `${slaPct} %`, s: st(slaPct >= 90, slaPct >= 80) },
+    'CU-3': slaPct == null ? none('Sin defectos corregidos') : { value: `${slaPct} %`, s: st(slaPct >= 90, slaPct >= 80) },
     'CU-4': none('Se mide en Ciclo de vida'),
     'CU-5': none('Se mide en Ciclo de vida'),
     'CU-6': goNoGo.verdict === 'empty' ? none('Sin casos') : { value: `${goNoGo.met} de ${goNoGo.total} criterios`, s: goNoGo.verdict === 'go' ? 'ok' : (goNoGo.verdict === 'go-exception' ? 'warn' : 'bad') },
     'SC-1': none('Requiere configuración'),
     'SC-2': none('Se registra al liberar'),
-    'SC-3': defects?.reopenPct == null ? none('Sin defectos cerrados') : { value: `${defects.reopenPct} %`, s: st(defects.reopenPct <= 5, defects.reopenPct <= 10) },
+    'SC-3': defects?.reopenPct == null ? none('Sin defectos corregidos') : { value: `${defects.reopenPct} %`, s: st(defects.reopenPct <= 5, defects.reopenPct <= 10) },
     'SC-4': none('Se registra al cerrar UAT'),
     'SC-5': none('Encuesta por liberación')
   };
