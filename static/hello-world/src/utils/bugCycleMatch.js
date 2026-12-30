@@ -101,6 +101,31 @@ export const bugMatchesCycle = (bug, cycle) => {
   const bugHasExplicitVersion = bugVer.versions.length > 0 || bugVer.semanticVersions.length > 0;
   const cycleHasExplicitVersion = cycleVer.versions.length > 0 || cycleVer.semanticVersions.length > 0;
 
+  // v8.26.3: WHERE the bug was found wins over its versions. A bug reported from a run of this
+  // cycle (Test Pulse registered it on the execution, or Jira links it to the cycle or to one of
+  // its Test Runs), or whose "Ciclo" line (Test Pulse's description) names this cycle, belongs
+  // here even when its fix version has another number ("POS 3.72.12.16.03" fixed later, found in
+  // "REG 3.72.12.16.04"). A link to the test CASE only is NOT this proof: the same case runs in
+  // several cycles (REG and UAT), so that stays a weak hint used only when there is no version.
+  const cycleName = String(cycle.summary || cycle.name || '').trim().toLowerCase();
+  const originName = String(bug.originCycle || '').trim().toLowerCase();
+  const sameBug = (lb) => lb && ((lb.key && lb.key === bug.key) || (lb.id && String(lb.id) === String(bug.id)));
+  const foundInThisCycle = (
+    Array.isArray(bug.linkedTests) && bug.linkedTests.some(lt => lt && (
+      (lt.key && lt.key === cycle.key) || (lt.id && String(lt.id) === String(cycle.id))
+    ))
+  ) || (
+    Array.isArray(cycle.execution) && cycle.execution.some(ex =>
+      (Array.isArray(ex.linkedBugs) && ex.linkedBugs.some(sameBug)) ||
+      (Array.isArray(bug.linkedTests) && bug.linkedTests.some(lt => lt && (
+        (lt.key && ex.testRunKey && lt.key === ex.testRunKey) || (lt.id && ex.testRunId && String(lt.id) === String(ex.testRunId))
+      )))
+    )
+  );
+  if (foundInThisCycle || (originName && cycleName && originName === cycleName)) return true;
+  // Reported in ANOTHER cycle (its "Ciclo" line names it): it is not a bug of this one.
+  if (originName) return false;
+
   // Check if bug was explicitly recorded in this cycle's test executions or Jira issuelinks
   const isDirectlyExecutedInCycle = (
     Array.isArray(bug.linkedTests) && bug.linkedTests.some(lt => lt && (

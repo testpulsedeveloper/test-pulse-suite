@@ -25,7 +25,10 @@ test('an unrelated bug without version does not belong', () => {
 test('versions decide when both have one', () => {
   const versioned = { ...cycle, summary: 'Regresión 3.72.12' };
   assert.equal(bugMatchesCycle({ key: 'PRJ-4', versions: [{ name: '3.72.12' }] }, versioned), true);
-  assert.equal(bugMatchesCycle({ key: 'PRJ-1', versions: [{ name: '3.80.1' }] }, versioned), false);
+  // A bug of another version that was NOT found in this cycle never counts.
+  assert.equal(bugMatchesCycle({ key: 'PRJ-13', versions: [{ name: '3.80.1' }], linkedTests: [{ key: 'PRJ-10', kind: 'case' }] }, versioned), false);
+  // v8.26.3: registered on one of its runs → found here, whatever its version says.
+  assert.equal(bugMatchesCycle({ key: 'PRJ-1', versions: [{ name: '3.80.1' }] }, versioned), true);
   assert.deepEqual(extractVersions(versioned).semanticVersions, ['3.72.12']);
 });
 
@@ -51,4 +54,19 @@ test('v8.26.2: a product or release word beside the number is not a phase — "P
   assert.equal(bugMatchesCycle(pos, uat), true);
   // "Regresión" in the cycle name is the same phase as "REG" in the version.
   assert.equal(bugMatchesCycle({ key: 'PRJ-9', versions: [{ name: 'REG 1.2.3.4' }] }, { ...reg, summary: 'Regresión 1.2.3.4' }), true);
+});
+
+test('v8.26.3: where the bug was found wins over a fix version with another number', () => {
+  const reg04 = { key: 'PRJ-601', id: '601', summary: 'REG 1.2.3.5', execution: [
+    { id: '20', testCaseKey: 'PRJ-20', testRunKey: 'PRJ-950', testRunId: '950', linkedBugs: [] }
+  ] };
+  const reg03 = { key: 'PRJ-602', id: '602', summary: 'REG 1.2.3.4', execution: [] };
+  // Reported from Test Pulse in REG 1.2.3.5 (its "Ciclo" line), fixed in "POS 1.2.3.4".
+  const bug = { key: 'PRJ-10', fixVersions: [{ name: 'POS 1.2.3.4' }], originCycle: 'REG 1.2.3.5', linkedTests: [{ key: 'PRJ-20', kind: 'case' }] };
+  assert.equal(bugMatchesCycle(bug, reg04), true);
+  assert.equal(bugMatchesCycle(bug, reg03), false);
+  // Linked in Jira to a Test Run of the cycle: also found there.
+  assert.equal(bugMatchesCycle({ key: 'PRJ-11', fixVersions: [{ name: 'POS 1.2.3.4' }], linkedTests: [{ key: 'PRJ-950', kind: 'run' }] }, reg04), true);
+  // A link to the case only does not count against the version.
+  assert.equal(bugMatchesCycle({ key: 'PRJ-12', fixVersions: [{ name: 'POS 1.2.3.4' }], linkedTests: [{ key: 'PRJ-20', kind: 'case' }] }, reg04), false);
 });
