@@ -42,3 +42,13 @@ test('v8.26.1: the whole native version decides — "REG 1.2.3.4" is not the "UA
   const both = { key: 'PRJ-7', versions: [{ name: 'REG 1.2.3.4' }, { name: 'UAT 1.2.3.4' }] };
   assert.equal(bugMatchesCycle(both, reg) && bugMatchesCycle(both, uat), true);
 });
+
+test('v8.26.2: a product or release word beside the number is not a phase — "POS 1.2.3.4" matches REG and UAT', () => {
+  const reg = { ...cycle, key: 'PRJ-501', id: '501', summary: 'REG 1.2.3.4' };
+  const uat = { ...cycle, key: 'PRJ-502', id: '502', summary: 'UAT 1.2.3.4' };
+  const pos = { key: 'PRJ-8', fixVersions: [{ name: 'POS 1.2.3.4' }] };
+  assert.equal(bugMatchesCycle(pos, reg), true);
+  assert.equal(bugMatchesCycle(pos, uat), true);
+  // "Regresión" in the cycle name is the same phase as "REG" in the version.
+  assert.equal(bugMatchesCycle({ key: 'PRJ-9', versions: [{ name: 'REG 1.2.3.4' }] }, { ...reg, summary: 'Regresión 1.2.3.4' }), true);
+});

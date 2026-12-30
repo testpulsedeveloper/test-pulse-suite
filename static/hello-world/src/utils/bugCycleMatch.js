@@ -77,6 +77,17 @@ export const extractVersions = (entity, isBug = false) => {
 };
 
 /**
+ * v8.26.2: test-phase words that can sit beside a version number, as one canonical code each
+ * ("regresión" and "reg" are the same phase). Any other word → '' (it is not a phase).
+ */
+const PHASE_ALIASES = {
+  reg: 'reg', regresion: 'reg', 'regresión': 'reg', regression: 'reg',
+  uat: 'uat', e2e: 'e2e', sit: 'sit', smoke: 'smoke', qa: 'qa', dev: 'dev',
+  preprod: 'preprod', prod: 'prod', sandbox: 'sandbox'
+};
+const phaseOf = (word) => PHASE_ALIASES[String(word || '').toLowerCase()] || '';
+
+/**
  * Does `bug` belong to `cycle`? When both carry a version, the versions decide (a bug of another
  * version never counts, even with historical links). Otherwise the bug must be linked to the
  * cycle, to one of its executions (bug registered from the run) or, in Jira, to its Test Runs.
@@ -108,17 +119,19 @@ export const bugMatchesCycle = (bug, cycle) => {
 
   // 1. If BOTH bug and cycle have semantic version numbers (e.g. Bug: 3.72.12.07 vs Cycle: 3.72.12.12)
   if (bugVer.semanticVersions.length > 0 && cycleVer.semanticVersions.length > 0) {
-    // v8.26.1: the WHOLE native Jira version decides, not only its number. A bug whose version is
-    // "REG 3.72.12.16.03" belongs to the cycle "REG 3.72.12.16.03" and NOT to "UAT 3.72.12.16.03",
-    // although both share the number. So the words beside the number ("reg") must also be in the
-    // cycle name. A version that is only a number ("3.72.12") still matches any cycle with it.
-    const cycleName = String(cycle.summary || cycle.name || '').toLowerCase();
-    const cycleWords = new Set(cycleName.split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+    // v8.26.1: the native Jira version decides the PHASE too, not only its number. A bug whose
+    // version is "REG 3.72.12.16.03" belongs to the cycle "REG 3.72.12.16.03" and NOT to
+    // "UAT 3.72.12.16.03", although both share the number.
+    // v8.26.2: only PHASE words (REG, UAT, E2E, SIT…) are compared. Other words beside the number
+    // ("POS 3.72.12.16.03", "Release 3.72.12") name the product or the release, not a cycle, so
+    // those versions keep matching every cycle with the number (v8.26.1 hid those bugs).
+    const cycleWords = String(cycle.summary || cycle.name || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     const hasMatchingSemVer = bugVer.versions.some(name => {
       const nums = name.match(/\b\d+(\.\d+)+\b/g) || [];
       if (!nums.some(n => cycleVer.semanticVersions.includes(n))) return false;
-      const labelWords = name.replace(/\b\d+(\.\d+)+\b/g, ' ').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-      return labelWords.every(w => cycleWords.has(w));
+      const phases = name.replace(/\b\d+(\.\d+)+\b/g, ' ').split(/[^\p{L}\p{N}]+/u).map(phaseOf).filter(Boolean);
+      // No phase in the version → the number alone decides; else the cycle must be of that phase.
+      return phases.length === 0 || cycleWords.some(w => phases.includes(phaseOf(w)));
     }) || (
       // A number that came from no version name (defensive: every semver comes from a name today).
       bugVer.semanticVersions.some(bv => cycleVer.semanticVersions.includes(bv) &&
