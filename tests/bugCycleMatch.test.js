@@ -49,7 +49,7 @@ test('v8.26.1: the whole native version decides — "REG 1.2.3.4" is not the "UA
 test('v8.26.2: a product or release word beside the number is not a phase — "POS 1.2.3.4" matches REG and UAT', () => {
   const reg = { ...cycle, key: 'PRJ-501', id: '501', summary: 'REG 1.2.3.4' };
   const uat = { ...cycle, key: 'PRJ-502', id: '502', summary: 'UAT 1.2.3.4' };
-  const pos = { key: 'PRJ-8', fixVersions: [{ name: 'POS 1.2.3.4' }] };
+  const pos = { key: 'PRJ-8', versions: [{ name: 'POS 1.2.3.4' }] };
   assert.equal(bugMatchesCycle(pos, reg), true);
   assert.equal(bugMatchesCycle(pos, uat), true);
   // "Regresión" in the cycle name is the same phase as "REG" in the version.
@@ -67,6 +67,19 @@ test('v8.26.3: where the bug was found wins over a fix version with another numb
   assert.equal(bugMatchesCycle(bug, reg03), false);
   // Linked in Jira to a Test Run of the cycle: also found there.
   assert.equal(bugMatchesCycle({ key: 'PRJ-11', fixVersions: [{ name: 'POS 1.2.3.4' }], linkedTests: [{ key: 'PRJ-950', kind: 'run' }] }, reg04), true);
-  // A link to the case only does not count against the version.
-  assert.equal(bugMatchesCycle({ key: 'PRJ-12', fixVersions: [{ name: 'POS 1.2.3.4' }], linkedTests: [{ key: 'PRJ-20', kind: 'case' }] }, reg04), false);
+  // A link to the case only does not count against the AFFECTED version…
+  assert.equal(bugMatchesCycle({ key: 'PRJ-12', versions: [{ name: 'POS 1.2.3.4' }], linkedTests: [{ key: 'PRJ-20', kind: 'case' }] }, reg04), false);
+  // …but with no affected version (only a fix version, v8.26.4) the case link is the only hint.
+  assert.equal(bugMatchesCycle({ key: 'PRJ-16', fixVersions: [{ name: 'POS 1.2.3.4' }], linkedTests: [{ key: 'PRJ-20', kind: 'case' }] }, reg04), true);
+});
+
+test('v8.26.4: where the bug is FOUND, not where it is resolved — the fix version never picks the cycle', () => {
+  const reg03 = { key: 'PRJ-602', id: '602', summary: 'REG 1.2.3.4', execution: [] };
+  const reg04 = { key: 'PRJ-601', id: '601', summary: 'REG 1.2.3.5', execution: [] };
+  // Found in 1.2.3.5 (affected version), to be fixed in 1.2.3.4's release line: only REG 1.2.3.5.
+  const bug = { key: 'PRJ-14', versions: [{ name: 'REG 1.2.3.5' }], fixVersions: [{ name: 'REG 1.2.3.4' }] };
+  assert.equal(bugMatchesCycle(bug, reg04), true);
+  assert.equal(bugMatchesCycle(bug, reg03), false);
+  // Only a fix version and no other proof: it is not placed in the cycle of that number.
+  assert.equal(bugMatchesCycle({ key: 'PRJ-15', fixVersions: [{ name: 'POS 1.2.3.4' }], version: 'POS 1.2.3.4' }, reg03), false);
 });

@@ -95,7 +95,15 @@ const phaseOf = (word) => PHASE_ALIASES[String(word || '').toLowerCase()] || '';
 export const bugMatchesCycle = (bug, cycle) => {
   if (!bug || !cycle) return false;
 
-  const bugVer = extractVersions(bug, true);
+  // v8.26.4: a bug belongs to the cycle where it was FOUND, never where it is RESOLVED. So only
+  // the bug's "Versión afectada" (Jira `versions`) and build fields count here; its "Versión de
+  // corrección" (`fixVersions`) — and `version`, which falls back to it when there is no affected
+  // version — are left out. (The version FILTER of the screen still reads both.)
+  const bugVer = extractVersions({
+    versions: (Array.isArray(bug.versions) && bug.versions.length) ? bug.versions : (bug.rawFields?.versions || []),
+    build: bug.build,
+    buildVersion: bug.buildVersion
+  }, true);
   const cycleVer = extractVersions(cycle, false);
 
   const bugHasExplicitVersion = bugVer.versions.length > 0 || bugVer.semanticVersions.length > 0;
